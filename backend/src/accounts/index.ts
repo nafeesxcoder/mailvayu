@@ -89,9 +89,9 @@ function dailyCap(provider: Provider, planId: PlanId) {
 
 /* ---------- connection checks ---------- */
 
-type Settings = { email: string; fromName: string; username: string; password: string; smtpHost: string; smtpPort: number; smtpSecurity: Security; imapHost: string | null; imapPort: number | null; imapSecurity: Security | null };
+export type Settings = { email: string; fromName: string; username: string; password: string; smtpHost: string; smtpPort: number; smtpSecurity: Security; imapHost: string | null; imapPort: number | null; imapSecurity: Security | null };
 
-function smtpTransport(s: Settings, address: string) {
+export function smtpTransport(s: Settings, address: string) {
   return nodemailer.createTransport({
     host: address, port: s.smtpPort, secure: s.smtpSecurity === "ssl", requireTLS: s.smtpSecurity === "starttls", ignoreTLS: s.smtpSecurity === "none",
     tls: { servername: s.smtpHost }, auth: { user: s.username, pass: s.password },
@@ -100,7 +100,7 @@ function smtpTransport(s: Settings, address: string) {
 }
 
 /** Turns a mail server error into advice a person can act on. Never includes the password. */
-function explain(kind: "SMTP" | "IMAP", host: string, port: number, e: unknown, provider: Provider) {
+export function explain(kind: "SMTP" | "IMAP", host: string, port: number, e: unknown, provider: Provider) {
   const err = e as { code?: string; responseCode?: number; authenticationFailed?: boolean; message?: string };
   const text = String(err.message ?? "");
   if (err.code === "EAUTH" || err.authenticationFailed || err.responseCode === 535 || /auth|credentials|password|login/i.test(text)) {
@@ -229,6 +229,8 @@ export async function recheckAccount(workspaceId: string, id: unknown): Promise<
 }
 
 const LOCAL = new Set(["localhost", "127.0.0.1", "::1"]);
+/** Development safety catch: real mail servers only send when ALLOW_REAL_EMAIL=true. */
+export const canSendThrough = (smtpHost: string) => LOCAL.has(smtpHost) || process.env.ALLOW_REAL_EMAIL === "true";
 
 /** Sends one short test email through this ID. */
 export async function sendTestEmail(workspaceId: string, id: unknown, to: unknown): Promise<Result> {
@@ -237,7 +239,7 @@ export async function sendTestEmail(workspaceId: string, id: unknown, to: unknow
   const found = await loadSettings(workspaceId, id);
   if (!found) return { error: "This email ID no longer exists." };
   // Safety catch for development: real mail servers only send when switched on deliberately.
-  if (!LOCAL.has(found.settings.smtpHost) && process.env.ALLOW_REAL_EMAIL !== "true") {
+  if (!canSendThrough(found.settings.smtpHost)) {
     return { error: "Sending through real mail servers is switched off on this computer, so nothing was sent. The login check above already worked. To send for real, set ALLOW_REAL_EMAIL=true in backend/.env and restart." };
   }
   if (!(await allow("testSend", workspaceId))) return { error: "You’ve sent a lot of test emails. Wait a while, then try again." };

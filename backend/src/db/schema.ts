@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => at("created_at").notNull().defaultNow();
@@ -24,6 +24,8 @@ export const workspaces = pgTable("workspaces", {
   name: text("name").notNull(),
   status: workspaceStatus("status").notNull().default("active"),
   plan: planId("plan").notNull().default("trial"),
+  /** Printed in every campaign email, as US and Indian rules expect. */
+  postalAddress: text("postal_address").notNull().default(""),
   createdAt: createdAt(),
 });
 
@@ -137,9 +139,90 @@ export const sendingAccounts = pgTable("sending_accounts", {
   status: accountStatus("status").notNull().default("active"),
   lastError: text("last_error"),
   checkedAt: at("checked_at"),
+  /** Earliest time this ID may send again, so sends are spaced out. */
+  nextSendAt: at("next_send_at"),
   createdAt: createdAt(),
 }, (t) => [
   unique("sending_accounts_workspace_email").on(t.workspaceId, t.email),
   check("sending_accounts_email_lowercase", sql`${t.email} = lower(${t.email})`),
   check("sending_accounts_daily_limit", sql`${t.dailyLimit} between 1 and 10000`),
 ]);
+
+/* Campaigns and sending */
+
+export const campaignStatus = pgEnum("campaign_status", ["draft", "scheduled", "sending", "paused", "completed", "cancelled"]);
+export const recipientStatus = pgEnum("recipient_status", ["pending", "sending", "sent", "failed", "skipped"]);
+export const eventType = pgEnum("event_type", ["sent", "open", "click", "bounce", "unsubscribe", "complaint", "reply"]);
+
+export const campaigns = pgTable("campaigns", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  name: text("name").notNull().default(""),
+  listId: uuid("list_id").references(() => lists.id, { onDelete: "set null" }),
+  subject: text("subject").notNull().default(""),
+  heading: text("heading").notNull().default(""),
+  body: text("body").notNull().default(""),
+  buttonText: text("button_text").notNull().default(""),
+  buttonUrl: text("button_url").notNull().default(""),
+  trackOpens: boolean("track_opens").notNull().default(true),
+  trackClicks: boolean("track_clicks").notNull().default(true),
+  status: campaignStatus("status").notNull().default("draft"),
+  scheduledAt: at("scheduled_at"),
+  startedAt: at("started_at"),
+  completedAt: at("completed_at"),
+  createdAt: createdAt(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+}, (t) => [index("campaigns_workspace_idx").on(t.workspaceId, t.createdAt), index("campaigns_due_idx").on(t.status, t.scheduledAt)]);
+
+/** Which email IDs a campaign may send from. Recipients are shared between them. */
+export const campaignAccounts = pgTable("campaign_accounts", {
+  campaignId: uuid("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  accountId: uuid("account_id").notNull().references(() => sendingAccounts.id, { onDelete: "cascade" }),
+}, (t) => [primaryKey({ columns: [t.campaignId, t.accountId] })]);
+
+/** One row per person per campaign. The unique key is what guarantees nobody gets the same campaign twice. */
+export const campaignRecipients = pgTable("campaign_recipients", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  campaignId: uuid("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  email: text("email").notNull(),
+  firstName: text("first_name").notNull().default(""),
+  lastName: text("last_name").notNull().default(""),
+  company: text("company").notNull().default(""),
+  accountId: uuid("account_id").references(() => sendingAccounts.id, { onDelete: "set null" }),
+  status: recipientStatus("status").notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: at("next_attempt_at").notNull().defaultNow(),
+  lastError: text("last_error"),
+  messageId: text("message_id"),
+  sentAt: at("sent_at"),
+  openedAt: at("opened_at"),
+  clickedAt: at("clicked_at"),
+  repliedAt: at("replied_at"),
+  bouncedAt: at("bounced_at"),
+  unsubscribedAt: at("unsubscribed_at"),
+}, (t) => [
+  unique("campaign_recipients_once").on(t.campaignId, t.email),
+  index("campaign_recipients_due_idx").on(t.status, t.nextAttemptAt),
+  index("campaign_recipients_campaign_idx").on(t.campaignId, t.status),
+  index("campaign_recipients_message_idx").on(t.messageId),
+  index("campaign_recipients_email_idx").on(t.workspaceId, t.email),
+]);
+
+/** How many emails each ID has sent on each day, counted in SEND_TIMEZONE. */
+export const accountDaily = pgTable("account_daily", {
+  accountId: uuid("account_id").notNull().references(() => sendingAccounts.id, { onDelete: "cascade" }),
+  day: date("day").notNull(),
+  sent: integer("sent").notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.accountId, t.day] })]);
+
+export const events = pgTable("events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  campaignId: uuid("campaign_id").references(() => campaigns.id, { onDelete: "cascade" }),
+  recipientId: uuid("recipient_id").references(() => campaignRecipients.id, { onDelete: "cascade" }),
+  type: eventType("type").notNull(),
+  url: text("url"),
+  createdAt: createdAt(),
+}, (t) => [index("events_campaign_idx").on(t.campaignId, t.type), index("events_workspace_idx").on(t.workspaceId, t.createdAt)]);

@@ -1,4 +1,4 @@
-// Sample data for the interface. Being replaced with real queries phase by phase.
+// Illustrations for the public home page only. The app itself shows real data.
 export type Status = "Sent" | "Sending" | "Scheduled" | "Draft";
 export type Campaign = { name: string; list: string; status: Status; sent: number; opened: number; clicked: number; when: string };
 
@@ -15,5 +15,3 @@ export const week = [
   { day: "Sun", sent: 260 }, { day: "Mon", sent: 1720 }, { day: "Tue", sent: 3120 },
 ];
 
-export const num = (n: number) => n.toLocaleString("en-US");
-export const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "–");

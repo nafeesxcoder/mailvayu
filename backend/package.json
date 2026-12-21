@@ -8,7 +8,9 @@
     "./admin": "./src/admin.ts",
     "./contacts": "./src/contacts/index.ts",
     "./accounts": "./src/accounts/index.ts",
-    "./plans": "./src/plans.ts"
+    "./plans": "./src/plans.ts",
+    "./campaigns": "./src/campaigns/index.ts",
+    "./reports": "./src/reports.ts"
   },
   "scripts": {
     "services": "node scripts/services.mjs",
@@ -16,7 +18,8 @@
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
     "admin": "node --env-file-if-exists=.env scripts/admin.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --env-file=.env --test --test-concurrency=3 tests/*.test.mjs"
+    "test": "node --env-file=.env --test --test-concurrency=3 tests/*.test.mjs",
+    "worker": "node scripts/worker.mjs"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
@@ -31,6 +34,7 @@
     "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",
     "embedded-postgres": "^18.7.0-beta.19",
+    "hoodiecrow-imap": "^3.3.1",
     "mailparser": "^3.15.7",
     "smtp-server": "^3.23.0",
     "typescript": "^5.9.3"

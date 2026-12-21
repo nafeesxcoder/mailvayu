@@ -1,0 +1,232 @@
+// End-to-end tests for campaigns and sending. The sending worker's tick() is called directly so every step
+// is deterministic; pages and public links are checked over HTTP against the built app.
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+import { stack } from "./helpers.mjs";
+
+const SMTP = 1030;
+const t = stack({ name: "mailvanta_test_campaigns", port: 3103, smtpPort: SMTP, webPort: 8030 });
+const { loggedIn } = t;
+let C, W, S;
+
+before(async () => {
+  Object.assign(process.env, { DATABASE_URL: t.env.DATABASE_URL, APP_URL: t.BASE, SEND_INTERVAL_SECONDS: "0", ALLOW_REAL_EMAIL: "false" });
+  C = await import("../src/campaigns/index.ts");
+  W = await import("../src/sending/worker.ts");
+  S = await import("../src/secrets.ts");
+});
+after(async () => { await globalThis.mailvantaPool?.end(); });
+
+const q = async (sql, args) => (await t.db.query(sql, args)).rows;
+const clean = (res) => res.text.replace(/<!-- -->/g, "");
+const mail = () => t.inbox().messages;
+const to = (address) => mail().filter((m) => m.to === address);
+let n = 0;
+
+/** A logged-in user with a postal address, a list of contacts and some connected email IDs. */
+async function setup({ people, limits = [50], postal = true }) {
+  const u = await loggedIn();
+  const [{ workspace_id: ws }] = await q("select workspace_id from members m join users u on u.id = m.user_id where u.email = $1", [u.email]);
+  if (postal) assert.match((await u.b.submit("/settings", { name: "Acme", postalAddress: "Acme Pvt Ltd, 12 MG Road, Bengaluru 560001" })).text, /Settings saved/);
+  const csv = ["email,first name", ...people.map((p) => (typeof p === "string" ? `${p},` : `${p.email},${p.first}`))].join("\n");
+  await u.b.submit("/contacts/import", { file: new File([csv], "p.csv", { type: "text/csv" }), consentSource: "Existing customer", newList: "Leads" });
+  const [{ id: listId }] = await q("select id from lists where workspace_id = $1 and name = 'Leads'", [ws]);
+  for (const limit of limits) {
+    const res = await u.b.submit("/accounts/new", { provider: "custom", email: `id${++n}@acme.test`, fromName: "Rahul", password: "pw", dailyLimit: String(limit), smtpHost: "localhost", smtpPort: String(SMTP), smtpSecurity: "none", imapHost: "", imapPort: "", imapSecurity: "ssl" });
+    assert.equal(res.status, 303, "email ID connected");
+  }
+  const accounts = (await q("select id, email from sending_accounts where workspace_id = $1 order by created_at", [ws]));
+  return { ...u, ws, listId, accounts, accountIds: accounts.map((a) => a.id) };
+}
+
+function draft(s, extra = {}) {
+  return { name: "Launch", listId: s.listId, accountIds: s.accountIds, subject: "Hello {{first_name|there}}", heading: "Websites that sell",
+    body: "Hi {{first_name|there}},\n\nWe build websites for {{company|your team}}.", buttonText: "See our work", buttonUrl: "https://example.com/offer", trackOpens: true, trackClicks: true, ...extra };
+}
+async function launch(s, extra) {
+  const saved = await C.saveDraft(s.ws, null, draft(s, extra));
+  assert.ok(saved.id, JSON.stringify(saved));
+  const res = await C.launch(s.ws, saved.id, null);
+  assert.equal(res.done, "Campaign is sending.", JSON.stringify(res));
+  return saved.id;
+}
+async function drain(times = 5) {
+  for (let i = 0; i < times; i++) { await q("update campaign_recipients set next_attempt_at = now() where status = 'pending' and email not like 'tempfail%'"); await W.tick(); }
+}
+const status = async (id) => (await q("select status from campaigns where id = $1", [id]))[0].status;
+
+describe("campaigns", { concurrency: 1 }, () => {
+  test("sends everyone one email, shared between IDs, within daily limits", async () => {
+    const people = [{ email: "asha@x1.test", first: "Asha" }, "bob@x1.test", "c3@x1.test", "c4@x1.test", "c5@x1.test"];
+    const s = await setup({ people, limits: [2, 2] });
+    const id = await launch(s);
+    await drain(3);
+
+    const got = people.map((p) => (typeof p === "string" ? p : p.email)).flatMap(to);
+    assert.equal(got.length, 4, "two IDs with a limit of 2 send 4 today");
+    assert.equal(new Set(got.map((m) => m.to)).size, 4, "nobody got it twice");
+    assert.deepEqual(Object.values(Object.groupBy(got, (m) => m.fromAddress)).map((g) => g.length), [2, 2], "shared evenly");
+    assert.match(await C.waitingReason(s.ws, id), /reached today’s limit/);
+    assert.match(clean(await s.b.go(`/campaigns/${id}`)), /4 of 5<\/b> handled, 1 still to send/);
+
+    const asha = to("asha@x1.test")[0];
+    if (asha) {
+      assert.equal(asha.subject, "Hello Asha");
+      assert.match(asha.text, /Hi Asha,/);
+    }
+    const bob = to("bob@x1.test")[0] ?? got.find((m) => m.to !== "asha@x1.test");
+    assert.ok(got.some((m) => m.subject === "Hello there"), "fallback used when there's no first name");
+    assert.match(bob.html, /Acme Pvt Ltd, 12 MG Road/);
+    assert.match(bob.html, /Unsubscribe/);
+    assert.match(bob.text, /for your team\./);
+    assert.match(bob.listUnsubscribe, /^<http:\/\/localhost:3103\/api\/unsubscribe\/[0-9a-f-]{36}\.[\w-]+>$/);
+    assert.equal(bob.listUnsubscribePost, "List-Unsubscribe=One-Click");
+
+    await q("update sending_accounts set daily_limit = 5 where id = $1", [s.accountIds[0]]);
+    await drain(2);
+    assert.equal(people.map((p) => (typeof p === "string" ? p : p.email)).flatMap(to).length, 5);
+    assert.equal(await status(id), "completed");
+    assert.match((await C.launch(s.ws, id, null)).error, /already scheduled or sent/);
+    assert.match(clean(await s.b.go("/campaigns")), /Sent/);
+    const dash = clean(await s.b.go("/dashboard"));
+    assert.match(dash, /Emails sent<\/dt><dd>5</);
+  });
+
+  test("unsubscribe, open and click links", async () => {
+    const s = await setup({ people: [{ email: "una@x2.test", first: "Una" }] });
+    await launch(s);
+    await drain(1);
+    const m = to("una@x2.test")[0];
+    const unsubscribe = m.html.match(/href="(http:\/\/localhost:3103\/u\/[^"]+)"/)[1];
+    const oneClick = m.listUnsubscribe.slice(1, -1);
+    const pixel = m.html.match(/src="(http:\/\/localhost:3103\/api\/t\/o\/[^"]+)"/)[1];
+    const click = m.html.match(/href="(http:\/\/localhost:3103\/api\/t\/c\/[^"]+)"/)[1].replace(/&amp;|&#38;/g, "&");
+
+    const img = await fetch(pixel);
+    assert.equal(img.headers.get("content-type"), "image/gif");
+    const go = await fetch(click, { redirect: "manual" });
+    assert.equal(go.status, 302);
+    assert.equal(go.headers.get("location"), "https://example.com/offer");
+    assert.equal((await fetch(click.replace("example.com", "evil.example"), { redirect: "manual" })).status, 404, "the tracker isn't an open redirect");
+    const [r] = await q("select opened_at, clicked_at from campaign_recipients where email = 'una@x2.test'");
+    assert.ok(r.opened_at && r.clicked_at);
+
+    assert.match(clean(await new t.Browser().go(unsubscribe.replace(t.BASE, ""))), /Unsubscribe from Acme\?/);
+    const post = await fetch(oneClick, { method: "POST", body: "List-Unsubscribe=One-Click", headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: "https://mail.google.com" } });
+    assert.equal(post.status, 200, "one-click works from another site, as mail apps need");
+    assert.deepEqual(await q("select reason from suppressions where workspace_id = $1 and email = 'una@x2.test'", [s.ws]), [{ reason: "unsubscribed" }]);
+    assert.match(clean(await new t.Browser().go(unsubscribe.replace(t.BASE, ""))), /You’re unsubscribed/);
+    assert.match(clean(await new t.Browser().go("/u/not-a-token")), /This link doesn’t work/);
+    const forged = unsubscribe.replace(/\.[\w-]+$/, ".AAAAAAAAAAAAAAAAAAAAAA");
+    assert.equal((await fetch(forged.replace("/u/", "/api/unsubscribe/"), { method: "POST" })).status, 404);
+
+    const again = await C.saveDraft(s.ws, null, draft(s));
+    assert.match((await C.launch(s.ws, again.id, null)).error, /nobody who can be emailed/);
+  });
+
+  test("bounces, temporary failures and broken email IDs", async () => {
+    const s = await setup({ people: ["bounce1@x3.test", "tempfail1@x3.test", "ok1@x3.test", "ok2@x3.test"], limits: [50, 50] });
+    await q("update sending_accounts set password_enc = $1 where id = $2", [S.encrypt("wrong-password"), s.accountIds[0]]);
+    const id = await launch(s);
+    await drain(6);
+
+    const rows = Object.fromEntries((await q("select email, status, attempts, bounced_at, last_error, account_id from campaign_recipients where campaign_id = $1", [id])).map((r) => [r.email, r]));
+    assert.equal(rows["bounce1@x3.test"].status, "failed");
+    assert.ok(rows["bounce1@x3.test"].bounced_at);
+    assert.deepEqual(await q("select reason from suppressions where workspace_id = $1 and email = 'bounce1@x3.test'", [s.ws]), [{ reason: "bounced" }]);
+    assert.equal(rows["tempfail1@x3.test"].status, "pending", "a temporary failure is retried later");
+    assert.match(rows["tempfail1@x3.test"].last_error, /Try again later/);
+    for (const ok of ["ok1@x3.test", "ok2@x3.test"]) {
+      assert.equal(rows[ok].status, "sent");
+      assert.equal(rows[ok].account_id, s.accountIds[1], "the working ID took over");
+    }
+    const [broken] = await q("select status, last_error from sending_accounts where id = $1", [s.accountIds[0]]);
+    assert.equal(broken.status, "error");
+    assert.match(broken.last_error, /rejected the username or password/);
+    assert.match(clean(await s.b.go(`/campaigns/${id}`)), /Try again later/);
+  });
+
+  test("an email interrupted mid-send is never sent again", async () => {
+    const s = await setup({ people: ["stuck@x4.test", "fine@x4.test"] });
+    const id = await launch(s);
+    await q("update campaign_recipients set status = 'sending', next_attempt_at = now() - interval '20 minutes' where campaign_id = $1 and email = 'stuck@x4.test'", [id]);
+    await drain(2);
+    assert.deepEqual(await q("select status from campaign_recipients where email = 'stuck@x4.test'"), [{ status: "failed" }]);
+    assert.equal(to("stuck@x4.test").length, 0);
+    assert.equal(to("fine@x4.test").length, 1);
+  });
+
+  test("launch needs every piece, and suppressed people are skipped", async () => {
+    const s = await setup({ people: ["keep@x5.test", "blocked@x5.test", "later@x5.test"], postal: false });
+    await s.b.submit("/contacts/suppressed", { email: "blocked@x5.test" }, { pick: ">Add to list<" });
+    const saved = await C.saveDraft(s.ws, null, draft(s, { name: "", subject: "", accountIds: [] }));
+    const problems = (await C.launchProblems(s.ws, saved.id)).join(" ");
+    for (const m of [/name/, /subject line/, /email ID to send from/, /postal address/]) assert.match(problems, m);
+    assert.match((await s.b.submit("/settings", { name: "Acme", postalAddress: "short" })).text, /Enter your full postal address/);
+
+    await s.b.submit("/settings", { name: "Acme", postalAddress: "Acme Pvt Ltd, 12 MG Road, Bengaluru 560001" });
+    const id = await launch(s);
+    assert.deepEqual((await q("select email from campaign_recipients where campaign_id = $1 order by email", [id])).map((r) => r.email), ["keep@x5.test", "later@x5.test"]);
+    await s.b.submit("/contacts/suppressed", { email: "later@x5.test" }, { pick: ">Add to list<" });
+    await drain(2);
+    assert.equal(to("later@x5.test").length, 0, "blocked after queueing is still skipped");
+    assert.deepEqual(await q("select status from campaign_recipients where email = 'later@x5.test'"), [{ status: "skipped" }]);
+  });
+
+  test("pause, resume and cancel", async () => {
+    const s = await setup({ people: ["p1@x6.test", "p2@x6.test"] });
+    const id = await launch(s);
+    assert.equal((await C.changeStatus(s.ws, id, "pause")).done, "Campaign paused.");
+    await drain(2);
+    assert.equal(to("p1@x6.test").length + to("p2@x6.test").length, 0, "a paused campaign sends nothing");
+    assert.match((await C.changeStatus(s.ws, id, "pause")).error, /status changed/);
+    await C.changeStatus(s.ws, id, "resume");
+    await drain(2);
+    assert.equal(to("p1@x6.test").length + to("p2@x6.test").length, 2);
+
+    const s2 = await setup({ people: ["q1@x6.test", "q2@x6.test"] });
+    const id2 = await launch(s2);
+    await C.changeStatus(s2.ws, id2, "cancel");
+    await drain(2);
+    assert.equal(to("q1@x6.test").length + to("q2@x6.test").length, 0);
+    assert.equal(await status(id2), "cancelled");
+
+    const later = await C.saveDraft(s2.ws, null, draft(s2));
+    assert.equal((await C.launch(s2.ws, later.id, new Date(Date.now() + 3_600_000).toISOString())).done, "Campaign scheduled.");
+    await drain(1);
+    assert.equal(await status(later.id), "scheduled", "waits for its time");
+    await q("update campaigns set scheduled_at = now() where id = $1", [later.id]);
+    await drain(2);
+    assert.equal(await status(later.id), "completed");
+  });
+
+  test("people keep getting mail from the same email ID", async () => {
+    const people = ["s1@x7.test", "s2@x7.test", "s3@x7.test", "s4@x7.test", "s5@x7.test", "s6@x7.test"];
+    const s = await setup({ people, limits: [50, 50] });
+    const first = await launch(s);
+    await drain(2);
+    const second = await launch(s, { name: "Follow-up" });
+    await drain(2);
+    const by = async (id) => Object.fromEntries((await q("select email, account_id from campaign_recipients where campaign_id = $1", [id])).map((r) => [r.email, r.account_id]));
+    assert.deepEqual(await by(second), await by(first));
+  });
+
+  test("one workspace can never see or touch another's campaigns", async () => {
+    const a = await setup({ people: ["a1@x8.test"] });
+    const b = await setup({ people: ["b1@x8.test"] });
+    const draftA = await C.saveDraft(a.ws, null, draft(a, { name: "Secret plan" }));
+    assert.equal(await C.getCampaign(b.ws, draftA.id), null);
+    assert.match((await C.saveDraft(b.ws, draftA.id, draft(b))).error, /no longer exists|can’t be changed/);
+    assert.match((await C.launch(b.ws, draftA.id, null)).error, /no longer exists/);
+    assert.match((await C.changeStatus(b.ws, draftA.id, "cancel")).error, /status changed|no longer exists/);
+    assert.equal(await C.deleteCampaign(b.ws, draftA.id), false);
+    assert.doesNotMatch((await b.b.go("/campaigns")).text, /Secret plan/);
+    assert.doesNotMatch((await b.b.go(`/campaigns/${draftA.id}`)).text, /Secret plan/);
+    // B can't point its own campaign at A's list or email IDs.
+    const sneaky = await C.saveDraft(b.ws, null, draft(b, { listId: a.listId, accountIds: a.accountIds }));
+    const [row] = await q("select list_id from campaigns where id = $1", [sneaky.id]);
+    assert.equal(row.list_id, null);
+    assert.deepEqual(await q("select * from campaign_accounts where campaign_id = $1", [sneaky.id]), []);
+    assert.equal((await q("select name from campaigns where id = $1", [draftA.id]))[0].name, "Secret plan");
+  });
+});

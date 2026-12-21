@@ -1,0 +1,289 @@
+// Campaigns: drafts, launching, pausing, test sends, results, and the public unsubscribe and tracking links.
+// Every workspace function takes the caller's workspace id and only touches that workspace's rows.
+import { and, asc, count, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import * as z from "zod";
+import { canSendThrough, smtpTransport, explain, type Settings } from "../accounts/index.ts";
+import { checkMailServer } from "../accounts/network.ts";
+import { allow } from "../auth/rate-limit.ts";
+import { db } from "../db/index.ts";
+import { campaignAccounts, campaignRecipients, campaigns, contacts, events, listMembers, lists, sendingAccounts, suppressions, workspaces } from "../db/schema.ts";
+import { decrypt } from "../secrets.ts";
+import { checkClick, readToken } from "../sending/links.ts";
+import { renderEmail } from "../sending/render.ts";
+import { startDueCampaigns } from "../sending/worker.ts";
+
+export type Result = { error?: string; fields?: Record<string, string>; done?: string; id?: string };
+const uuidLike = z.uuid();
+const ok = (v: unknown): v is string => uuidLike.safeParse(v).success;
+
+const draftSchema = z.object({
+  name: z.string().trim().max(120, "Use 120 characters or fewer").catch(""),
+  listId: z.string().catch(""),
+  accountIds: z.array(z.string()).catch([]),
+  subject: z.string().trim().max(200, "Use 200 characters or fewer").catch(""),
+  heading: z.string().trim().max(200, "Use 200 characters or fewer").catch(""),
+  body: z.string().max(20_000, "Keep the message under 20,000 characters").catch(""),
+  buttonText: z.string().trim().max(60, "Use 60 characters or fewer").catch(""),
+  buttonUrl: z.string().trim().max(2000).catch(""),
+  trackOpens: z.boolean().catch(true),
+  trackClicks: z.boolean().catch(true),
+});
+export type Draft = z.infer<typeof draftSchema>;
+
+const EDITABLE = ["draft", "scheduled"] as const;
+
+/* ---------- reading ---------- */
+
+const stats = {
+  total: sql<number>`count(${campaignRecipients.id})::int`,
+  sent: sql<number>`count(${campaignRecipients.sentAt})::int`,
+  opened: sql<number>`count(${campaignRecipients.openedAt})::int`,
+  clicked: sql<number>`count(${campaignRecipients.clickedAt})::int`,
+  replied: sql<number>`count(${campaignRecipients.repliedAt})::int`,
+  bounced: sql<number>`count(${campaignRecipients.bouncedAt})::int`,
+  unsubscribed: sql<number>`count(${campaignRecipients.unsubscribedAt})::int`,
+  pending: sql<number>`(count(*) filter (where ${campaignRecipients.status} in ('pending', 'sending')))::int`,
+  failed: sql<number>`(count(*) filter (where ${campaignRecipients.status} = 'failed'))::int`,
+};
+
+export async function listCampaigns(workspaceId: string, limit = 100) {
+  return db.select({
+    id: campaigns.id, name: campaigns.name, status: campaigns.status, listName: lists.name, scheduledAt: campaigns.scheduledAt,
+    startedAt: campaigns.startedAt, completedAt: campaigns.completedAt, updatedAt: campaigns.updatedAt, ...stats,
+  }).from(campaigns)
+    .leftJoin(lists, eq(lists.id, campaigns.listId))
+    .leftJoin(campaignRecipients, eq(campaignRecipients.campaignId, campaigns.id))
+    .where(eq(campaigns.workspaceId, workspaceId))
+    .groupBy(campaigns.id, lists.name).orderBy(desc(campaigns.createdAt)).limit(limit);
+}
+
+export async function getCampaign(workspaceId: string, id: string) {
+  if (!ok(id)) return null;
+  const [c] = await db.select().from(campaigns).where(and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, id)));
+  if (!c) return null;
+  const [chosen, [s], perAccount] = await Promise.all([
+    db.select({ id: campaignAccounts.accountId }).from(campaignAccounts).where(eq(campaignAccounts.campaignId, id)),
+    db.select(stats).from(campaignRecipients).where(eq(campaignRecipients.campaignId, id)),
+    db.select({ email: sendingAccounts.email, sent: sql<number>`count(${campaignRecipients.sentAt})::int` }).from(campaignRecipients)
+      .innerJoin(sendingAccounts, eq(sendingAccounts.id, campaignRecipients.accountId))
+      .where(eq(campaignRecipients.campaignId, id)).groupBy(sendingAccounts.email).orderBy(asc(sendingAccounts.email)),
+  ]);
+  return { ...c, accountIds: chosen.map((a) => a.id), stats: s, perAccount };
+}
+
+/** Recent problems for one campaign, newest first. */
+export async function campaignProblems(workspaceId: string, id: string) {
+  if (!ok(id)) return [];
+  return db.select({ email: campaignRecipients.email, status: campaignRecipients.status, lastError: campaignRecipients.lastError })
+    .from(campaignRecipients)
+    .where(and(eq(campaignRecipients.workspaceId, workspaceId), eq(campaignRecipients.campaignId, id), isNotNull(campaignRecipients.lastError)))
+    .orderBy(desc(campaignRecipients.nextAttemptAt)).limit(20);
+}
+
+/** Why a sending campaign might be waiting, in words. */
+export async function waitingReason(workspaceId: string, id: string) {
+  const rows = await db.execute<{ email: string; status: string; daily_limit: number; sent: number; smtp_host: string }>(sql`
+    select a.email, a.status, a.daily_limit, coalesce(d.sent, 0) as sent, a.smtp_host
+    from campaign_accounts ca join sending_accounts a on a.id = ca.account_id and a.workspace_id = ${workspaceId}
+    left join account_daily d on d.account_id = a.id and d.day = (now() at time zone ${process.env.SEND_TIMEZONE || "Asia/Kolkata"})::date
+    where ca.campaign_id = ${id}`);
+  const list = rows.rows;
+  if (!list.length) return "None of this campaign’s email IDs exist any more. Cancel it and create a new one.";
+  if (list.every((a) => !canSendThrough(a.smtp_host))) return "Sending through real mail servers is switched off on this computer (ALLOW_REAL_EMAIL), so emails are waiting.";
+  const working = list.filter((a) => a.status === "active");
+  if (!working.length) return "Every email ID on this campaign is paused or needs attention. Fix one on the Email accounts page and sending continues.";
+  if (working.every((a) => a.sent >= a.daily_limit)) return "Every email ID has reached today’s limit. Sending continues tomorrow.";
+  return null;
+}
+
+/* ---------- drafts ---------- */
+
+async function ownedIds(workspaceId: string, draft: Draft) {
+  const [list] = ok(draft.listId) ? await db.select({ id: lists.id }).from(lists).where(and(eq(lists.workspaceId, workspaceId), eq(lists.id, draft.listId))) : [];
+  const ids = draft.accountIds.filter(ok);
+  const accounts = ids.length ? await db.select({ id: sendingAccounts.id }).from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), inArray(sendingAccounts.id, ids))) : [];
+  return { listId: list?.id ?? null, accountIds: accounts.map((a) => a.id) };
+}
+
+/** Creates a draft (no id) or saves changes to one that hasn't started sending. */
+export async function saveDraft(workspaceId: string, id: string | null, input: unknown): Promise<Result> {
+  const parsed = draftSchema.safeParse(input);
+  if (!parsed.success) return { fields: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
+  const draft = parsed.data;
+  if (draft.buttonUrl && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(draft.buttonUrl)) return { fields: { buttonUrl: "Enter a full link starting with https://" } };
+  const { listId, accountIds } = await ownedIds(workspaceId, draft);
+  const values = { name: draft.name, listId, subject: draft.subject, heading: draft.heading, body: draft.body, buttonText: draft.buttonText, buttonUrl: draft.buttonUrl, trackOpens: draft.trackOpens, trackClicks: draft.trackClicks, updatedAt: new Date() };
+
+  return db.transaction(async (tx) => {
+    let campaignId = id;
+    if (id) {
+      if (!ok(id)) return { error: "This campaign no longer exists." };
+      const [row] = await tx.update(campaigns).set(values)
+        .where(and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, id), inArray(campaigns.status, [...EDITABLE]))).returning({ id: campaigns.id });
+      if (!row) return { error: "This campaign has already been sent or no longer exists, so it can’t be changed." };
+    } else {
+      [{ id: campaignId }] = await tx.insert(campaigns).values({ ...values, workspaceId }).returning({ id: campaigns.id }) as [{ id: string }];
+    }
+    await tx.delete(campaignAccounts).where(eq(campaignAccounts.campaignId, campaignId!));
+    if (accountIds.length) await tx.insert(campaignAccounts).values(accountIds.map((accountId) => ({ campaignId: campaignId!, accountId })));
+    return { id: campaignId!, done: "Draft saved." };
+  });
+}
+
+/** Everything that must be true before a campaign can send. Returns problems in words. */
+export async function launchProblems(workspaceId: string, id: string) {
+  const c = await getCampaign(workspaceId, id);
+  if (!c) return ["This campaign no longer exists."];
+  const problems: string[] = [];
+  if (!c.name) problems.push("Give the campaign a name.");
+  if (!c.subject) problems.push("Write a subject line.");
+  if (!c.body.trim()) problems.push("Write the message.");
+  if (c.buttonText && !c.buttonUrl) problems.push("Add a link for the button, or remove the button text.");
+  if (!c.listId) problems.push("Choose a list to send to.");
+  else {
+    const [{ n }] = await db.select({ n: count() }).from(listMembers).innerJoin(contacts, eq(contacts.id, listMembers.contactId))
+      .where(and(eq(listMembers.listId, c.listId), sql`not exists (select 1 from suppressions s where s.workspace_id = ${workspaceId} and s.email = ${contacts.email})`));
+    if (!n) problems.push("The chosen list has nobody who can be emailed.");
+  }
+  const usable = c.accountIds.length ? await db.select({ id: sendingAccounts.id }).from(sendingAccounts).where(and(inArray(sendingAccounts.id, c.accountIds), eq(sendingAccounts.status, "active"))) : [];
+  if (!usable.length) problems.push("Choose at least one connected email ID to send from.");
+  const [ws] = await db.select({ postalAddress: workspaces.postalAddress, status: workspaces.status }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  if (!ws.postalAddress.trim()) problems.push("Add your company’s postal address in Settings. The law requires it in every marketing email.");
+  if (ws.status === "paused") problems.push("This workspace is paused by MailVanta. Contact support.");
+  return problems;
+}
+
+/** Sends now (when is null) or at a future time. */
+export async function launch(workspaceId: string, id: string, when: string | null): Promise<Result> {
+  const problems = await launchProblems(workspaceId, id);
+  if (problems.length) return { error: problems.join(" ") };
+  let at = new Date();
+  if (when) {
+    at = new Date(when);
+    if (Number.isNaN(at.getTime())) return { fields: { when: "Choose a date and time" } };
+    if (at.getTime() < Date.now() - 60_000) return { fields: { when: "Choose a time in the future" } };
+    if (at.getTime() > Date.now() + 366 * 86_400_000) return { fields: { when: "Choose a time within a year" } };
+  }
+  const [row] = await db.update(campaigns).set({ status: "scheduled", scheduledAt: at, updatedAt: new Date() })
+    .where(and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, id), eq(campaigns.status, "draft"))).returning({ id: campaigns.id });
+  if (!row) return { error: "This campaign was already scheduled or sent." };
+  if (!when) await startDueCampaigns();
+  return { id, done: when ? "Campaign scheduled." : "Campaign is sending." };
+}
+
+/** Pause, resume, cancel, or move a scheduled campaign back to draft. */
+export async function changeStatus(workspaceId: string, id: unknown, action: "pause" | "resume" | "cancel" | "unschedule"): Promise<Result> {
+  if (!ok(id)) return { error: "This campaign no longer exists." };
+  const moves = { pause: [["sending"], "paused"], resume: [["paused"], "sending"], cancel: [["scheduled", "sending", "paused"], "cancelled"], unschedule: [["scheduled"], "draft"] } as const;
+  const [from, to] = moves[action];
+  const [row] = await db.update(campaigns).set({ status: to, updatedAt: new Date(), ...(to === "cancelled" ? { completedAt: new Date() } : {}) })
+    .where(and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, id), inArray(campaigns.status, [...from]))).returning({ id: campaigns.id });
+  if (!row) return { error: "The campaign’s status changed in the meantime. Refresh the page." };
+  if (to === "cancelled") await db.update(campaignRecipients).set({ status: "skipped", lastError: "Campaign cancelled" }).where(and(eq(campaignRecipients.campaignId, id), eq(campaignRecipients.status, "pending")));
+  return { done: { pause: "Campaign paused.", resume: "Sending resumed.", cancel: "Campaign cancelled. Nobody else will get it.", unschedule: "Back to draft." }[action] };
+}
+
+export async function deleteCampaign(workspaceId: string, id: unknown) {
+  if (!ok(id)) return false;
+  const rows = await db.delete(campaigns).where(and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, id), inArray(campaigns.status, ["draft", "completed", "cancelled"]))).returning({ id: campaigns.id });
+  return rows.length > 0;
+}
+
+/** Sends the current draft to one address, with the first list member's details filled in. */
+export async function sendTest(workspaceId: string, id: string, to: unknown): Promise<Result> {
+  const address = z.string().trim().toLowerCase().max(254).pipe(z.email()).safeParse(to);
+  if (!address.success) return { fields: { to: "Enter a valid email address" } };
+  const c = await getCampaign(workspaceId, id);
+  if (!c) return { error: "This campaign no longer exists." };
+  if (!c.subject || !c.body.trim()) return { error: "Write a subject and message first." };
+  const [account] = c.accountIds.length ? await db.select().from(sendingAccounts).where(and(inArray(sendingAccounts.id, c.accountIds), eq(sendingAccounts.status, "active"))).limit(1) : [];
+  if (!account) return { error: "Choose a connected email ID to send the test from." };
+  if (!canSendThrough(account.smtpHost)) return { error: "Sending through real mail servers is switched off on this computer, so nothing was sent. Set ALLOW_REAL_EMAIL=true in backend/.env to send for real." };
+  if (!(await allow("testSend", workspaceId))) return { error: "You’ve sent a lot of test emails. Wait a while, then try again." };
+  const [sample] = c.listId ? await db.select({ email: contacts.email, firstName: contacts.firstName, lastName: contacts.lastName, company: contacts.company })
+    .from(listMembers).innerJoin(contacts, eq(contacts.id, listMembers.contactId)).where(eq(listMembers.listId, c.listId)).limit(1) : [];
+  const [ws] = await db.select({ postalAddress: workspaces.postalAddress }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  const person = { id: "00000000-0000-0000-0000-000000000000", email: sample?.email ?? address.data, firstName: sample?.firstName ?? "", lastName: sample?.lastName ?? "", company: sample?.company ?? "" };
+  const mail = renderEmail(c, person, { postalAddress: ws.postalAddress || "Your postal address goes here", fromName: account.fromName, test: true });
+  const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
+  if (server.error) return { error: `SMTP: ${server.error}` };
+  try {
+    await smtpTransport({ ...account, password: decrypt(account.passwordEnc) } as Settings, server.address!).sendMail({
+      from: { name: account.fromName, address: account.email }, to: address.data, subject: mail.subject, html: mail.html, text: mail.text,
+    });
+  } catch (e) {
+    return { error: explain("SMTP", account.smtpHost, account.smtpPort, e, account.provider) };
+  }
+  return { done: `Test sent to ${address.data} from ${account.email}${sample ? `, filled in with ${sample.email}’s details` : ""}.` };
+}
+
+/* ---------- workspace settings ---------- */
+
+export async function getSettings(workspaceId: string) {
+  const [ws] = await db.select({ name: workspaces.name, postalAddress: workspaces.postalAddress }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  return ws;
+}
+
+export async function saveSettings(workspaceId: string, input: Record<string, unknown>): Promise<Result> {
+  const parsed = z.object({
+    name: z.string().trim().min(1, "Enter a workspace name").max(80, "Use 80 characters or fewer"),
+    postalAddress: z.string().trim().min(10, "Enter your full postal address").max(300, "Use 300 characters or fewer"),
+  }).safeParse(input);
+  if (!parsed.success) return { fields: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
+  await db.update(workspaces).set(parsed.data).where(eq(workspaces.id, workspaceId));
+  return { done: "Settings saved." };
+}
+
+/* ---------- public links in emails ---------- */
+
+async function recipientFor(token: string) {
+  const id = readToken(token);
+  if (!id) return null;
+  const [r] = await db.select({ id: campaignRecipients.id, workspaceId: campaignRecipients.workspaceId, campaignId: campaignRecipients.campaignId, email: campaignRecipients.email, openedAt: campaignRecipients.openedAt, clickedAt: campaignRecipients.clickedAt, unsubscribedAt: campaignRecipients.unsubscribedAt })
+    .from(campaignRecipients).where(eq(campaignRecipients.id, id));
+  return r ?? null;
+}
+
+/** What the unsubscribe page shows before the person confirms. */
+export async function unsubscribeInfo(token: string) {
+  const r = await recipientFor(token);
+  if (!r) return null;
+  const [ws] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, r.workspaceId));
+  const [blocked] = await db.select({ reason: suppressions.reason }).from(suppressions).where(and(eq(suppressions.workspaceId, r.workspaceId), eq(suppressions.email, r.email)));
+  return { email: r.email, sender: ws.name, done: Boolean(blocked) };
+}
+
+/** Adds the address to the sender's unsubscribe list. Safe to call more than once. */
+export async function unsubscribe(token: string) {
+  const r = await recipientFor(token);
+  if (!r) return false;
+  await db.insert(suppressions).values({ workspaceId: r.workspaceId, email: r.email, reason: "unsubscribed" })
+    .onConflictDoUpdate({ target: [suppressions.workspaceId, suppressions.email], set: { reason: "unsubscribed" } });
+  if (!r.unsubscribedAt) {
+    await db.update(campaignRecipients).set({ unsubscribedAt: new Date() }).where(eq(campaignRecipients.id, r.id));
+    await db.insert(events).values({ workspaceId: r.workspaceId, campaignId: r.campaignId, recipientId: r.id, type: "unsubscribe" });
+  }
+  // Anything still queued for this person in other campaigns is skipped.
+  await db.update(campaignRecipients).set({ status: "skipped", lastError: "Unsubscribed" })
+    .where(and(eq(campaignRecipients.workspaceId, r.workspaceId), eq(campaignRecipients.email, r.email), eq(campaignRecipients.status, "pending")));
+  return true;
+}
+
+export async function recordOpen(token: string) {
+  const r = await recipientFor(token);
+  if (!r) return;
+  if (!r.openedAt) await db.update(campaignRecipients).set({ openedAt: new Date() }).where(eq(campaignRecipients.id, r.id));
+  await db.insert(events).values({ workspaceId: r.workspaceId, campaignId: r.campaignId, recipientId: r.id, type: "open" });
+}
+
+/** Returns where to send the person, or null when the link isn't one MailVanta signed. */
+export async function recordClick(token: string, url: string, mac: string) {
+  if (!checkClick(token, url, mac)) return null;
+  const r = await recipientFor(token);
+  if (r) {
+    const now = new Date();
+    await db.update(campaignRecipients).set({ clickedAt: r.clickedAt ?? now, openedAt: r.openedAt ?? now }).where(eq(campaignRecipients.id, r.id));
+    await db.insert(events).values({ workspaceId: r.workspaceId, campaignId: r.campaignId, recipientId: r.id, type: "click", url: url.slice(0, 2000) });
+  }
+  return url;
+}

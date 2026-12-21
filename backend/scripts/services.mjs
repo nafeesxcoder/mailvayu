@@ -29,6 +29,9 @@ await client.end();
 if (!rowCount) await pg.createDatabase(name);
 await runMigrations(process.env.DATABASE_URL);
 const inbox = await startInbox({ smtpPort: 1025, webPort: 8025 });
-console.log(`PostgreSQL ready on port ${url.port}\nTest inbox:  http://localhost:8025\nPress Ctrl+C to stop.`);
+// The sending worker, so campaigns go out locally without a third terminal.
+const { startWorker } = await import("../src/sending/worker.ts");
+const stopWorker = startWorker();
+console.log(`PostgreSQL ready on port ${url.port}\nTest inbox:  http://localhost:8025\nSending worker running.\nPress Ctrl+C to stop.`);
 
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, async () => { await inbox.stop(); await pg.stop(); process.exit(0); });
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, async () => { await stopWorker(); await inbox.stop(); await pg.stop(); process.exit(0); });

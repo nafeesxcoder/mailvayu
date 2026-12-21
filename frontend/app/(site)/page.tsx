@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { SendsChart } from "@/components/SendsChart";
 import { CampaignTable } from "@/components/ui";
-import { campaigns } from "@/lib/sample";
+import { campaigns, week } from "@/lib/sample";
 
 export default function Home() {
   return (
@@ -31,7 +31,7 @@ export default function Home() {
 
       <section className="wrap feature flip">
         <div><h2>Know which days your email works hardest</h2><p>Volume, opens and clicks sit side by side, so next week’s plan starts from this week’s results.</p><Link className="link" href="/dashboard">Open the dashboard</Link></div>
-        <div className="panel"><h3>Emails sent, last 7 days</h3><SendsChart /></div>
+        <div className="panel"><h3>Emails sent, last 7 days</h3><SendsChart days={week} /></div>
       </section>
 
       <section className="wrap wide">

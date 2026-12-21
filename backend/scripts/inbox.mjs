@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import { simpleParser } from "mailparser";
 import { SMTPServer } from "smtp-server";
 
+/** A header exactly as sent, without mailparser's interpretation. */
+const line = (m, key) => m.headerLines.find((h) => h.key === key)?.line.replace(/^[^:]+:\s*/, "");
 const esc = (s = "") => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const listen = (server, port) => new Promise((ok, no) => { server.on("error", no); server.listen(port, "127.0.0.1", ok); });
 
@@ -12,9 +14,15 @@ export async function startInbox({ smtpPort, webPort }) {
     // Any login works except the password "wrong-password", so tests can check both outcomes.
     authOptional: true, allowInsecureAuth: true, authMethods: ["PLAIN", "LOGIN"], disabledCommands: ["STARTTLS"], logger: false,
     onAuth: (auth, _session, done) => (auth.password === "wrong-password" ? done(new Error("Invalid username or password")) : done(null, { user: auth.username || "local" })),
+    // Addresses starting "bounce" are refused for good and "tempfail" for now, so tests can check both.
+    onRcptTo(address, _session, done) {
+      if (/^bounce/i.test(address.address)) return done(Object.assign(new Error("No such user"), { responseCode: 550 }));
+      if (/^tempfail/i.test(address.address)) return done(Object.assign(new Error("Try again later"), { responseCode: 451 }));
+      done();
+    },
     onData(stream, session, done) {
       simpleParser(stream).then((m) => {
-        messages.unshift({ fromHeader: m.from?.value?.[0]?.name, to: session.envelope.rcptTo.map((r) => r.address).join(", "), from: m.from?.text, subject: m.subject, text: m.text, html: m.html || "", date: new Date().toISOString() });
+        messages.unshift({ fromHeader: m.from?.value?.[0]?.name, fromAddress: m.from?.value?.[0]?.address, messageId: m.messageId, listUnsubscribe: line(m, "list-unsubscribe"), listUnsubscribePost: line(m, "list-unsubscribe-post"), to: session.envelope.rcptTo.map((r) => r.address).join(", "), from: m.from?.text, subject: m.subject, text: m.text, html: m.html || "", date: new Date().toISOString() });
         messages.length = Math.min(messages.length, 200);
         done();
       }, done);

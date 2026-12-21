@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "description": "MailVanta: premium email campaign management.",
-  "workspaces": ["frontend", "backend"],
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
   "scripts": {
     "services": "npm run services -w backend",
     "dev": "npm run dev -w frontend",
@@ -14,6 +17,7 @@
     "db:generate": "npm run db:generate -w backend",
     "db:migrate": "npm run db:migrate -w backend",
     "admin": "npm run admin -w backend --",
-    "brand": "npm run brand -w frontend"
+    "brand": "npm run brand -w frontend",
+    "worker": "npm run worker -w backend"
   }
 }

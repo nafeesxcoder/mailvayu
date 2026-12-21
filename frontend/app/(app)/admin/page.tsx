@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Badge, PageHead, Stats } from "@/components/ui";
 import { adminOverview } from "@mailvanta/backend/admin";
 import { requirePlatformAdmin } from "@/lib/auth/session";
-import { num } from "@/lib/sample";
+import { num } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Admin" };
 

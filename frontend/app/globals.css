@@ -231,6 +231,14 @@ progress::-moz-progress-bar { background: var(--blue); }
 .trial-note { margin-top: 32px; padding: 18px 20px; background: #eff6ff; border-radius: 12px; color: var(--navy); max-width: 72ch; }
 @media (max-width: 560px) { .trio { grid-template-columns: 1fr 1fr; } .trio label:first-child { grid-column: 1 / -1; } }
 
+/* Campaigns */
+.bar { margin-bottom: 16px; }
+.checks label .fine { margin-left: auto; }
+.when { max-width: 280px; }
+table.compact { min-width: 0; }
+.cols > .panel.flush > h2 { padding: 20px 24px 12px; }
+.stats + .stats { margin-top: -8px; }
+
 /* Campaign builder */
 .stepper { display: flex; gap: 8px; margin-bottom: 20px; }
 .stepper button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px 0 10px; border: 0; background: none; border-radius: 10px; color: var(--muted); font-weight: 600; cursor: pointer; }
