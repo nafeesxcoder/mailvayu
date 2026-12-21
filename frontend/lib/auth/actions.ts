@@ -27,8 +27,8 @@ async function submit(where: string, form: FormData, run: (input: auth.Input, ip
   const typed = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
   const values = { name: typed(input.name, 80), email: typed(input.email, 254) };
   try {
-    const { error, fields, done } = await run(input, await clientIp());
-    return done ? { done } : { error, fields, values };
+    const { error, fields, deadLink, done } = await run(input, await clientIp());
+    return done ? { done } : { error, fields, deadLink, values };
   } catch (e) {
     unstable_rethrow(e); // let redirect() through
     logFailure(where, e);

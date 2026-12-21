@@ -109,10 +109,10 @@ describe("auth", { concurrency: 4 }, () => {
     assert.match((await b.submit("/login", { email, password: PASSWORD })).text, /Confirm your email address first/);
     assert.equal(b.jar.size, 0, "no session before the email is confirmed");
     const fresh = link(await waitMail(email, "Confirm your email address", 2));
-    assert.match((await b.submit(verifyLink, {})).text, /expired or was already used/, "a newer link replaces the older one");
+    assert.match((await b.submit(verifyLink, {})).text, /already used or has expired/, "a newer link replaces the older one");
     await b.go(fresh);
     assert.match((await b.submit(fresh, {})).text, /Email confirmed/, "opening the link alone doesn't use it up");
-    assert.match((await b.submit(fresh, {})).text, /expired or was already used/);
+    assert.match((await b.submit(fresh, {})).text, /already used or has expired/);
 
     const res = await b.submit("/login", { email: ` ${email.toUpperCase()} `, password: PASSWORD });
     assert.equal(res.location, "/dashboard");
@@ -179,7 +179,7 @@ describe("auth", { concurrency: 4 }, () => {
     const { email, b, verifyLink } = await registered();
     const expire = (table) => db.query(`update ${table} set expires_at = now() - interval '1 second' where user_id = (select id from users where email = $1)`, [email]);
     await expire("email_tokens");
-    assert.match((await b.submit(verifyLink, {})).text, /expired or was already used/);
+    assert.match((await b.submit(verifyLink, {})).text, /already used or has expired/);
     await db.query("update users set email_verified_at = now() where email = $1", [email]);
     await b.submit("/login", { email, password: PASSWORD });
     assert.equal(await isLoggedIn(b), true);

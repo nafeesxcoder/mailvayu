@@ -17,6 +17,8 @@ export type Input = Partial<Record<Field | "token", unknown>>;
 export type Result = {
   error?: string;
   fields?: Partial<Record<Field, string>>;
+  /** The emailed link is used up or expired, so trying again can't work. */
+  deadLink?: boolean;
   /** Set when the form is finished and should be replaced by a message. */
   done?: { title: string; text: string };
 };
@@ -101,7 +103,7 @@ export async function verifyEmail(form: Input): Promise<Result> {
     if (id) await tx.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, id));
     return id;
   });
-  if (!userId) return { error: "This link has expired or was already used. Log in to get a new one." };
+  if (!userId) return { deadLink: true, error: "This link was already used or has expired. If you’ve confirmed your email before, just log in. If not, logging in sends you a new link." };
   return { done: { title: "Email confirmed", text: "Your account is ready. Log in to open your workspace." } };
 }
 

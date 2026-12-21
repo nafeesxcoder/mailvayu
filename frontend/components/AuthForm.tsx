@@ -26,6 +26,15 @@ export function AuthForm({ mode, token }: { mode: Mode; token?: string }) {
     </div>
   );
 
+  // Offer login instead of a button that can't work any more.
+  if (state.deadLink) return (
+    <div className="form" role="alert">
+      <h1>This link can’t be used</h1>
+      <p>{state.error}</p>
+      <Link className="btn" href="/login">Go to login</Link>
+    </div>
+  );
+
   const field = (name: "name" | "email" | "password") => ({
     name, required: true, "aria-invalid": state.fields?.[name] ? true : undefined, "aria-describedby": state.fields?.[name] ? `${name}-error` : undefined,
   });
