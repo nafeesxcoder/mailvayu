@@ -1,4 +1,4 @@
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { emailTokens, members, rateLimits, sessions, users, workspaces } from "../db/schema.ts";
 import { newToken, sha256 } from "./crypto.ts";
@@ -27,12 +27,12 @@ export async function endSession(token: string) {
 export async function userForSession(token: string) {
   const [row] = await db.select({
     id: users.id, name: users.name, email: users.email, isPlatformAdmin: users.isPlatformAdmin,
-    workspace: { id: workspaces.id, name: workspaces.name, status: workspaces.status }, role: members.role,
+    workspace: { id: workspaces.id, name: workspaces.name, status: workspaces.status, pausedReason: workspaces.pausedReason, plan: workspaces.plan, billingStatus: workspaces.billingStatus, trialEndsAt: workspaces.trialEndsAt }, role: members.role,
   }).from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .innerJoin(workspaces, eq(workspaces.id, sessions.workspaceId))
     .innerJoin(members, and(eq(members.workspaceId, sessions.workspaceId), eq(members.userId, sessions.userId)))
-    .where(and(eq(sessions.tokenHash, sha256(token)), gt(sessions.expiresAt, sql`now()`)));
+    .where(and(eq(sessions.tokenHash, sha256(token)), gt(sessions.expiresAt, sql`now()`), isNull(users.disabledAt)));
   return row ?? null;
 }
 

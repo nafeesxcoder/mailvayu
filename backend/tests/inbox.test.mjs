@@ -1,0 +1,150 @@
+// End-to-end tests for the inbox. A Hoodiecrow IMAP server plays the mailbox (with a Spam folder like Gmail's),
+// and the local test SMTP server receives what MailVanta sends.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { after, before, describe, test } from "node:test";
+import { stack } from "./helpers.mjs";
+
+const require = createRequire(import.meta.url);
+const hoodiecrow = require("hoodiecrow-imap");
+const { ImapFlow } = require("imapflow");
+
+const SMTP = 1031;
+const t = stack({ name: "mailvanta_test_inbox", port: 3104, smtpPort: SMTP, webPort: 8031 });
+let C, W, I;
+
+before(async () => {
+  Object.assign(process.env, { DATABASE_URL: t.env.DATABASE_URL, APP_URL: t.BASE, SEND_INTERVAL_SECONDS: "0", ALLOW_REAL_EMAIL: "false" });
+  C = await import("../src/campaigns/index.ts");
+  W = await import("../src/sending/worker.ts");
+  I = await import("../src/inbox/index.ts");
+});
+after(async () => { await globalThis.mailvantaPool?.end(); });
+
+const q = async (sql, args) => (await t.db.query(sql, args)).rows;
+const clean = (res) => res.text.replace(/<!-- -->/g, "");
+let n = 0;
+
+/** A fresh IMAP server with an INBOX and a Spam folder, and one user. */
+async function mailbox(user, password = "pw") {
+  const server = hoodiecrow({ plugins: ["SPECIAL-USE", "MOVE", "UIDPLUS"], users: { [user]: { password } }, storage: { INBOX: { messages: [] }, "": { separator: "/", folders: { Spam: { "special-use": "\\Junk", messages: [] } } } } });
+  await new Promise((r) => server.listen(0, r));
+  const port = server.server.address().port;
+  const client = async () => { const c = new ImapFlow({ host: "127.0.0.1", port, secure: false, auth: { user, pass: password }, logger: false }); c.on("error", () => {}); await c.connect(); return c; };
+  const deliver = async (folder, raw) => { const c = await client(); await c.append(folder, raw.replace(/\r?\n/g, "\r\n")); await c.logout(); };
+  const count = async (folder) => { const c = await client(); const s = await c.status(folder, { messages: true }); await c.logout(); return s.messages; };
+  return { port, deliver, count, close: () => new Promise((r) => server.close(r)) };
+}
+
+async function setup(people) {
+  const u = await t.loggedIn();
+  const [{ workspace_id: ws }] = await q("select workspace_id from members m join users u on u.id = m.user_id where u.email = $1", [u.email]);
+  await u.b.submit("/settings", { name: "Acme", postalAddress: "Acme Pvt Ltd, 12 MG Road, Bengaluru 560001" });
+  const csv = ["email,first name", ...people.map(([e, f]) => `${e},${f}`)].join("\n");
+  await u.b.submit("/contacts/import", { file: new File([csv], "p.csv", { type: "text/csv" }), consentSource: "Existing customer", newList: "Leads" });
+  const [{ id: listId }] = await q("select id from lists where workspace_id = $1", [ws]);
+  const email = `sales${++n}@acme.test`;
+  const box = await mailbox(email);
+  const res = await u.b.submit("/accounts/new", { provider: "custom", email, fromName: "Rahul", password: "pw", dailyLimit: "50", smtpHost: "localhost", smtpPort: String(SMTP), smtpSecurity: "none", imapHost: "localhost", imapPort: String(box.port), imapSecurity: "none" });
+  assert.equal(res.status, 303, "connected with IMAP: " + clean(res).match(/notice bad[^>]*>([^<]*)/)?.[1]);
+  const [account] = await q("select * from sending_accounts where workspace_id = $1", [ws]);
+  return { ...u, ws, listId, email, box, accountId: account.id };
+}
+const account = async (id) => (await q("select * from sending_accounts where id = $1", [id]).then((r) => r[0]));
+const sync = async (s) => I.syncAccount((await I_raw(s.accountId)));
+const I_raw = async (id) => { const { db } = await import("../src/db/index.ts"); const { sendingAccounts } = await import("../src/db/schema.ts"); const { eq } = await import("drizzle-orm"); return (await db.select().from(sendingAccounts).where(eq(sendingAccounts.id, id)))[0]; };
+
+describe("inbox", { concurrency: 1 }, () => {
+  test("replies, bounces and spam are read and linked to the campaign", async () => {
+    const s = await setup([["asha@lead.test", "Asha"], ["bilal@lead.test", "Bilal"], ["gone@lead.test", "Gone"]]);
+    const saved = await C.saveDraft(s.ws, null, { name: "Offer", listId: s.listId, accountIds: [s.accountId], subject: "Quick idea", heading: "", body: "Hi {{first_name}}", buttonText: "", buttonUrl: "", trackOpens: false, trackClicks: false });
+    await C.launch(s.ws, saved.id, null);
+    await W.tick();
+    const ids = Object.fromEntries((await q("select email, message_id from campaign_recipients where campaign_id = $1", [saved.id])).map((r) => [r.email, r.message_id]));
+    assert.match(ids["asha@lead.test"], /^<[0-9a-f-]{36}@acme\.test>$/);
+
+    await s.box.deliver("INBOX", `From: Asha Rao <asha@lead.test>\nTo: ${s.email}\nSubject: Re: Quick idea\nMessage-ID: <r1@lead.test>\nIn-Reply-To: ${ids["asha@lead.test"]}\nReferences: ${ids["asha@lead.test"]}\nDate: ${new Date().toUTCString()}\n\nYes, send me examples.`);
+    await s.box.deliver("INBOX", `From: News <news@shop.test>\nTo: ${s.email}\nSubject: Big sale\nMessage-ID: <n1@shop.test>\nContent-Type: text/html\nDate: ${new Date().toUTCString()}\n\n<h1>Sale</h1><script>alert(1)</script><img src="https://tracker.test/p.gif">`);
+    await s.box.deliver("Spam", `From: Bilal <bilal@lead.test>\nTo: ${s.email}\nSubject: Re: Quick idea\nMessage-ID: <b1@lead.test>\nReferences: ${ids["bilal@lead.test"]}\nDate: ${new Date().toUTCString()}\n\nCall me tomorrow.`);
+    await s.box.deliver("INBOX", `From: Mail Delivery Subsystem <mailer-daemon@googlemail.com>\nTo: ${s.email}\nSubject: Delivery Status Notification (Failure)\nMessage-ID: <d1@google.test>\nContent-Type: multipart/report; report-type=delivery-status; boundary=XX\nDate: ${new Date().toUTCString()}\n\n--XX\nContent-Type: text/plain\n\nAddress not found\n--XX\nContent-Type: text/rfc822-headers\n\nMessage-ID: ${ids["gone@lead.test"]}\nTo: gone@lead.test\n--XX--`);
+
+    assert.equal(await sync(s), 4);
+    assert.equal(await sync(s), 0, "a second read adds nothing");
+    const r = Object.fromEntries((await q("select email, replied_at, bounced_at from campaign_recipients where campaign_id = $1", [saved.id])).map((x) => [x.email, x]));
+    assert.ok(r["asha@lead.test"].replied_at, "reply linked to the campaign email");
+    assert.ok(r["bilal@lead.test"].replied_at, "a reply in spam still counts");
+    assert.ok(r["gone@lead.test"].bounced_at, "bounce found from the report");
+    assert.deepEqual(await q("select reason from suppressions where workspace_id = $1 and email = 'gone@lead.test'", [s.ws]), [{ reason: "bounced" }]);
+    assert.equal((await C.getCampaign(s.ws, saved.id)).stats.replied, 2);
+
+    const page = clean(await s.b.go("/inbox"));
+    assert.match(page, /Asha Rao/);
+    assert.match(page, /Big sale/);
+    assert.doesNotMatch(page, /Delivery Status Notification/, "bounce reports aren't listed as conversations");
+    assert.doesNotMatch(page, /Call me tomorrow/, "spam is kept apart");
+    assert.match(page, /aria-label="2 unread"/);
+    assert.match(clean(await s.b.go("/inbox?f=spam")), /Call me tomorrow/);
+    assert.match(clean(await s.b.go("/inbox?f=replies")), /Asha Rao/);
+    assert.doesNotMatch(clean(await s.b.go("/inbox?f=replies")), /Big sale/);
+
+    // Received HTML is shown sandboxed with scripts and remote images blocked.
+    const news = clean(await s.b.go(`/inbox?c=${s.accountId}:news@shop.test`));
+    assert.match(news, /sandbox="allow-popups allow-popups-to-escape-sandbox"/);
+    assert.match(news, /default-src &#x27;none&#x27;; img-src data: cid:/);
+
+    // Reading a conversation marks it read; replying stays in the thread.
+    const key = `${s.accountId}:asha@lead.test`;
+    assert.match(clean(await s.b.go(`/inbox?c=${key}`)), /Yes, send me examples\./);
+    assert.doesNotMatch(clean(await s.b.go("/inbox")), /aria-label="\d+ unread"/, "both opened conversations are read now");
+    const sent = await s.b.submit(`/inbox?c=${key}`, { body: "Great, here they are." });
+    assert.match(clean(sent), /Reply sent\./);
+    const out = await t.until(() => t.inbox().messages.find((m) => m.to === "asha@lead.test" && m.subject === "Re: Quick idea" && m.text?.includes("here they are")), "reply");
+    assert.equal(out.inReplyTo, "<r1@lead.test>");
+    assert.match(clean(await s.b.go(`/inbox?c=${key}`)), /You \(sales\d+@acme\.test\)[\s\S]*Great, here they are\./);
+
+    // Lead status, and the filter for it.
+    await s.b.submit(`/inbox?c=${key}`, {}, { pick: 'value="interested"' });
+    assert.deepEqual(await q("select status from leads where workspace_id = $1", [s.ws]), [{ status: "interested" }]);
+    const interested = clean(await s.b.go("/inbox?f=interested"));
+    assert.match(interested, /Asha Rao/);
+    assert.doesNotMatch(interested, /Big sale/);
+
+    // Not spam moves the message on the mail server and into the inbox here.
+    const spamKey = `${s.accountId}:bilal@lead.test`;
+    const moved = await s.b.submit(`/inbox?c=${spamKey}&f=spam`, {}, { pick: ">Not spam<" });
+    assert.match(decodeURIComponent(moved.location ?? ""), /Moved to the inbox/);
+    assert.equal(await s.box.count("Spam"), 0);
+    assert.equal(await s.box.count("INBOX"), 4, "reply, newsletter, bounce report and the moved message");
+    assert.deepEqual(await q("select folder from inbox_messages where counterpart = 'bilal@lead.test'"), [{ folder: "inbox" }]);
+
+    // New mail later is picked up.
+    await s.box.deliver("INBOX", `From: Asha Rao <asha@lead.test>\nTo: ${s.email}\nSubject: Re: Quick idea\nMessage-ID: <r2@lead.test>\nIn-Reply-To: <reply@x>\nDate: ${new Date().toUTCString()}\n\nThanks!`);
+    assert.equal(await sync(s), 1);
+    await s.box.close();
+  });
+
+  test("a mailbox that can't be read is reported, not fatal", async () => {
+    const s = await setup([["x@lead.test", "X"]]);
+    await s.box.close();
+    assert.equal(await sync(s), 0);
+    assert.match((await account(s.accountId)).imap_error, /IMAP: couldn’t connect/);
+    assert.match(clean(await s.b.go("/inbox")), /Couldn’t read sales\d+@acme\.test/);
+  });
+
+  test("one workspace can never read or act on another's mail", async () => {
+    const a = await setup([["p@lead.test", "P"]]);
+    await a.box.deliver("INBOX", `From: Priya <p@lead.test>\nTo: ${a.email}\nSubject: Private matter\nMessage-ID: <p1@lead.test>\nDate: ${new Date().toUTCString()}\n\nSecret text.`);
+    await sync(a);
+    const b = await setup([["q@lead.test", "Q"]]);
+    const keyA = `${a.accountId}:p@lead.test`;
+    const view = clean(await b.b.go(`/inbox?c=${keyA}`));
+    assert.doesNotMatch(view, /Secret text|Private matter/);
+    assert.match(view, /Conversation not found/);
+    assert.match((await I.sendReply(b.ws, keyA, "hi")).error, /no longer exists/);
+    assert.equal(await I.setLead(b.ws, "p@lead.test", "interested"), false);
+    const [{ id: msgA }] = await q("select id from inbox_messages where workspace_id = $1", [a.ws]);
+    assert.match((await I.notSpam(b.ws, msgA)).error, /no longer in spam|no longer exists/);
+    assert.equal((await I.listConversations(b.ws, {})).length, 0);
+    await a.box.close(); await b.box.close();
+  });
+});

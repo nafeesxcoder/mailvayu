@@ -147,15 +147,15 @@ describe("auth", { concurrency: 4 }, () => {
     const { email, b } = await loggedIn();
     const denied = await b.go("/admin");
     assert.match(denied.text, /This page doesn’t exist|NEXT_HTTP_ERROR_FALLBACK;404/);
-    assert.doesNotMatch(denied.text, /Every workspace on MailVanta|<table/);
+    assert.doesNotMatch(denied.text, /Everything happening on MailVanta|<table/);
     const run = (action) => promisify(execFile)(process.execPath, ["scripts/admin.mjs", action, email], { env });
     await run("grant");
     const page = await b.go("/admin");
-    assert.match(page.text, /Every workspace on MailVanta/);
-    assert.match(page.text, new RegExp(email));
+    assert.match(page.text, /Everything happening on MailVanta/);
+    assert.match((await b.go(`/admin/users?q=${encodeURIComponent(email)}`)).text, new RegExp(email));
     assert.match(page.text, /href="\/admin"/);
     await run("revoke");
-    assert.doesNotMatch((await b.go("/admin")).text, /Every workspace on MailVanta/);
+    assert.doesNotMatch((await b.go("/admin")).text, /Everything happening on MailVanta/);
   });
 
   test("removing a member ends their session", async () => {

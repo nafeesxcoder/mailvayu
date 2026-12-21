@@ -11,8 +11,9 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import { smtpTransport, explain, canSendThrough, type Settings } from "../accounts/index.ts";
 import { checkMailServer } from "../accounts/network.ts";
 import { db } from "../db/index.ts";
-import { campaignRecipients, campaigns, events, sendingAccounts, suppressions, workspaces } from "../db/schema.ts";
+import { campaignRecipients, campaigns, events, heartbeats, sendingAccounts, suppressions, workspaces } from "../db/schema.ts";
 import { decrypt } from "../secrets.ts";
+import { syncDueMailboxes } from "../inbox/index.ts";
 import { renderEmail } from "./render.ts";
 
 const TZ = () => process.env.SEND_TIMEZONE || "Asia/Kolkata";
@@ -70,6 +71,7 @@ async function claim(): Promise<Claimed | null | "idle"> {
       from campaign_recipients r
       join campaigns c on c.id = r.campaign_id and c.status = 'sending'
       join workspaces w on w.id = r.workspace_id and w.status = 'active'
+        and (w.billing_status in ('active', 'manual') or (w.billing_status = 'trialing' and (w.trial_ends_at is null or w.trial_ends_at > now() - interval '1 day')))
       where r.status = 'pending' and r.next_attempt_at <= now()
       order by r.next_attempt_at, r.id
       limit 25
@@ -146,7 +148,8 @@ async function deliver({ recipient: r, account }: Claimed) {
       // The email ID itself is broken: stop using it, give the slot back and let another ID take this person.
       await db.update(sendingAccounts).set({ status: "error", lastError: explain("SMTP", account.smtpHost, account.smtpPort, e, account.provider), checkedAt: new Date() }).where(eq(sendingAccounts.id, account.id));
       await refundSlot(account.id);
-      await db.update(campaignRecipients).set({ status: "pending", nextAttemptAt: sql`now() + interval '1 minute'`, lastError: "Its email ID stopped working; trying another." }).where(eq(campaignRecipients.id, r.id));
+      // The failed try was the email ID's fault, so it doesn't count against this person's retries.
+      await db.update(campaignRecipients).set({ status: "pending", attempts: sql`greatest(${campaignRecipients.attempts} - 1, 0)`, nextAttemptAt: sql`now() + interval '1 minute'`, lastError: "Its email ID stopped working; trying another." }).where(eq(campaignRecipients.id, r.id));
       return;
     }
     // 5xx means the address is refused for good. 4xx (even at the recipient step) means try again later.
@@ -174,6 +177,7 @@ async function deliver({ recipient: r, account }: Claimed) {
 
 /** One round of work. Returns how many emails it tried to send. */
 export async function tick() {
+  await db.insert(heartbeats).values({ name: "worker", at: new Date() }).onConflictDoUpdate({ target: heartbeats.name, set: { at: new Date() } });
   await startDueCampaigns();
   await failStuckSends();
   let tried = 0;
@@ -183,6 +187,8 @@ export async function tick() {
     await deliver(job);
   }
   await finishCampaigns();
+  // Read replies, bounces and spam from email IDs with IMAP, a few at a time.
+  await syncDueMailboxes().catch(() => 0);
   return tried;
 }
 

@@ -239,6 +239,50 @@ table.compact { min-width: 0; }
 .cols > .panel.flush > h2 { padding: 20px 24px 12px; }
 .stats + .stats { margin-top: -8px; }
 
+/* Inbox */
+.sidebar nav a .count { margin-left: auto; font-style: normal; font-size: 13px; font-weight: 700; background: #7c3aed; color: #fff; border-radius: 999px; padding: 1px 8px; }
+.mailbox { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.threads ul { max-height: 72dvh; overflow-y: auto; }
+.threads li + li { border-top: 1px solid var(--line); }
+.threads a { display: grid; gap: 2px; padding: 14px 18px; }
+.threads a:hover { background: #f8fafc; }
+.threads li[aria-current] a { background: #eff6ff; box-shadow: inset 3px 0 0 var(--blue); }
+.threads b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.threads .unread b, .threads .unread .subject { font-weight: 700; color: var(--navy); }
+.threads small { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.threads .subject, .threads .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.threads .preview { color: var(--muted); }
+.threads .tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.thread { display: grid; gap: 16px; }
+.thread .leads { display: flex; gap: 8px; flex-wrap: wrap; }
+.thread .leads [aria-pressed=true] { background: #dbeafe; border-color: var(--blue); color: var(--navy); }
+.message { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; }
+.message.mine { background: #f8fafc; }
+.message header { flex-wrap: wrap; font-size: 14px; }
+.message .spam { justify-content: space-between; background: #fef3c7; padding: 8px 12px; border-radius: 8px; }
+.mail-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mail-html { width: 100%; min-height: 320px; border: 0; }
+.reply { border-top: 1px solid var(--line); padding-top: 16px; }
+@media (max-width: 900px) { .mailbox { grid-template-columns: minmax(0, 1fr); } .threads ul { max-height: 50dvh; } }
+
+/* Admin */
+.chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.chips a { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font-size: 14px; font-weight: 600; color: var(--muted); }
+.chips a:hover { color: var(--text); border-color: #cbd5e1; }
+.chips a[aria-current] { background: var(--navy); border-color: var(--navy); color: #fff; }
+.admin-actions { display: grid; gap: 18px; align-content: start; }
+.banner { margin-bottom: 20px; }
+.section-title + .stats { margin-top: 0; }
+
+/* Billing */
+.wide-ish { max-width: 960px; }
+.plan-now { display: grid; gap: 12px; margin-bottom: 20px; }
+.trial-card { display: grid; gap: 12px; margin-bottom: 20px; background: var(--brand); color: #fff; border: 0; }
+.trial-card p { color: #dbeafe; max-width: 62ch; }
+.trial-card .btn { background: #fff; color: var(--navy); width: max-content; }
+.compact-plans { margin-bottom: 16px; }
+.compact-plans .plan { padding: 24px; }
+
 /* Campaign builder */
 .stepper { display: flex; gap: 8px; margin-bottom: 20px; }
 .stepper button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px 0 10px; border: 0; background: none; border-radius: 10px; color: var(--muted); font-weight: 600; cursor: pointer; }

@@ -29,6 +29,20 @@
       "when": 1797891105080,
       "tag": "0003_campaigns",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797892095538,
+      "tag": "0004_inbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797892440609,
+      "tag": "0005_admin_billing",
+      "breakpoints": true
     }
   ]
 }

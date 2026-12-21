@@ -86,9 +86,10 @@ export async function login(form: Input, ip: string): Promise<SignIn> {
   const input = parsed.data;
   if (!(await allow("loginIp", ip)) || !(await allow("loginEmail", input.email))) return TOO_MANY;
 
-  const [user] = await db.select({ id: users.id, email: users.email, hash: users.passwordHash, verified: users.emailVerifiedAt }).from(users).where(eq(users.email, input.email));
+  const [user] = await db.select({ id: users.id, email: users.email, hash: users.passwordHash, verified: users.emailVerifiedAt, disabled: users.disabledAt }).from(users).where(eq(users.email, input.email));
   if (!(await verifyPassword(input.password, user?.hash))) return { error: "That email and password don’t match an account." };
   await clearLimit("loginEmail", input.email);
+  if (user.disabled) return { error: "This account has been blocked. Contact MailVanta support." };
 
   if (!user.verified) {
     if (await allow("mailTo", user.email)) await sendVerification(user);

@@ -1,0 +1,72 @@
+import type { Metadata } from "next";
+import { summary } from "@mailvanta/backend/billing";
+import { PAID_PLANS, PLANS, TRIAL_DAYS, type PlanId } from "@mailvanta/backend/plans";
+import { Checkout } from "@/components/billing/Checkout";
+import { ConfirmButton } from "@/components/contacts/forms";
+import { Done } from "@/components/contacts/ContactsNav";
+import { Icon } from "@/components/Icon";
+import { Badge, PageHead } from "@/components/ui";
+import { requireUser } from "@/lib/auth/session";
+import { cancelPlan, changePlan } from "@/lib/billing/actions";
+
+export const metadata: Metadata = { title: "Billing" };
+const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+const day = (d: Date | null) => (d ? new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "Asia/Kolkata" }).format(d) : "");
+
+export default async function Billing({ searchParams }: PageProps<"/billing">) {
+  const user = await requireUser();
+  const [s, { done }] = await Promise.all([summary(user.workspace.id), searchParams]);
+  const canManage = user.role !== "member";
+  const current = PLANS[s.plan as PlanId];
+  const live = s.status === "active" || s.status === "trialing";
+
+  const status = {
+    none: { badge: "Needs attention", text: `Start your ${TRIAL_DAYS}-day trial for ₹1 to connect email IDs and send campaigns.` },
+    trialing: { badge: "Trial", text: `Trial until ${day(s.trialEndsAt)}. Then Pro renews at ${inr(PLANS.pro.monthly)} a month plus GST. Razorpay reminds you before each charge.` },
+    active: { badge: "Active", text: s.cancelAtPeriodEnd ? `Cancelled. Your plan works until ${day(s.currentPeriodEnd)} and won’t renew.` : `Renews on ${day(s.currentPeriodEnd)} at ${inr(current.monthly)} plus GST.` },
+    past_due: { badge: "Payment failed", text: "The last payment didn’t go through, so sending is stopped. Razorpay retries automatically; update your payment method from the link in their email." },
+    cancelled: { badge: "Paused", text: "Your subscription has ended. Choose a plan to send again." },
+    manual: { badge: "Active", text: `Your ${current.name} plan was set up by MailVanta.` },
+  }[s.status];
+
+  return (
+    <div className="narrow wide-ish">
+      <PageHead title="Billing" text="Your plan and payments. Prices are per month, plus 18% GST." />
+      <Done text={done} />
+      {!s.configured && <p className="notice">Online payments aren’t switched on for this MailVanta yet, so plans are set by MailVanta for now.</p>}
+      <section className="panel plan-now">
+        <div className="between"><h2>{s.status === "none" ? "No plan yet" : `${current.name} plan`}</h2><Badge>{status.badge}</Badge></div>
+        <p>{status.text}</p>
+        {canManage && s.configured && live && !s.cancelAtPeriodEnd && (
+          <form action={cancelPlan}><ConfirmButton message={s.status === "trialing" ? "Cancel the trial? You won’t be charged and sending stops." : "Cancel your plan? It works until the end of this month, then stops."}>{s.status === "trialing" ? "Cancel trial" : "Cancel plan"}</ConfirmButton></form>
+        )}
+      </section>
+
+      {canManage && s.status === "none" && !s.trialUsed && (
+        <section className="panel trial-card">
+          <h2>Try Pro for {TRIAL_DAYS} days for ₹1</h2>
+          <p>Connect {PLANS.trial.maxAccounts} email IDs and send up to {PLANS.trial.maxDailyPerAccount} emails a day from each. Pay ₹1 now and set up auto-pay with your card or UPI. After {TRIAL_DAYS} days Pro starts at {inr(PLANS.pro.monthly)} a month plus GST, unless you cancel before then.</p>
+          <Checkout plan="pro" trial label="Start trial for ₹1" />
+        </section>
+      )}
+
+      <div className="plans compact-plans">
+        {PAID_PLANS.map((p) => {
+          const mine = live && s.plan === p.id;
+          return (
+            <section key={p.id} className={mine ? "plan featured" : "plan"}>
+              <h3>{p.name}</h3>
+              <p className="price"><b>{inr(p.monthly)}</b> per month</p>
+              <ul>{[`${p.maxAccounts} email IDs`, "Unlimited contacts and emails", "Inbox for all email IDs"].map((i) => <li key={i}><Icon name="check" size={18} />{i}</li>)}</ul>
+              {!canManage ? null : mine ? <p className="fine">Your plan</p>
+                : s.status === "active" && s.configured ? <form action={changePlan}><input type="hidden" name="plan" value={p.id} /><button className="btn outline">Switch to {p.name}</button></form>
+                : s.status !== "manual" && s.status !== "trialing" ? <Checkout plan={p.id} trial={false} label={`Choose ${p.name}`} className="btn outline" /> : null}
+            </section>
+          );
+        })}
+      </div>
+      {!canManage && <p className="fine">Only the workspace owner or an admin can change the plan.</p>}
+      <p className="fine">Payments are handled by Razorpay. MailVanta never sees your card or UPI details. GST invoices come from Razorpay by email.</p>
+    </div>
+  );
+}

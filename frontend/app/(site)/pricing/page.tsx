@@ -22,7 +22,7 @@ export default function Pricing() {
               <p className="price"><b>{inr(p.monthly)}</b> per month</p>
               <Link className={featured ? "btn light" : "btn outline"} href="/register">Choose {p.name}</Link>
               <ul>
-                {[`${p.maxAccounts} email IDs`, "Unlimited contacts and emails", `Or ${inr(p.yearly)} a year: 2 months free`].map((i) => <li key={i}><Icon name="check" size={18} />{i}</li>)}
+                {[`${p.maxAccounts} email IDs`, "Unlimited contacts and emails", "Replies from all IDs in one inbox", `Or ${inr(p.yearly)} a year: 2 months free`].map((i) => <li key={i}><Icon name="check" size={18} />{i}</li>)}
               </ul>
             </section>
           );

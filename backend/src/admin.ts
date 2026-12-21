@@ -1,22 +1,200 @@
-import { and, count, desc, eq, isNotNull } from "drizzle-orm";
+// Platform administration. Reads and changes data across every workspace, so every function takes the
+// viewer and refuses anyone who isn't a platform admin. Every change is written to the audit log.
+import { and, count, desc, eq, gte, ilike, inArray, isNotNull, or, sql } from "drizzle-orm";
+import * as z from "zod";
 import { db } from "./db/index.ts";
-import { members, users, workspaces } from "./db/schema.ts";
+import { auditLog, campaignRecipients, campaigns, heartbeats, members, sendingAccounts, sessions, users, workspaces } from "./db/schema.ts";
+import { PLANS, type PlanId } from "./plans.ts";
 
-/** Reads across every workspace, so it checks the caller itself instead of trusting the page. */
-export async function adminOverview(viewer: { isPlatformAdmin: boolean }) {
+export type Viewer = { id: string; email: string; isPlatformAdmin: boolean };
+export type Result = { error?: string; done?: string };
+
+function guard(viewer: Viewer) {
   if (!viewer.isPlatformAdmin) throw new Error("Platform admins only");
-  const seats = db.select({ workspaceId: members.workspaceId, seats: count().as("seats") }).from(members).groupBy(members.workspaceId).as("seats");
-  const [rows, [w], [paused], [u], [verified]] = await Promise.all([
-    db.select({ id: workspaces.id, name: workspaces.name, status: workspaces.status, plan: workspaces.plan, createdAt: workspaces.createdAt, owner: users.email, seats: seats.seats })
-      .from(workspaces)
-      .leftJoin(seats, eq(seats.workspaceId, workspaces.id))
-      .leftJoin(members, and(eq(members.workspaceId, workspaces.id), eq(members.role, "owner")))
-      .leftJoin(users, eq(users.id, members.userId))
-      .orderBy(desc(workspaces.createdAt)).limit(100),
-    db.select({ n: count() }).from(workspaces),
-    db.select({ n: count() }).from(workspaces).where(eq(workspaces.status, "paused")),
-    db.select({ n: count() }).from(users),
-    db.select({ n: count() }).from(users).where(isNotNull(users.emailVerifiedAt)),
-  ]);
-  return { rows, totals: { workspaces: w.n, paused: paused.n, users: u.n, verified: verified.n } };
 }
+const ok = (v: unknown): v is string => z.uuid().safeParse(v).success;
+const likeOf = (q?: string) => (q?.trim() ? `%${q.trim().slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null);
+
+async function audit(viewer: Viewer, action: string, targetType: string, targetId: string, detail = "") {
+  await db.insert(auditLog).values({ actorId: viewer.id, actorEmail: viewer.email, action, targetType, targetId, detail: detail.slice(0, 500) });
+}
+
+/** A workspace is flagged when, over the last 30 days with at least 50 emails sent, more than 5% bounced or more than 1% unsubscribed. */
+const FLAG = { minSent: 50, bounce: 0.05, unsubscribe: 0.01 };
+
+/* ---------- overview ---------- */
+
+export async function overview(viewer: Viewer) {
+  guard(viewer);
+  const day = sql`now() - interval '1 day'`, month = sql`now() - interval '30 days'`, week = sql`now() - interval '7 days'`;
+  const [[u], [w], billing, [sends], [queue], accountsByStatus, [beat], [live]] = await Promise.all([
+    db.select({ total: count(), newWeek: sql<number>`(count(*) filter (where ${users.createdAt} > ${week}))::int`, confirmed: sql<number>`count(${users.emailVerifiedAt})::int`, blocked: sql<number>`count(${users.disabledAt})::int` }).from(users),
+    db.select({ total: count(), paused: sql<number>`(count(*) filter (where ${workspaces.status} = 'paused'))::int` }).from(workspaces),
+    db.select({ status: workspaces.billingStatus, plan: workspaces.plan, n: count() }).from(workspaces).groupBy(workspaces.billingStatus, workspaces.plan),
+    db.select({
+      today: sql<number>`(count(*) filter (where ${campaignRecipients.sentAt} > ${day}))::int`,
+      month: sql<number>`(count(*) filter (where ${campaignRecipients.sentAt} > ${month}))::int`,
+      bounced: sql<number>`(count(*) filter (where ${campaignRecipients.sentAt} > ${month} and ${campaignRecipients.bouncedAt} is not null))::int`,
+      unsubscribed: sql<number>`(count(*) filter (where ${campaignRecipients.sentAt} > ${month} and ${campaignRecipients.unsubscribedAt} is not null))::int`,
+      replied: sql<number>`(count(*) filter (where ${campaignRecipients.sentAt} > ${month} and ${campaignRecipients.repliedAt} is not null))::int`,
+    }).from(campaignRecipients).where(isNotNull(campaignRecipients.sentAt)),
+    db.select({ pending: sql<number>`(count(*) filter (where ${campaignRecipients.status} = 'pending'))::int` }).from(campaignRecipients),
+    db.select({ status: sendingAccounts.status, n: count() }).from(sendingAccounts).groupBy(sendingAccounts.status),
+    db.select({ at: heartbeats.at }).from(heartbeats).where(eq(heartbeats.name, "worker")),
+    db.select({ sending: sql<number>`(count(*) filter (where ${campaigns.status} = 'sending'))::int`, scheduled: sql<number>`(count(*) filter (where ${campaigns.status} = 'scheduled'))::int` }).from(campaigns),
+  ]);
+  const paying = billing.filter((b) => b.status === "active");
+  const mrr = paying.reduce((t, b) => t + PLANS[b.plan as PlanId].monthly * b.n, 0);
+  const by = (s: string) => billing.filter((b) => b.status === s).reduce((t, b) => t + b.n, 0);
+  return {
+    users: u, workspaces: { ...w, trialing: by("trialing"), active: by("active"), pastDue: by("past_due"), manual: by("manual"), none: by("none"), cancelled: by("cancelled") },
+    mrr, sends, queue: queue.pending, campaigns: live,
+    accounts: Object.fromEntries(accountsByStatus.map((a) => [a.status, a.n])) as Record<string, number>,
+    workerAt: beat?.at ?? null,
+    flagged: (await listWorkspaces(viewer, { flaggedOnly: true })).rows.slice(0, 5),
+  };
+}
+
+/* ---------- workspaces ---------- */
+
+export async function listWorkspaces(viewer: Viewer, opts: { q?: string; filter?: string; page?: number; flaggedOnly?: boolean }) {
+  guard(viewer);
+  const page = Math.max(1, Math.floor(opts.page ?? 1));
+  const like = likeOf(opts.q);
+  const filter = opts.filter ?? "";
+  const rows = await db.execute<{ id: string; name: string; status: string; plan: string; billing_status: string; created_at: Date; owner: string | null; members: number; ids: number; sent: number; bounced: number; unsubscribed: number; trial_ends_at: Date | null }>(sql`
+    select w.id, w.name, w.status, w.plan, w.billing_status, w.created_at, w.trial_ends_at,
+      (select u.email from members m join users u on u.id = m.user_id where m.workspace_id = w.id and m.role = 'owner' limit 1) as owner,
+      (select count(*)::int from members m where m.workspace_id = w.id) as members,
+      (select count(*)::int from sending_accounts a where a.workspace_id = w.id) as ids,
+      coalesce(s.sent, 0) as sent, coalesce(s.bounced, 0) as bounced, coalesce(s.unsubscribed, 0) as unsubscribed
+    from workspaces w
+    left join lateral (
+      select count(*)::int as sent, count(r.bounced_at)::int as bounced, count(r.unsubscribed_at)::int as unsubscribed
+      from campaign_recipients r where r.workspace_id = w.id and r.sent_at > now() - interval '30 days') s on true
+    where true
+      ${like ? sql`and (w.name ilike ${like} or exists (select 1 from members m join users u on u.id = m.user_id where m.workspace_id = w.id and u.email ilike ${like}))` : sql``}
+      ${filter === "paused" ? sql`and w.status = 'paused'` : sql``}
+      ${["trialing", "active", "past_due", "cancelled", "manual", "none"].includes(filter) ? sql`and w.billing_status = ${filter}` : sql``}
+      ${opts.flaggedOnly || filter === "flagged" ? sql`and coalesce(s.sent, 0) >= ${FLAG.minSent} and (coalesce(s.bounced, 0) > coalesce(s.sent, 0) * ${FLAG.bounce}::numeric or coalesce(s.unsubscribed, 0) > coalesce(s.sent, 0) * ${FLAG.unsubscribe}::numeric)` : sql``}
+    order by w.created_at desc limit 51 offset ${(page - 1) * 50}`);
+  const list = rows.rows.map((r) => ({ ...r, flagged: r.sent >= FLAG.minSent && (r.bounced > r.sent * FLAG.bounce || r.unsubscribed > r.sent * FLAG.unsubscribe) }));
+  return { rows: list.slice(0, 50), page, hasMore: list.length > 50 };
+}
+
+export async function workspaceDetail(viewer: Viewer, id: string) {
+  guard(viewer);
+  if (!ok(id)) return null;
+  const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, id));
+  if (!ws) return null;
+  const [people, accounts, recent, [stats], history] = await Promise.all([
+    db.select({ id: users.id, name: users.name, email: users.email, role: members.role, confirmed: users.emailVerifiedAt, disabledAt: users.disabledAt, createdAt: users.createdAt })
+      .from(members).innerJoin(users, eq(users.id, members.userId)).where(eq(members.workspaceId, id)),
+    db.select({ id: sendingAccounts.id, email: sendingAccounts.email, provider: sendingAccounts.provider, status: sendingAccounts.status, dailyLimit: sendingAccounts.dailyLimit, lastError: sendingAccounts.lastError })
+      .from(sendingAccounts).where(eq(sendingAccounts.workspaceId, id)),
+    db.select({ id: campaigns.id, name: campaigns.name, status: campaigns.status, subject: campaigns.subject, createdAt: campaigns.createdAt,
+      sent: sql<number>`(select count(*)::int from campaign_recipients r where r.campaign_id = ${campaigns.id} and r.sent_at is not null)` })
+      .from(campaigns).where(eq(campaigns.workspaceId, id)).orderBy(desc(campaigns.createdAt)).limit(20),
+    db.select({ sent: count(), bounced: count(campaignRecipients.bouncedAt), unsubscribed: count(campaignRecipients.unsubscribedAt), replied: count(campaignRecipients.repliedAt) })
+      .from(campaignRecipients).where(and(eq(campaignRecipients.workspaceId, id), gte(campaignRecipients.sentAt, sql`now() - interval '30 days'`))),
+    db.select().from(auditLog).where(and(eq(auditLog.targetType, "workspace"), eq(auditLog.targetId, id))).orderBy(desc(auditLog.createdAt)).limit(20),
+  ]);
+  return { ws, people, accounts, recent, stats, history };
+}
+
+export async function setWorkspacePaused(viewer: Viewer, id: unknown, paused: boolean, reason: unknown): Promise<Result> {
+  guard(viewer);
+  if (!ok(id)) return { error: "No such workspace." };
+  const why = typeof reason === "string" ? reason.trim().slice(0, 300) : "";
+  if (paused && !why) return { error: "Write a reason. The workspace’s members see it." };
+  const [row] = await db.update(workspaces).set({ status: paused ? "paused" : "active", pausedReason: paused ? why : null }).where(eq(workspaces.id, id)).returning({ id: workspaces.id });
+  if (!row) return { error: "No such workspace." };
+  await audit(viewer, paused ? "pause workspace" : "resume workspace", "workspace", id, why);
+  return { done: paused ? "Workspace paused. Its campaigns stop sending." : "Workspace resumed." };
+}
+
+export async function setWorkspacePlan(viewer: Viewer, id: unknown, plan: unknown): Promise<Result> {
+  guard(viewer);
+  const p = z.enum(["trial", "starter", "pro", "business"]).safeParse(plan);
+  if (!ok(id) || !p.success) return { error: "Choose a plan." };
+  const [row] = await db.update(workspaces).set({ plan: p.data, billingStatus: "manual" }).where(eq(workspaces.id, id)).returning({ id: workspaces.id });
+  if (!row) return { error: "No such workspace." };
+  await audit(viewer, "set plan", "workspace", id, `${p.data} (set by hand, not billed)`);
+  return { done: `Plan set to ${PLANS[p.data].name}. It isn’t billed through Razorpay.` };
+}
+
+export async function extendTrial(viewer: Viewer, id: unknown, days: unknown): Promise<Result> {
+  guard(viewer);
+  const d = z.coerce.number().int().min(1).max(60).safeParse(days);
+  if (!ok(id) || !d.success) return { error: "Choose between 1 and 60 days." };
+  const [row] = await db.update(workspaces).set({ trialEndsAt: sql`greatest(coalesce(${workspaces.trialEndsAt}, now()), now()) + make_interval(days => ${d.data})` })
+    .where(and(eq(workspaces.id, id), eq(workspaces.billingStatus, "trialing"))).returning({ id: workspaces.id });
+  if (!row) return { error: "Only a workspace in its trial can get more trial days." };
+  await audit(viewer, "extend trial", "workspace", id, `${d.data} days`);
+  return { done: `Trial extended by ${d.data} days.` };
+}
+
+/* ---------- users ---------- */
+
+export async function listUsers(viewer: Viewer, opts: { q?: string; page?: number }) {
+  guard(viewer);
+  const page = Math.max(1, Math.floor(opts.page ?? 1));
+  const like = likeOf(opts.q);
+  const rows = await db.select({
+    id: users.id, name: users.name, email: users.email, confirmed: users.emailVerifiedAt, isPlatformAdmin: users.isPlatformAdmin, disabledAt: users.disabledAt, createdAt: users.createdAt,
+    workspace: sql<string | null>`(select w.name from members m join workspaces w on w.id = m.workspace_id where m.user_id = ${users.id} limit 1)`,
+    workspaceId: sql<string | null>`(select m.workspace_id from members m where m.user_id = ${users.id} limit 1)`,
+    lastSeen: sql<Date | null>`(select max(s.created_at) from sessions s where s.user_id = ${users.id})`,
+  }).from(users).where(like ? or(ilike(users.email, like), ilike(users.name, like)) : undefined)
+    .orderBy(desc(users.createdAt)).limit(51).offset((page - 1) * 50);
+  return { rows: rows.slice(0, 50), page, hasMore: rows.length > 50 };
+}
+
+export async function setUserBlocked(viewer: Viewer, id: unknown, blocked: boolean): Promise<Result> {
+  guard(viewer);
+  if (!ok(id)) return { error: "No such user." };
+  if (id === viewer.id) return { error: "You can’t block yourself." };
+  const [row] = await db.update(users).set({ disabledAt: blocked ? new Date() : null }).where(eq(users.id, id)).returning({ email: users.email });
+  if (!row) return { error: "No such user." };
+  if (blocked) await db.delete(sessions).where(eq(sessions.userId, id));
+  await audit(viewer, blocked ? "block user" : "unblock user", "user", id, row.email);
+  return { done: blocked ? `${row.email} is blocked and logged out everywhere.` : `${row.email} can log in again.` };
+}
+
+export async function setUserAdmin(viewer: Viewer, id: unknown, admin: boolean): Promise<Result> {
+  guard(viewer);
+  if (!ok(id)) return { error: "No such user." };
+  if (id === viewer.id && !admin) return { error: "You can’t remove your own admin access. Ask another admin." };
+  const [row] = await db.update(users).set({ isPlatformAdmin: admin }).where(and(eq(users.id, id), admin ? isNotNull(users.emailVerifiedAt) : undefined)).returning({ email: users.email });
+  if (!row) return { error: admin ? "Only confirmed users can be admins." : "No such user." };
+  await audit(viewer, admin ? "make admin" : "remove admin", "user", id, row.email);
+  return { done: admin ? `${row.email} is now a platform admin.` : `${row.email} is no longer a platform admin.` };
+}
+
+/* ---------- campaigns ---------- */
+
+export async function liveCampaigns(viewer: Viewer) {
+  guard(viewer);
+  return db.select({
+    id: campaigns.id, name: campaigns.name, subject: campaigns.subject, status: campaigns.status, workspaceId: campaigns.workspaceId, workspace: workspaces.name, startedAt: campaigns.startedAt, scheduledAt: campaigns.scheduledAt,
+    total: sql<number>`(select count(*)::int from campaign_recipients r where r.campaign_id = ${campaigns.id})`,
+    sent: sql<number>`(select count(*)::int from campaign_recipients r where r.campaign_id = ${campaigns.id} and r.sent_at is not null)`,
+    bounced: sql<number>`(select count(*)::int from campaign_recipients r where r.campaign_id = ${campaigns.id} and r.bounced_at is not null)`,
+  }).from(campaigns).innerJoin(workspaces, eq(workspaces.id, campaigns.workspaceId))
+    .where(inArray(campaigns.status, ["sending", "scheduled", "paused"])).orderBy(desc(campaigns.updatedAt)).limit(100);
+}
+
+export async function stopCampaign(viewer: Viewer, id: unknown): Promise<Result> {
+  guard(viewer);
+  if (!ok(id)) return { error: "No such campaign." };
+  const [row] = await db.update(campaigns).set({ status: "paused", updatedAt: new Date() }).where(and(eq(campaigns.id, id), inArray(campaigns.status, ["sending", "scheduled"]))).returning({ name: campaigns.name, workspaceId: campaigns.workspaceId });
+  if (!row) return { error: "That campaign isn’t sending or scheduled." };
+  await audit(viewer, "pause campaign", "workspace", row.workspaceId, row.name);
+  return { done: `“${row.name}” paused. Its workspace can resume it.` };
+}
+
+export async function auditEntries(viewer: Viewer, limit = 200) {
+  guard(viewer);
+  return db.select().from(auditLog).orderBy(desc(auditLog.createdAt)).limit(limit);
+}
+

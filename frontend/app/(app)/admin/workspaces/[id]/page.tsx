@@ -1,0 +1,80 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { workspaceDetail } from "@mailvanta/backend/admin";
+import { AdminNav, billingLabel, dateOnly, dateTime } from "@/components/admin/AdminNav";
+import { statusLabel } from "@/components/accounts/labels";
+import { ConfirmButton } from "@/components/contacts/forms";
+import { Done } from "@/components/contacts/ContactsNav";
+import { Icon } from "@/components/Icon";
+import { Badge, num, pct, Stats } from "@/components/ui";
+import { adminTitle } from "@/lib/admin/title";
+import { requirePlatformAdmin } from "@/lib/auth/session";
+import { blockUser, extendTrial, pauseWorkspace, setPlan } from "@/lib/admin/actions";
+import { campaignStatusLabel } from "@/lib/campaigns/format";
+
+export const generateMetadata = () => adminTitle("Workspace · Admin");
+
+export default async function WorkspaceAdmin({ params, searchParams }: PageProps<"/admin/workspaces/[id]">) {
+  const user = await requirePlatformAdmin();
+  const [{ id }, { done }] = await Promise.all([params, searchParams]);
+  const d = await workspaceDetail(user, id);
+  if (!d) notFound();
+  const { ws, stats: s } = d;
+  const back = `/admin/workspaces/${ws.id}`;
+  const hidden = <><input type="hidden" name="id" value={ws.id} /><input type="hidden" name="back" value={back} /></>;
+  return (
+    <>
+      <header className="page-head"><div><Link className="link back" href="/admin/workspaces"><Icon name="back" size={16} />Workspaces</Link><h1>{ws.name}</h1>
+        <p><Badge>{ws.status === "paused" ? "Paused" : "Active"}</Badge> <span className="fine">{ws.plan[0].toUpperCase() + ws.plan.slice(1)} plan · {billingLabel[ws.billingStatus]} · created {dateOnly(ws.createdAt)}</span></p></div></header>
+      <AdminNav current="/admin/workspaces" />
+      <Done text={done} />
+      {ws.status === "paused" && <p className="notice bad">Paused: {ws.pausedReason}</p>}
+      <Stats items={[["Sent, 30 days", num(s.sent)], ["Bounced", pct(s.bounced, s.sent)], ["Unsubscribed", pct(s.unsubscribed, s.sent)], ["Replied", pct(s.replied, s.sent)]]} />
+
+      <div className="cols">
+        <section className="panel admin-actions">
+          <h2>Actions</h2>
+          {ws.status === "paused"
+            ? <form action={pauseWorkspace}>{hidden}<input type="hidden" name="paused" value="false" /><button className="btn">Resume workspace</button></form>
+            : <form action={pauseWorkspace} className="inline-form">{hidden}<input type="hidden" name="paused" value="true" />
+                <label>Reason for pausing<input name="reason" required maxLength={300} placeholder="High bounce rate. Contact support." /></label>
+                <ConfirmButton message={`Pause ${ws.name}? Its campaigns stop sending at once.`}>Pause workspace</ConfirmButton></form>}
+          <form action={setPlan} className="inline-form">{hidden}
+            <label>Plan<select name="plan" defaultValue={ws.plan}><option value="trial">Trial</option><option value="starter">Starter</option><option value="pro">Pro</option><option value="business">Business</option></select></label>
+            <button className="btn outline">Set plan without billing</button>
+          </form>
+          {ws.billingStatus === "trialing" && <form action={extendTrial} className="inline-form">{hidden}
+            <label>Extend trial by (days)<input name="days" type="number" min={1} max={60} defaultValue={7} /></label>
+            <button className="btn outline">Extend trial</button>
+            <small className="fine">Trial ends {dateTime(ws.trialEndsAt)}</small>
+          </form>}
+          {ws.subscriptionId && <p className="fine">Razorpay subscription: {ws.subscriptionId}{ws.currentPeriodEnd ? `, paid until ${dateOnly(ws.currentPeriodEnd)}` : ""}{ws.cancelAtPeriodEnd ? ", cancels at period end" : ""}</p>}
+        </section>
+        <section className="panel flush"><h2>Members</h2>
+          <div className="table-wrap"><table className="compact"><thead><tr><th>Person</th><th>Role</th><th><span className="sr">Actions</span></th></tr></thead>
+            <tbody>{d.people.map((p) => (
+              <tr key={p.id}><td><strong>{p.name}</strong><small>{p.email}{!p.confirmed && " · not confirmed"}</small></td><td>{p.role}{p.disabledAt && <> <Badge>Blocked</Badge></>}</td>
+                <td>{p.id !== user.id && <form action={blockUser}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="blocked" value={p.disabledAt ? "false" : "true"} />
+                  {p.disabledAt ? <button className="btn outline small">Unblock</button> : <ConfirmButton className="btn outline danger small" message={`Block ${p.email}? They are logged out and can’t log in.`}>Block</ConfirmButton>}</form>}</td></tr>
+            ))}</tbody></table></div>
+        </section>
+      </div>
+
+      <section className="panel flush"><h2>Email IDs</h2>
+        {d.accounts.length ? <div className="table-wrap"><table><thead><tr><th>Email ID</th><th>Provider</th><th>Status</th><th className="n">Daily limit</th><th>Last problem</th></tr></thead>
+          <tbody>{d.accounts.map((a) => <tr key={a.id}><td>{a.email}</td><td>{a.provider.replace("_", " ")}</td><td><Badge>{statusLabel[a.status]}</Badge></td><td className="n">{num(a.dailyLimit)}</td><td>{a.lastError ?? "–"}</td></tr>)}</tbody></table></div>
+          : <p className="fine pad">No email IDs connected.</p>}
+      </section>
+      <section className="panel flush"><h2>Recent campaigns</h2>
+        {d.recent.length ? <div className="table-wrap"><table><thead><tr><th>Campaign</th><th>Status</th><th className="n">Sent</th><th>Created</th></tr></thead>
+          <tbody>{d.recent.map((c) => <tr key={c.id}><td><strong>{c.name || "Untitled"}</strong><small>{c.subject}</small></td><td><Badge>{campaignStatusLabel[c.status]}</Badge></td><td className="n">{num(c.sent)}</td><td>{dateOnly(c.createdAt)}</td></tr>)}</tbody></table></div>
+          : <p className="fine pad">No campaigns yet.</p>}
+      </section>
+      <section className="panel flush"><h2>Admin history</h2>
+        {d.history.length ? <div className="table-wrap"><table className="compact"><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
+          <tbody>{d.history.map((h) => <tr key={h.id}><td>{dateTime(h.createdAt)}</td><td>{h.actorEmail}</td><td>{h.action}{h.detail && `: ${h.detail}`}</td></tr>)}</tbody></table></div>
+          : <p className="fine pad">No admin changes yet.</p>}
+      </section>
+    </>
+  );
+}

@@ -7,14 +7,16 @@ import { Logo } from "./Logo";
 
 const items: { href: string; label: string; icon: IconName }[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
+  { href: "/inbox", label: "Inbox", icon: "inbox" },
   { href: "/campaigns", label: "Campaigns", icon: "campaign" },
   { href: "/contacts", label: "Contacts", icon: "contacts" },
   { href: "/accounts", label: "Email accounts", icon: "account" },
+  { href: "/billing", label: "Billing", icon: "billing" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ];
 const admin = { href: "/admin", label: "Admin", icon: "admin" as IconName };
 
-export function Sidebar({ name, workspace, isAdmin }: { name: string; workspace: string; isAdmin: boolean }) {
+export function Sidebar({ name, workspace, isAdmin, unread = 0 }: { name: string; workspace: string; isAdmin: boolean; unread?: number }) {
   const path = usePathname();
   return (
     <aside className="sidebar">
@@ -22,7 +24,7 @@ export function Sidebar({ name, workspace, isAdmin }: { name: string; workspace:
       <nav aria-label="Main">
         {(isAdmin ? [...items, admin] : items).map((i) => (
           <Link key={i.href} href={i.href} aria-current={path.startsWith(i.href) ? "page" : undefined}>
-            <Icon name={i.icon} /><span>{i.label}</span>
+            <Icon name={i.icon} /><span>{i.label}</span>{i.href === "/inbox" && unread > 0 && <em className="count" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</em>}
           </Link>
         ))}
       </nav>

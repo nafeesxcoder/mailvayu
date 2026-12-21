@@ -10,7 +10,9 @@
     "./accounts": "./src/accounts/index.ts",
     "./plans": "./src/plans.ts",
     "./campaigns": "./src/campaigns/index.ts",
-    "./reports": "./src/reports.ts"
+    "./reports": "./src/reports.ts",
+    "./inbox": "./src/inbox/index.ts",
+    "./billing": "./src/billing/index.ts"
   },
   "scripts": {
     "services": "node scripts/services.mjs",

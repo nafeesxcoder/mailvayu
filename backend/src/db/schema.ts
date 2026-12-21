@@ -7,6 +7,7 @@ const createdAt = () => at("created_at").notNull().defaultNow();
 export const memberRole = pgEnum("member_role", ["owner", "admin", "member"]);
 export const workspaceStatus = pgEnum("workspace_status", ["active", "paused"]);
 export const planId = pgEnum("plan_id", ["trial", "starter", "pro", "business"]);
+export const billingStatus = pgEnum("billing_status", ["none", "trialing", "active", "past_due", "cancelled", "manual"]);
 export const tokenPurpose = pgEnum("token_purpose", ["verify_email", "reset_password"]);
 
 export const users = pgTable("users", {
@@ -16,6 +17,8 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   emailVerifiedAt: at("email_verified_at"),
   isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
+  /** Set by a platform admin to block the account. Blocked users can't log in. */
+  disabledAt: at("disabled_at"),
   createdAt: createdAt(),
 }, (t) => [check("users_email_lowercase", sql`${t.email} = lower(${t.email})`)]);
 
@@ -24,6 +27,15 @@ export const workspaces = pgTable("workspaces", {
   name: text("name").notNull(),
   status: workspaceStatus("status").notNull().default("active"),
   plan: planId("plan").notNull().default("trial"),
+  billingStatus: billingStatus("billing_status").notNull().default("none"),
+  subscriptionId: text("subscription_id"),
+  /** The plan a pending subscription will switch to once Razorpay confirms the payment. */
+  pendingPlan: planId("pending_plan"),
+  trialEndsAt: at("trial_ends_at"),
+  currentPeriodEnd: at("current_period_end"),
+  cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+  /** Why MailVanta paused this workspace, shown to its members. */
+  pausedReason: text("paused_reason"),
   /** Printed in every campaign email, as US and Indian rules expect. */
   postalAddress: text("postal_address").notNull().default(""),
   createdAt: createdAt(),
@@ -141,6 +153,9 @@ export const sendingAccounts = pgTable("sending_accounts", {
   checkedAt: at("checked_at"),
   /** Earliest time this ID may send again, so sends are spaced out. */
   nextSendAt: at("next_send_at"),
+  /** Inbox sync: when it last ran and its last problem. Kept apart from sending, which may still work. */
+  imapSyncedAt: at("imap_synced_at"),
+  imapError: text("imap_error"),
   createdAt: createdAt(),
 }, (t) => [
   unique("sending_accounts_workspace_email").on(t.workspaceId, t.email),
@@ -226,3 +241,82 @@ export const events = pgTable("events", {
   url: text("url"),
   createdAt: createdAt(),
 }, (t) => [index("events_campaign_idx").on(t.campaignId, t.type), index("events_workspace_idx").on(t.workspaceId, t.createdAt)]);
+
+/* Inbox: mail read from each email ID over IMAP */
+
+export const mailFolder = pgEnum("mail_folder", ["inbox", "spam", "sent"]);
+export const leadStatus = pgEnum("lead_status", ["interested", "meeting", "not_interested", "not_now"]);
+
+export const inboxMessages = pgTable("inbox_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  accountId: uuid("account_id").notNull().references(() => sendingAccounts.id, { onDelete: "cascade" }),
+  folder: mailFolder("folder").notNull(),
+  /** IMAP UID in its folder; null for replies sent from MailVanta. */
+  uid: integer("uid"),
+  messageId: text("message_id"),
+  inReplyTo: text("in_reply_to"),
+  refs: text("refs"),
+  fromName: text("from_name").notNull().default(""),
+  fromEmail: text("from_email").notNull().default(""),
+  toEmail: text("to_email").notNull().default(""),
+  /** The other person in the conversation: the sender of received mail, the recipient of sent mail. */
+  counterpart: text("counterpart").notNull(),
+  subject: text("subject").notNull().default(""),
+  text: text("text").notNull().default(""),
+  html: text("html"),
+  sentAt: at("sent_at").notNull(),
+  seen: boolean("seen").notNull().default(false),
+  recipientId: uuid("recipient_id").references(() => campaignRecipients.id, { onDelete: "set null" }),
+  isBounce: boolean("is_bounce").notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [
+  unique("inbox_messages_uid").on(t.accountId, t.folder, t.uid),
+  index("inbox_messages_list_idx").on(t.workspaceId, t.sentAt),
+  index("inbox_messages_thread_idx").on(t.accountId, t.counterpart, t.sentAt),
+]);
+
+/** Where IMAP sync got to in each folder. A new UIDVALIDITY means the folder was rebuilt and is read again. */
+export const imapState = pgTable("imap_state", {
+  accountId: uuid("account_id").notNull().references(() => sendingAccounts.id, { onDelete: "cascade" }),
+  folder: mailFolder("folder").notNull(),
+  uidValidity: text("uid_validity").notNull(),
+  lastUid: integer("last_uid").notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.accountId, t.folder] })]);
+
+/** What the workspace decided about a person who replied. */
+export const leads = pgTable("leads", {
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  status: leadStatus("status").notNull(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.workspaceId, t.email] })]);
+
+/* Billing (Razorpay) and platform administration */
+
+
+/** Every change a platform admin makes, so actions can be reviewed later. */
+export const auditLog = pgTable("audit_log", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+  actorEmail: text("actor_email").notNull(),
+  action: text("action").notNull(),
+  targetType: text("target_type").notNull(),
+  targetId: text("target_id").notNull(),
+  detail: text("detail").notNull().default(""),
+  createdAt: createdAt(),
+}, (t) => [index("audit_log_created_idx").on(t.createdAt), index("audit_log_target_idx").on(t.targetType, t.targetId)]);
+
+/** Webhook events already handled, so a repeated delivery changes nothing. */
+export const billingEvents = pgTable("billing_events", {
+  id: text("id").primaryKey(),
+  type: text("type").notNull(),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+/** Small facts about running services, e.g. when the sending worker last ran. */
+export const heartbeats = pgTable("heartbeats", {
+  name: text("name").primaryKey(),
+  at: at("at").notNull().defaultNow(),
+});

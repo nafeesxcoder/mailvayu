@@ -51,7 +51,7 @@ async function launch(s, extra) {
   return saved.id;
 }
 async function drain(times = 5) {
-  for (let i = 0; i < times; i++) { await q("update campaign_recipients set next_attempt_at = now() where status = 'pending' and email not like 'tempfail%'"); await W.tick(); }
+  for (let i = 0; i < times; i++) { await q("update campaign_recipients set next_attempt_at = now() where status = 'pending' and coalesce(last_error, '') not like '%Try again later%'"); await W.tick(); }
 }
 const status = async (id) => (await q("select status from campaigns where id = $1", [id]))[0].status;
 

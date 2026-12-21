@@ -9,6 +9,7 @@ import { db } from "../db/index.ts";
 import { sendingAccounts, workspaces } from "../db/schema.ts";
 import { PLANS, type PlanId } from "../plans.ts";
 import { decrypt, encrypt } from "../secrets.ts";
+import { canSend, NEEDS_PLAN } from "../billing/index.ts";
 import { checkMailServer, type Security } from "./network.ts";
 
 export type Provider = "gmail" | "google_workspace" | "microsoft" | "zoho" | "custom";
@@ -60,6 +61,7 @@ const publicColumns = {
   imapHost: sendingAccounts.imapHost, imapPort: sendingAccounts.imapPort, imapSecurity: sendingAccounts.imapSecurity,
   dailyLimit: sendingAccounts.dailyLimit, status: sendingAccounts.status, lastError: sendingAccounts.lastError,
   checkedAt: sendingAccounts.checkedAt, createdAt: sendingAccounts.createdAt,
+  imapError: sendingAccounts.imapError, imapSyncedAt: sendingAccounts.imapSyncedAt,
 };
 export type Account = Awaited<ReturnType<typeof listAccounts>>[number];
 
@@ -177,6 +179,7 @@ export async function saveAccount(workspaceId: string, form: Form): Promise<Resu
   if (input.dailyLimit > cap) {
     return { fields: { dailyLimit: plan.maxDailyPerAccount && plan.maxDailyPerAccount < preset.maxDaily ? `The ${plan.name} plan allows up to ${cap} a day per email ID.` : `${preset.label} allows about ${cap.toLocaleString("en-US")} a day. Use ${cap.toLocaleString("en-US")} or less.` } };
   }
+  if (!id && !(await canSend(workspaceId))) return { error: NEEDS_PLAN };
   if (!id && !(await allow("accountCheck", workspaceId))) return { error: "Too many connection attempts. Wait a few minutes, then try again." };
 
   const problem = await verify(settings, input.provider);

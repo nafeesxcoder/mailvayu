@@ -8,6 +8,7 @@ import { allow } from "../auth/rate-limit.ts";
 import { db } from "../db/index.ts";
 import { campaignAccounts, campaignRecipients, campaigns, contacts, events, listMembers, lists, sendingAccounts, suppressions, workspaces } from "../db/schema.ts";
 import { decrypt } from "../secrets.ts";
+import { canSend, NEEDS_PLAN } from "../billing/index.ts";
 import { checkClick, readToken } from "../sending/links.ts";
 import { renderEmail } from "../sending/render.ts";
 import { startDueCampaigns } from "../sending/worker.ts";
@@ -150,6 +151,7 @@ export async function launchProblems(workspaceId: string, id: string) {
   const [ws] = await db.select({ postalAddress: workspaces.postalAddress, status: workspaces.status }).from(workspaces).where(eq(workspaces.id, workspaceId));
   if (!ws.postalAddress.trim()) problems.push("Add your company’s postal address in Settings. The law requires it in every marketing email.");
   if (ws.status === "paused") problems.push("This workspace is paused by MailVanta. Contact support.");
+  if (!(await canSend(workspaceId))) problems.push(NEEDS_PLAN);
   return problems;
 }
 

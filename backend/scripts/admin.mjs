@@ -10,7 +10,7 @@ if (!["grant", "revoke", "plan"].includes(action) || !email || (action === "plan
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await client.connect();
 if (action === "plan") {
-  const { rowCount } = await client.query("update workspaces set plan = $1 where id in (select m.workspace_id from members m join users u on u.id = m.user_id where u.email = $2 and m.role = 'owner')", [plan, email.trim().toLowerCase()]);
+  const { rowCount } = await client.query("update workspaces set plan = $1, billing_status = 'manual' where id in (select m.workspace_id from members m join users u on u.id = m.user_id where u.email = $2 and m.role = 'owner')", [plan, email.trim().toLowerCase()]);
   await client.end();
   if (!rowCount) { console.error("No workspace is owned by that email."); process.exit(1); }
   console.log(`${email}'s workspace is now on the ${plan} plan.`);

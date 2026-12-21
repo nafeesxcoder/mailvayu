@@ -8,7 +8,7 @@ export function PageHead({ title, text, action }: { title: string; text: string;
 const tones: Record<string, string> = {
   Sent: "ok", Active: "ok", Connected: "ok", Sending: "info", Trial: "info", Scheduled: "violet", "Needs attention": "warn", Paused: "warn",
   Subscribed: "ok", Unsubscribed: "warn", Bounced: "warn", "Marked as spam": "bad", Failed: "bad",
-  Interested: "ok", "Meeting booked": "violet", "Not interested": "", "Not now": "warn", Replied: "info",
+  Interested: "ok", Admin: "violet", Blocked: "bad", Unconfirmed: "warn", Paying: "ok", "Payment failed": "bad", "Meeting booked": "violet", "Not interested": "", "Not now": "warn", Replied: "info",
 };
 export function Badge({ children }: { children: string }) {
   return <span className={`badge ${tones[children] ?? ""}`}>{children}</span>;

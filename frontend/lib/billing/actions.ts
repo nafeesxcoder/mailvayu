@@ -1,0 +1,61 @@
+"use server";
+import * as billing from "@mailvanta/backend/billing";
+import { revalidatePath } from "next/cache";
+import { redirect, unstable_rethrow } from "next/navigation";
+import { requireUser } from "@/lib/auth/session";
+
+/** Only the owner or an admin of the workspace handles money. */
+async function manager() {
+  const user = await requireUser();
+  if (user.role === "member") throw Object.assign(new Error("forbidden"), { code: "FORBIDDEN" });
+  return user;
+}
+function failure(e: unknown) {
+  unstable_rethrow(e);
+  const err = e as { code?: string; message?: string; name?: string };
+  if (err.code === "FORBIDDEN") return "Only the workspace owner or an admin can manage billing.";
+  console.error("Billing failed:", err.code ?? err.name ?? "unknown");
+  return err.code === "RAZORPAY" ? `Razorpay said: ${err.message}` : "Something went wrong on our side. Nothing was charged.";
+}
+
+export async function startCheckout(plan: string, trial: boolean) {
+  try {
+    const user = await manager();
+    const r = await billing.startCheckout(user.workspace.id, plan, trial);
+    return { ...r, email: user.email, name: user.name };
+  } catch (e) {
+    return { error: failure(e) };
+  }
+}
+
+export async function confirmCheckout(input: { paymentId: string; subscriptionId: string; signature: string }) {
+  try {
+    const user = await manager();
+    const r = await billing.confirmCheckout(user.workspace.id, input);
+    revalidatePath("/", "layout");
+    return r;
+  } catch (e) {
+    return { error: failure(e) };
+  }
+}
+
+async function act(work: (workspaceId: string) => Promise<billing.Result>) {
+  let text: string;
+  try {
+    const user = await manager();
+    const r = await work(user.workspace.id);
+    text = r.error ?? r.done ?? "";
+  } catch (e) {
+    text = failure(e);
+  }
+  revalidatePath("/", "layout");
+  redirect(`/billing?done=${encodeURIComponent(text)}`);
+}
+
+export async function cancelPlan() {
+  await act((ws) => billing.cancel(ws));
+}
+
+export async function changePlan(form: FormData) {
+  await act((ws) => billing.changePlan(ws, form.get("plan")));
+}

@@ -1,25 +1,46 @@
-import type { Metadata } from "next";
-import { Badge, PageHead, Stats } from "@/components/ui";
-import { adminOverview } from "@mailvanta/backend/admin";
+import Link from "next/link";
+import { overview } from "@mailvanta/backend/admin";
+import { AdminNav, dateTime } from "@/components/admin/AdminNav";
+import { Done } from "@/components/contacts/ContactsNav";
+import { Badge, num, PageHead, pct, Stats } from "@/components/ui";
+import { adminTitle } from "@/lib/admin/title";
 import { requirePlatformAdmin } from "@/lib/auth/session";
-import { num } from "@/components/ui";
 
-export const metadata: Metadata = { title: "Admin" };
+export const generateMetadata = () => adminTitle("Admin");
+const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
-const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
-
-export default async function Admin() {
-  const { rows, totals } = await adminOverview(await requirePlatformAdmin());
+export default async function Admin({ searchParams }: PageProps<"/admin">) {
+  const user = await requirePlatformAdmin();
+  const [o, { done }] = await Promise.all([overview(user), searchParams]);
+  const workerOk = o.workerAt && Date.now() - new Date(o.workerAt).getTime() < 5 * 60_000;
   return (
     <>
-      <PageHead title="Admin" text="Every workspace on MailVanta." />
-      <Stats items={[["Workspaces", num(totals.workspaces)], ["Users", num(totals.users)], ["Confirmed users", num(totals.verified)], ["Paused", num(totals.paused)]]} />
-      <section className="panel flush"><h2>{totals.workspaces > rows.length ? `Newest ${rows.length} workspaces` : "Workspaces"}</h2>
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Workspaces"><table>
-          <thead><tr><th>Workspace</th><th>Owner</th><th>Plan</th><th>Status</th><th className="n">Members</th><th>Created</th></tr></thead>
-          <tbody>{rows.map((w) => <tr key={w.id}><td><strong>{w.name}</strong></td><td>{w.owner ?? "–"}</td><td>{w.plan[0].toUpperCase() + w.plan.slice(1)}</td><td><Badge>{w.status === "active" ? "Active" : "Paused"}</Badge></td><td className="n">{num(w.seats ?? 0)}</td><td>{date.format(w.createdAt)}</td></tr>)}</tbody>
-        </table></div>
-      </section>
+      <PageHead title="Admin" text="Everything happening on MailVanta." />
+      <AdminNav current="/admin" />
+      <Done text={done} />
+      {!workerOk && <p className="notice bad">The sending worker hasn’t run {o.workerAt ? `since ${dateTime(o.workerAt)}` : "yet"}. Campaigns and inbox reading are stopped until it runs (npm run worker).</p>}
+      <h2 className="section-title">Business</h2>
+      <Stats items={[["Monthly revenue (paying)", inr(o.mrr)], ["Paying workspaces", num(o.workspaces.active)], ["In trial", num(o.workspaces.trialing)], ["Payment failed", num(o.workspaces.pastDue)]]} />
+      <Stats items={[["Users", num(o.users.total)], ["New this week", num(o.users.newWeek)], ["Workspaces", num(o.workspaces.total)], ["Paused workspaces", num(o.workspaces.paused)]]} />
+      <h2 className="section-title">Sending</h2>
+      <Stats items={[["Sent, last 24 hours", num(o.sends.today)], ["Sent, last 30 days", num(o.sends.month)], ["Waiting to send", num(o.queue)], ["Campaigns sending", num(o.campaigns.sending)]]} />
+      <Stats items={[["Bounce rate, 30 days", pct(o.sends.bounced, o.sends.month)], ["Unsubscribe rate", pct(o.sends.unsubscribed, o.sends.month)], ["Reply rate", pct(o.sends.replied, o.sends.month)], ["Email IDs needing attention", num(o.accounts.error ?? 0)]]} />
+      <div className="cols">
+        <section className="panel flush"><h2>Workspaces to check</h2>
+          {o.flagged.length ? <div className="table-wrap"><table className="compact"><thead><tr><th>Workspace</th><th className="n">Sent</th><th className="n">Bounced</th><th className="n">Unsubscribed</th></tr></thead>
+            <tbody>{o.flagged.map((w) => <tr key={w.id}><td><Link className="row-link" href={`/admin/workspaces/${w.id}`}><strong>{w.name}</strong><small>{w.owner}</small></Link></td><td className="n">{num(w.sent)}</td><td className="n">{pct(w.bounced, w.sent)}</td><td className="n">{pct(w.unsubscribed, w.sent)}</td></tr>)}</tbody></table></div>
+            : <p className="fine pad">No workspace has high bounce or unsubscribe rates. A workspace is listed here when, over 30 days and at least 50 emails, more than 5% bounce or more than 1% unsubscribe.</p>}
+        </section>
+        <section className="panel"><h2>Services</h2>
+          <ul className="mini">
+            <li><span>Sending worker</span><Badge>{workerOk ? "Active" : "Needs attention"}</Badge></li>
+            <li><span>Email IDs connected</span><b>{num(Object.values(o.accounts).reduce((t, n) => t + n, 0))}</b></li>
+            <li><span>Campaigns scheduled</span><b>{num(o.campaigns.scheduled)}</b></li>
+            <li><span>Billing set by admin</span><b>{num(o.workspaces.manual)}</b></li>
+          </ul>
+          <p className="fine">Last worker run: {dateTime(o.workerAt)}</p>
+        </section>
+      </div>
     </>
   );
 }
