@@ -76,7 +76,9 @@ export async function register(form: Input, ip: string): Promise<Result> {
   return { done: { title: "Check your inbox", text: `We sent an email to ${input.email}. Open the link in it to finish setting up your account.` } };
 }
 
-export async function login(form: Input, ip: string): Promise<Result & { session?: { token: string; expiresAt: Date } }> {
+type SignIn = Result & { session?: { token: string; expiresAt: Date } };
+
+export async function login(form: Input, ip: string): Promise<SignIn> {
   const parsed = loginSchema.safeParse(form);
   if (!parsed.success) return invalid(parsed.error);
   const input = parsed.data;
@@ -122,22 +124,23 @@ export async function sendResetLink(address: string) {
   });
 }
 
-export async function resetPassword(form: Input, ip: string): Promise<Result> {
+/** Ends every existing session, then starts a new one for the person who just proved they own the inbox. */
+export async function resetPassword(form: Input, ip: string): Promise<SignIn> {
   const parsed = z.object({ password }).safeParse(form);
   if (!parsed.success) return invalid(parsed.error);
   if (!(await allow("resetIp", ip))) return TOO_MANY;
   const passwordHash = await hashPassword(parsed.data.password);
 
-  const address = await db.transaction(async (tx) => {
+  const user = await db.transaction(async (tx) => {
     const id = await consumeToken(tx, token.parse(form.token), "reset_password");
     if (!id) return null;
     // Opening the emailed link also proves they own the address.
-    const [user] = await tx.update(users).set({ passwordHash, emailVerifiedAt: new Date() }).where(eq(users.id, id)).returning({ email: users.email });
+    const [user] = await tx.update(users).set({ passwordHash, emailVerifiedAt: new Date() }).where(eq(users.id, id)).returning({ id: users.id, email: users.email });
     await tx.delete(sessions).where(eq(sessions.userId, id));
     await tx.delete(emailTokens).where(eq(emailTokens.userId, id));
-    return user.email;
+    return user;
   });
-  if (!address) return { error: "This link has expired or was already used. Request a new one." };
-  await clearLimit("loginEmail", address);
-  return { done: { title: "Password changed", text: "You’ve been logged out everywhere. Log in with your new password." } };
+  if (!user) return { error: "This link has expired or was already used. Request a new one." };
+  await clearLimit("loginEmail", user.email);
+  return { session: await createSession(user.id) };
 }

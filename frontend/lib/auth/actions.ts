@@ -40,14 +40,16 @@ export async function register(_: FormState, form: FormData) {
   return submit("Register", form, auth.register);
 }
 
+/** Opens the dashboard if the backend started a session, otherwise shows its message on the form. */
+async function enter({ session, ...result }: Awaited<ReturnType<typeof auth.login>>) {
+  if (!session) return result;
+  await startSession(session);
+  after(() => auth.deleteExpired().catch((e) => logFailure("Cleanup", e)));
+  redirect("/dashboard");
+}
+
 export async function login(_: FormState, form: FormData) {
-  return submit("Login", form, async (input, ip) => {
-    const result = await auth.login(input, ip);
-    if (!result.session) return result;
-    await startSession(result.session);
-    after(() => auth.deleteExpired().catch((e) => logFailure("Cleanup", e)));
-    redirect("/dashboard");
-  });
+  return submit("Login", form, async (input, ip) => enter(await auth.login(input, ip)));
 }
 
 export async function logout() {
@@ -68,5 +70,5 @@ export async function forgotPassword(_: FormState, form: FormData) {
 }
 
 export async function resetPassword(_: FormState, form: FormData) {
-  return submit("Reset password", form, auth.resetPassword);
+  return submit("Reset password", form, async (input, ip) => enter(await auth.resetPassword(input, ip)));
 }

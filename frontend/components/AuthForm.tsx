@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useActionState, type ReactNode } from "react";
+import { useActionState, useState, type ReactNode } from "react";
 import { forgotPassword, login, register, resetPassword, verifyEmail, type FormState } from "@/lib/auth/actions";
 
 type Mode = "login" | "register" | "forgot" | "reset" | "verify";
@@ -16,6 +16,7 @@ const copy = {
 export function AuthForm({ mode, token }: { mode: Mode; token?: string }) {
   const { action, title, button, busy } = copy[mode];
   const [state, submit, pending] = useActionState(action, {});
+  const [shown, setShown] = useState(false);
 
   if (state.done) return (
     <div className="form" role="status">
@@ -41,10 +42,14 @@ export function AuthForm({ mode, token }: { mode: Mode; token?: string }) {
       {mode === "register" && <label>Full name<input {...field("name")} maxLength={80} autoComplete="name" defaultValue={state.values?.name} />{problem("name")}</label>}
       {(mode === "login" || mode === "register" || mode === "forgot") && <label>Work email<input {...field("email")} type="email" autoComplete="email" defaultValue={state.values?.email} />{problem("email")}</label>}
       {mode !== "forgot" && mode !== "verify" && (
-        <label>{mode === "reset" ? "New password" : "Password"}
-          <input {...field("password")} type="password" minLength={isNew ? 8 : undefined} maxLength={128} autoComplete={isNew ? "new-password" : "current-password"} />
+        <div className="field">
+          <label htmlFor="password">{mode === "reset" ? "New password" : "Password"}</label>
+          <div className="password">
+            <input {...field("password")} id="password" type={shown ? "text" : "password"} minLength={isNew ? 8 : undefined} maxLength={128} autoComplete={isNew ? "new-password" : "current-password"} />
+            <button type="button" aria-label={shown ? "Hide password" : "Show password"} onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</button>
+          </div>
           {problem("password") || (isNew && <small>At least 8 characters</small>)}
-        </label>
+        </div>
       )}
       <button className="btn" disabled={pending}>{pending ? busy : button}</button>
       {mode === "login" && <Alt><Link href="/forgot-password">Forgot your password?</Link></Alt>}

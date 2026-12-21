@@ -100,6 +100,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .form input, .form select, .form textarea { width: 100%; min-height: 44px; padding: 10px 12px; background: #fff; border: 1px solid #94a3b8; border-radius: 10px; font-weight: 400; font-size: 16px; }
 .form :is(input, select, textarea):focus { outline: 3px solid #93c5fd; outline-offset: 0; border-color: var(--blue); }
 .form ::placeholder { color: var(--muted); }
+.field { display: grid; gap: 6px; }
+.password { position: relative; }
+.form .password input { padding-right: 72px; }
+.password button { position: absolute; inset: 0 0 0 auto; min-width: 64px; border: 0; border-radius: 10px; background: none; color: var(--blue); font-weight: 600; font-size: 15px; cursor: pointer; }
+.password input::-ms-reveal { display: none; }
 .notice { background: #eff6ff; border-radius: 10px; padding: 14px 16px; font-size: 15px; }
 .notice.bad { background: #fef2f2; color: #991b1b; }
 .notice.sample { margin-bottom: 20px; }

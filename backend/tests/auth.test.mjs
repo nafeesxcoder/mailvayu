@@ -160,11 +160,12 @@ describe("auth", { concurrency: 4 }, () => {
     assert.match((await other.submit("/forgot-password", { email })).text, /Check your inbox/);
     const reset = link(await waitMail(email, "Reset your password"));
     assert.match((await other.submit(reset, { password: "short" })).text, /at least 8 characters/);
-    assert.match((await other.submit(reset, { password: "brand new pass" })).text, /Password changed/);
+    assert.equal((await other.submit(reset, { password: "brand new pass" })).location, "/dashboard", "a reset also logs in");
+    assert.equal(await isLoggedIn(other), true);
     assert.match((await other.submit(reset, { password: "another pass 2" })).text, /expired or was already used/);
     assert.equal(await isLoggedIn(b), false, "old sessions end");
-    assert.match((await other.submit("/login", { email, password: PASSWORD })).text, /don’t match/);
-    assert.equal((await other.submit("/login", { email, password: "brand new pass" })).location, "/dashboard");
+    assert.match((await new Browser().submit("/login", { email, password: PASSWORD })).text, /don’t match/);
+    assert.equal((await new Browser().submit("/login", { email, password: "brand new pass" })).location, "/dashboard");
   });
 
   test("password reset for an unknown email sends nothing but looks the same", async () => {
