@@ -5,6 +5,11 @@ export function PageHead({ title, text, action }: { title: string; text: string;
   return <header className="page-head"><div><h1>{title}</h1><p>{text}</p></div>{action}</header>;
 }
 
+/** Marks pages that still show lib/sample.ts. Remove it from each page once its data is real. */
+export function SampleNote() {
+  return <p className="notice sample">This page shows sample data for now, not your own.</p>;
+}
+
 const tones: Record<string, string> = {
   Sent: "ok", Active: "ok", Connected: "ok", Sending: "info", Trial: "info", Scheduled: "violet", "Needs attention": "warn", Paused: "warn",
 };

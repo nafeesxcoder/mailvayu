@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
-import { Badge, PageHead } from "@/components/ui";
+import { Badge, PageHead, SampleNote } from "@/components/ui";
+import { requireUser } from "@/lib/auth/session";
 import { accounts, num } from "@/lib/sample";
 
 export const metadata: Metadata = { title: "Email accounts" };
 
-export default function Accounts() {
+export default async function Accounts() {
+  await requireUser();
   return (
     <>
       <PageHead title="Email accounts" text="The addresses MailVanta sends from, and how much of today’s limit each has used." action={<button className="btn" disabled title="Available once the backend is connected">Connect account</button>} />
+      <SampleNote />
       <div className="accounts">
         {accounts.map((a) => (
           <section className="panel" key={a.email}>

@@ -101,6 +101,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .form :is(input, select, textarea):focus { outline: 3px solid #93c5fd; outline-offset: 0; border-color: var(--blue); }
 .form ::placeholder { color: var(--muted); }
 .notice { background: #eff6ff; border-radius: 10px; padding: 14px 16px; font-size: 15px; }
+.notice.bad { background: #fef2f2; color: #991b1b; }
+.notice.sample { margin-bottom: 20px; }
+.form small.error { color: #b91c1c; }
+.form [aria-invalid] { border-color: #b91c1c; }
 .notice a, .alt a { color: var(--blue); font-weight: 600; }
 .alt { color: var(--muted); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -113,7 +117,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .sidebar nav a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 10px; font-weight: 500; }
 .sidebar nav a:hover { background: #ffffff12; color: #fff; }
 .sidebar nav a[aria-current] { background: var(--blue); color: #fff; font-weight: 600; }
-.sidebar-note { margin-top: auto; padding: 0 12px; font-size: 14px; }
+.sidebar-user { margin-top: auto; padding: 16px 12px 0; border-top: 1px solid #ffffff1f; display: grid; gap: 8px; font-size: 14px; }
+.sidebar-user div { min-width: 0; }
+.sidebar-user :is(b, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-user b { color: #fff; font-size: 15px; }
+.sidebar-user button { min-height: 44px; margin-left: -12px; padding: 0 12px; border: 0; border-radius: 10px; background: none; font-weight: 600; cursor: pointer; }
+.sidebar-user button:hover { background: #ffffff12; color: #fff; }
 .content { padding: 36px clamp(20px, 3.5vw, 48px) 64px; width: 100%; max-width: 1280px; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 28px; }
 .page-head h1 { font-size: 1.75rem; overflow-wrap: anywhere; }
@@ -197,9 +206,10 @@ progress::-moz-progress-bar { background: var(--blue); }
   .auth { grid-template-columns: minmax(0, 1fr); }
   .auth aside { display: none; }
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
-  .sidebar { position: static; height: auto; padding: 16px 16px 10px; }
+  .sidebar { position: relative; height: auto; padding: 16px 16px 10px; }
   .sidebar-logo { padding-bottom: 12px; }
-  .sidebar-note { display: none; }
+  .sidebar-user { position: absolute; top: 8px; right: 16px; padding: 0; border: 0; }
+  .sidebar-user div { display: none; }
   .sidebar nav { display: flex; overflow-x: auto; }
   .sidebar nav .icon { display: none; }
   .sidebar nav a { white-space: nowrap; }

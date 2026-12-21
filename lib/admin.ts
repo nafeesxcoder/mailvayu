@@ -1,0 +1,24 @@
+import "server-only";
+import { and, count, desc, eq, isNotNull } from "drizzle-orm";
+import { requirePlatformAdmin } from "@/lib/auth/session";
+import { db } from "@/lib/db";
+import { members, users, workspaces } from "@/lib/db/schema";
+
+/** Reads across every workspace, so it checks for a platform admin itself. */
+export async function adminOverview() {
+  await requirePlatformAdmin();
+  const seats = db.select({ workspaceId: members.workspaceId, seats: count().as("seats") }).from(members).groupBy(members.workspaceId).as("seats");
+  const [rows, [w], [paused], [u], [verified]] = await Promise.all([
+    db.select({ id: workspaces.id, name: workspaces.name, status: workspaces.status, createdAt: workspaces.createdAt, owner: users.email, seats: seats.seats })
+      .from(workspaces)
+      .leftJoin(seats, eq(seats.workspaceId, workspaces.id))
+      .leftJoin(members, and(eq(members.workspaceId, workspaces.id), eq(members.role, "owner")))
+      .leftJoin(users, eq(users.id, members.userId))
+      .orderBy(desc(workspaces.createdAt)).limit(100),
+    db.select({ n: count() }).from(workspaces),
+    db.select({ n: count() }).from(workspaces).where(eq(workspaces.status, "paused")),
+    db.select({ n: count() }).from(users),
+    db.select({ n: count() }).from(users).where(isNotNull(users.emailVerifiedAt)),
+  ]);
+  return { rows, totals: { workspaces: w.n, paused: paused.n, users: u.n, verified: verified.n } };
+}

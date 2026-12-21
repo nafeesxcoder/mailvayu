@@ -1,4 +1,4 @@
-// Sample data for the interface. Replace with real queries once the backend exists.
+// Sample data for the interface. Being replaced with real queries phase by phase.
 export type Status = "Sent" | "Sending" | "Scheduled" | "Draft";
 export type Campaign = { name: string; list: string; status: Status; sent: number; opened: number; clicked: number; when: string };
 
@@ -19,13 +19,6 @@ export const accounts = [
 export const week = [
   { day: "Wed", sent: 940 }, { day: "Thu", sent: 860 }, { day: "Fri", sent: 1480 }, { day: "Sat", sent: 320 },
   { day: "Sun", sent: 260 }, { day: "Mon", sent: 1720 }, { day: "Tue", sent: 3120 },
-];
-
-export const workspaces = [
-  { name: "Northwind Studio", plan: "Growth", seats: 5, sent: 41200, state: "Active" },
-  { name: "Fabrikam Retail", plan: "Scale", seats: 24, sent: 186500, state: "Active" },
-  { name: "Contoso Labs", plan: "Starter", seats: 1, sent: 3900, state: "Trial" },
-  { name: "Tailspin Travel", plan: "Growth", seats: 4, sent: 0, state: "Paused" },
 ];
 
 // Placeholder pricing: confirm before launch.

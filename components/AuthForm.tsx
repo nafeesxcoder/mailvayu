@@ -1,20 +1,59 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useActionState, type ReactNode } from "react";
+import { forgotPassword, login, register, resetPassword, verifyEmail, type FormState } from "@/lib/auth/actions";
 
-export function AuthForm({ mode }: { mode: "login" | "register" }) {
-  const [submitted, setSubmitted] = useState(false);
-  const isNew = mode === "register";
+type Mode = "login" | "register" | "forgot" | "reset" | "verify";
+
+const copy = {
+  login: { action: login, title: "Log in to MailVanta", button: "Log in", busy: "Logging in…" },
+  register: { action: register, title: "Create your account", button: "Create account", busy: "Creating account…" },
+  forgot: { action: forgotPassword, title: "Reset your password", button: "Send reset link", busy: "Sending…" },
+  reset: { action: resetPassword, title: "Choose a new password", button: "Save password", busy: "Saving…" },
+  verify: { action: verifyEmail, title: "Confirm your email", button: "Confirm email", busy: "Confirming…" },
+} satisfies Record<Mode, { action: (s: FormState, f: FormData) => Promise<FormState>; title: string; button: string; busy: string }>;
+
+export function AuthForm({ mode, token }: { mode: Mode; token?: string }) {
+  const { action, title, button, busy } = copy[mode];
+  const [state, submit, pending] = useActionState(action, {});
+
+  if (state.done) return (
+    <div className="form" role="status">
+      <h1>{state.done.title}</h1>
+      <p>{state.done.text}</p>
+      <Link className="btn" href="/login">Go to login</Link>
+    </div>
+  );
+
+  const field = (name: "name" | "email" | "password") => ({
+    name, required: true, "aria-invalid": state.fields?.[name] ? true : undefined, "aria-describedby": state.fields?.[name] ? `${name}-error` : undefined,
+  });
+  const problem = (name: "name" | "email" | "password") => state.fields?.[name] && <small className="error" id={`${name}-error`}>{state.fields[name]}</small>;
+  const isNew = mode === "register" || mode === "reset";
+
   return (
-    <form className="form" method="post" onSubmit={(e) => { e.preventDefault(); setSubmitted(true); }}>
-      <h1>{isNew ? "Create your account" : "Log in to MailVanta"}</h1>
-      {isNew && <label>Full name<input name="name" autoComplete="name" required /></label>}
-      <label>Work email<input name="email" type="email" autoComplete="email" required /></label>
-      <label>Password<input name="password" type="password" minLength={8} autoComplete={isNew ? "new-password" : "current-password"} required />{isNew && <small>At least 8 characters</small>}</label>
-      <button className="btn">{isNew ? "Create account" : "Log in"}</button>
-      {/* TODO: connect to a real auth backend. Nothing typed here is sent or stored. */}
-      {submitted && <p className="notice" role="status">Accounts aren’t connected yet, so nothing was saved. <Link href="/dashboard">Open the preview dashboard</Link></p>}
-      <p className="alt">{isNew ? "Already have an account?" : "New to MailVanta?"} <Link href={isNew ? "/login" : "/register"}>{isNew ? "Log in" : "Create an account"}</Link></p>
+    <form className="form" action={submit}>
+      <h1>{title}</h1>
+      {mode === "forgot" && <p className="alt">Enter your account email and we’ll send you a link.</p>}
+      {mode === "verify" && <p className="alt">One click and your account is ready.</p>}
+      {state.error && <p className="notice bad" role="alert">{state.error}</p>}
+      {token && <input type="hidden" name="token" value={token} />}
+      {mode === "register" && <label>Full name<input {...field("name")} maxLength={80} autoComplete="name" defaultValue={state.values?.name} />{problem("name")}</label>}
+      {(mode === "login" || mode === "register" || mode === "forgot") && <label>Work email<input {...field("email")} type="email" autoComplete="email" defaultValue={state.values?.email} />{problem("email")}</label>}
+      {mode !== "forgot" && mode !== "verify" && (
+        <label>{mode === "reset" ? "New password" : "Password"}
+          <input {...field("password")} type="password" minLength={isNew ? 8 : undefined} maxLength={128} autoComplete={isNew ? "new-password" : "current-password"} />
+          {problem("password") || (isNew && <small>At least 8 characters</small>)}
+        </label>
+      )}
+      <button className="btn" disabled={pending}>{pending ? busy : button}</button>
+      {mode === "login" && <Alt><Link href="/forgot-password">Forgot your password?</Link></Alt>}
+      {mode === "login" && <Alt>New to MailVanta? <Link href="/register">Create an account</Link></Alt>}
+      {mode === "register" && <Alt>Already have an account? <Link href="/login">Log in</Link></Alt>}
+      {mode === "reset" && <Alt>Link not working? <Link href="/forgot-password">Request a new one</Link></Alt>}
+      {(mode === "forgot" || mode === "verify") && <Alt><Link href="/login">Back to login</Link></Alt>}
     </form>
   );
 }
+
+const Alt = ({ children }: { children: ReactNode }) => <p className="alt">{children}</p>;
