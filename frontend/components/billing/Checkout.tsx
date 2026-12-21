@@ -20,7 +20,7 @@ function loadScript() {
   });
 }
 
-export function Checkout({ plan, trial, label, className = "btn" }: { plan: string; trial: boolean; label: string; className?: string }) {
+export function Checkout({ plan, trial, label, className = "btn", enabled = true }: { plan: string; trial: boolean; label: string; className?: string; enabled?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ ok?: boolean; text: string } | null>(null);
@@ -47,7 +47,7 @@ export function Checkout({ plan, trial, label, className = "btn" }: { plan: stri
 
   return (
     <div className="stack">
-      <button className={className} onClick={pay} disabled={pending}>{pending ? "Opening payment…" : label}</button>
+      <button className={className} onClick={pay} disabled={pending || !enabled} title={enabled ? undefined : "Online payments aren’t switched on yet"}>{pending ? "Opening payment…" : label}</button>
       {message && <p className={message.ok ? "notice ok" : "notice bad"} role="status">{message.text}</p>}
     </div>
   );

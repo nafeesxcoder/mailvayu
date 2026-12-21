@@ -350,3 +350,64 @@ table.compact { min-width: 0; }
   * { transition: none !important; }
   .loader-flap { animation: none; }
 }
+
+/* ---------- MailVanta signature ----------
+   The logo's envelope leans forward. That lean, with the blue-to-violet of the flap, is the one motif the
+   whole product repeats: in headings, stats, the active page and the home page. */
+:root { --lean: skewX(-8deg); --flap: linear-gradient(100deg, #2563eb, #7c3aed); --shadow: 0 1px 2px #0f172a0d, 0 8px 24px -12px #17255433; }
+
+/* Home page */
+.eyebrow { display: inline-block; margin-bottom: 18px; padding: 6px 14px; border-radius: 999px; background: #ffffff1f; color: #dbeafe; font-weight: 600; font-size: 14px; letter-spacing: .02em; }
+.flow { position: relative; display: grid; grid-template-columns: 1fr 64px 1.2fr; align-items: center; gap: 0; padding: 24px 0; }
+.flow-card { transform: var(--lean); background: #fff; color: var(--text); border-radius: 16px; padding: 28px 24px; box-shadow: 0 30px 60px -20px #0b133080; display: grid; gap: 12px; }
+.flow-card > * { transform: skewX(8deg); }
+.flow-card b { font-size: 1.05rem; color: var(--navy); }
+.flow-card i { display: block; height: 9px; border-radius: 9px; background: #e2e8f0; }
+.flow-card i.short { width: 60%; }
+.flow-lines { display: grid; gap: 34px; }
+.flow-lines span { display: block; height: 2px; background: linear-gradient(90deg, #ffffff, #a78bfa); border-radius: 2px; }
+.flow-lines span:nth-child(1) { transform: rotate(-24deg); } .flow-lines span:nth-child(3) { transform: rotate(24deg); }
+.flow-ids { display: grid; gap: 14px; }
+.flow-ids div { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; padding: 12px 16px; border-radius: 12px; background: #ffffff1a; border: 1px solid #ffffff33; font-weight: 600; }
+.flow-ids em { grid-row: span 2; width: 10px; height: 10px; border-radius: 50%; background: #a78bfa; box-shadow: 0 0 0 4px #a78bfa33; }
+.flow-ids small { color: #c7d2fe; font-weight: 400; font-size: 13px; }
+.features { padding-top: 96px; }
+.features > h2 { font-size: clamp(1.7rem, 3vw, 2.3rem); max-width: 22ch; margin-bottom: 36px; }
+.feature-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+.feature-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 28px; display: grid; gap: 10px; align-content: start; box-shadow: var(--shadow); }
+.feature-card h3 { font-size: 1.15rem; }
+.feature-card p { color: var(--muted); }
+.feature-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--flap); color: #fff; transform: var(--lean); }
+.feature-icon svg { transform: skewX(8deg); }
+.mini-plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 28px 0 16px; }
+.mini-plan { display: grid; gap: 4px; padding: 22px 24px; border-radius: 16px; background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow); transition: border-color .15s, transform .15s; }
+.mini-plan:hover { border-color: var(--blue); transform: translateY(-2px); }
+.mini-plan span { font-size: 1.8rem; font-weight: 700; letter-spacing: -.02em; }
+.mini-plan span small, .mini-plan > small { font-size: 14px; font-weight: 500; color: var(--muted); }
+.mini-plan.featured { background: var(--brand); color: #fff; border: 0; }
+.mini-plan.featured small { color: #c7d2fe; }
+
+/* App: headings carry a short leaning flap underneath */
+.page-head h1 { position: relative; padding-bottom: 10px; }
+.page-head h1::after { content: ""; position: absolute; left: 0; bottom: 0; width: 44px; height: 5px; border-radius: 2px; background: var(--flap); transform: var(--lean); }
+.panel, .stats { box-shadow: var(--shadow); }
+.stats div { position: relative; }
+.stats div::before { content: ""; position: absolute; left: 24px; top: 0; width: 28px; height: 3px; background: var(--flap); border-radius: 0 0 3px 3px; opacity: .85; }
+.stats dd { background: linear-gradient(100deg, var(--navy), #1e40af); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.sidebar nav a[aria-current] { background: var(--flap); box-shadow: 0 8px 20px -10px #7c3aed99; }
+.sidebar nav a { transition: background .15s; }
+.btn { box-shadow: 0 1px 0 #0f172a14; }
+.btn:not(.outline):not(.light):not(.ghost):not(:disabled) { background: linear-gradient(100deg, #2563eb, #4f46e5); }
+.btn:not(.outline):not(.light):not(.ghost):not(:disabled):hover { background: linear-gradient(100deg, #1d4ed8, #4338ca); }
+.tabs a[aria-current] { border-image: var(--flap) 1; }
+.empty h2 { position: relative; padding-top: 52px; }
+.empty h2::before { content: ""; position: absolute; left: 50%; top: 0; width: 36px; height: 36px; margin-left: -18px; border-radius: 10px; background: var(--flap); transform: var(--lean); opacity: .9; }
+
+@media (max-width: 900px) {
+  .feature-grid, .mini-plans { grid-template-columns: minmax(0, 1fr); }
+  .flow { grid-template-columns: 1fr; gap: 20px; }
+  .flow-lines { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .mini-plan:hover { transform: none; } }
+.trial-card .btn:not(:disabled), .trial-card .btn:not(:disabled):hover { background: #fff; color: var(--navy); }
+.trial-card .btn:disabled { background: #ffffff40; color: #e0e7ff; }

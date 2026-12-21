@@ -19,6 +19,9 @@ backend/             Database, rules and email. No Next.js code
   src/plans.ts       Plan prices and limits
   src/campaigns/     Drafts, launching, pausing, results, unsubscribe and tracking links
   src/sending/       The sending worker and how each email is built
+  src/inbox/         Reading mail over IMAP, replies, leads, spam
+  src/billing/       Razorpay subscriptions, trial and webhooks
+  src/admin.ts       Platform admin: overview, workspaces, users, audit log
   src/mail.ts        Outgoing account emails
   scripts/           Local services, migrations, admin command
   tests/             End-to-end tests
@@ -41,6 +44,28 @@ Account emails go to the test inbox only. Real mail servers are refused unless `
 ## Sending
 
 Campaigns are sent by a background worker, never by the web app itself. Locally `npm run services` runs it; on a server run `npm run worker` as its own process next to `npm start`. It spaces emails from each email ID by `SEND_INTERVAL_SECONDS`, keeps each ID within its daily limit (days counted in `SEND_TIMEZONE`), retries temporary failures, treats refusals as bounces, and never sends one campaign twice to the same person.
+
+## Inbox
+
+For every email ID with IMAP set up, the worker reads INBOX and the spam folder every few minutes (the first read goes back 14 days). Replies are linked to the campaign email they answer, bounce reports put the address on the unsubscribe list, and replies sent from MailVanta stay in the same thread.
+
+## Billing (Razorpay)
+
+1. Create a Razorpay account and, under Subscriptions, three monthly plans: ₹499, ₹1,499 and ₹2,499.
+2. Put the API keys, the three plan ids and a webhook secret in `backend/.env` (see `.env.example`).
+3. Add a webhook to `https://<your domain>/api/billing/webhook` with the `subscription.*` events.
+
+New workspaces start without a plan. The ₹1 trial gives 3 email IDs at up to 50 emails a day each for 7 days, then Pro renews monthly. Until Razorpay is set up, plans are set with `npm run admin -- plan <owner email> pro` or from the admin panel.
+
+## Admin panel
+
+Platform admins (`npm run admin -- grant you@example.com`) see **Admin** in the sidebar: revenue and sending health, every workspace with flags for high bounce or unsubscribe rates, pausing workspaces and campaigns, plans and trials, blocking users, and an audit log of every admin change.
+
+## Going live
+
+- Run `npm run build`, then `npm start` for the app and `npm run worker` for sending, each as its own process.
+- Use a hosted PostgreSQL and set `DATABASE_URL`; run `npm run db:migrate` on each deploy.
+- Set `APP_URL` to your https address, `ALLOW_REAL_EMAIL=true`, real SMTP settings for account emails, and new random `CREDENTIALS_KEY` and `TRACKING_SECRET` values.
 
 ## Changing the database
 

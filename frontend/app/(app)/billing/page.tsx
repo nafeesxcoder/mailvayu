@@ -46,7 +46,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
         <section className="panel trial-card">
           <h2>Try Pro for {TRIAL_DAYS} days for ₹1</h2>
           <p>Connect {PLANS.trial.maxAccounts} email IDs and send up to {PLANS.trial.maxDailyPerAccount} emails a day from each. Pay ₹1 now and set up auto-pay with your card or UPI. After {TRIAL_DAYS} days Pro starts at {inr(PLANS.pro.monthly)} a month plus GST, unless you cancel before then.</p>
-          <Checkout plan="pro" trial label="Start trial for ₹1" />
+          <Checkout plan="pro" trial label="Start trial for ₹1" enabled={s.configured} />
         </section>
       )}
 
@@ -60,7 +60,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
               <ul>{[`${p.maxAccounts} email IDs`, "Unlimited contacts and emails", "Inbox for all email IDs"].map((i) => <li key={i}><Icon name="check" size={18} />{i}</li>)}</ul>
               {!canManage ? null : mine ? <p className="fine">Your plan</p>
                 : s.status === "active" && s.configured ? <form action={changePlan}><input type="hidden" name="plan" value={p.id} /><button className="btn outline">Switch to {p.name}</button></form>
-                : s.status !== "manual" && s.status !== "trialing" ? <Checkout plan={p.id} trial={false} label={`Choose ${p.name}`} className="btn outline" /> : null}
+                : s.status !== "manual" && s.status !== "trialing" ? <Checkout plan={p.id} trial={false} label={`Choose ${p.name}`} className="btn outline" enabled={s.configured} /> : null}
             </section>
           );
         })}
