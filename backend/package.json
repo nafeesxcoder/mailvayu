@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     "./auth": "./src/auth/index.ts",
-    "./admin": "./src/admin.ts"
+    "./admin": "./src/admin.ts",
+    "./contacts": "./src/contacts/index.ts"
   },
   "scripts": {
     "services": "node scripts/services.mjs",
@@ -13,7 +14,7 @@
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
     "admin": "node --env-file-if-exists=.env scripts/admin.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --env-file=.env --test tests/auth.test.mjs"
+    "test": "node --env-file=.env --test --test-concurrency=3 tests/*.test.mjs"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

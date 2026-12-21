@@ -12,6 +12,7 @@ export function SampleNote() {
 
 const tones: Record<string, string> = {
   Sent: "ok", Active: "ok", Connected: "ok", Sending: "info", Trial: "info", Scheduled: "violet", "Needs attention": "warn", Paused: "warn",
+  Subscribed: "ok", Unsubscribed: "warn", Bounced: "warn", "Marked as spam": "bad",
 };
 export function Badge({ children }: { children: string }) {
   return <span className={`badge ${tones[children] ?? ""}`}>{children}</span>;

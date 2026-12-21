@@ -1,96 +1,19 @@
-// End-to-end auth tests against the production build. Needs "npm run services" running and "npm run build" done.
-// Uses its own database (mailvanta_test) and its own inbox, so development data is never touched.
+// End-to-end tests for accounts and login. See helpers.mjs for the set-up.
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
-import { after, before, describe, test } from "node:test";
+import { execFile } from "node:child_process";
+import { describe, test } from "node:test";
 import { promisify } from "node:util";
-import pg from "pg";
-import { startInbox } from "../scripts/inbox.mjs";
-import { runMigrations } from "../scripts/migrate.mjs";
+import { COOKIE, PASSWORD, stack } from "./helpers.mjs";
 
-const PORT = 3100, BASE = `http://localhost:${PORT}`, COOKIE = "__Host-mailvanta_session", PASSWORD = "correct horse 1";
-const url = new URL(process.env.DATABASE_URL);
-assert.ok(["localhost", "127.0.0.1"].includes(url.hostname), "Tests only run against a local database");
-const adminUrl = Object.assign(new URL(url), { pathname: "/postgres" }).href;
-const testUrl = Object.assign(new URL(url), { pathname: "/mailvanta_test" }).href;
-const env = { ...process.env, DATABASE_URL: testUrl, APP_URL: BASE, SMTP_HOST: "localhost", SMTP_PORT: "1026", ALLOW_REAL_EMAIL: "false" };
-
-let inbox, server, db, log = "", n = 0;
-
-before(async () => {
-  const root = new pg.Client({ connectionString: adminUrl });
-  await root.connect();
-  await root.query("drop database if exists mailvanta_test with (force)");
-  await root.query("create database mailvanta_test");
-  await root.end();
-  await runMigrations(testUrl);
-  db = new pg.Pool({ connectionString: testUrl });
-  db.on("error", () => {});
-  inbox = await startInbox({ smtpPort: 1026, webPort: 8026 });
-  server = spawn(process.execPath, ["scripts/next.mjs", "start", "-p", String(PORT)], { env, cwd: "../frontend" });
-  for (const s of [server.stdout, server.stderr]) s.on("data", (d) => (log += d));
-  await until(() => fetch(BASE + "/login").then((r) => r.ok, () => false), "server start");
-});
-after(async () => { server?.kill(); await db?.end(); await inbox?.stop(); });
-
-async function until(check, what) {
-  for (let i = 0; i < 100; i++) { const v = await check(); if (v) return v; await new Promise((r) => setTimeout(r, 100)); }
-  throw new Error(`Timed out: ${what}\n${log}`);
-}
-
-/** A browser without JavaScript: keeps cookies, follows nothing, submits the real forms. */
-class Browser {
-  jar = new Map();
-  ip = `10.0.${++n >> 8}.${n & 255}`;
-  async go(path, init = {}) {
-    const res = await fetch(BASE + path, { redirect: "manual", ...init, headers: { cookie: [...this.jar].map((c) => c.join("=")).join("; "), "x-forwarded-for": this.ip, ...init.headers } });
-    this.setCookie = res.headers.getSetCookie();
-    for (const c of this.setCookie) { const [k, v] = c.split(";")[0].split(/=(.*)/s); if (v) this.jar.set(k, v); else this.jar.delete(k); }
-    const text = await res.text();
-    return { status: res.status, location: res.headers.get("location"), text };
-  }
-  async submit(path, fields, headers = {}) {
-    const { text } = await this.go(path);
-    const html = text.match(/<form[\s\S]*?<\/form>/)?.[0];
-    assert.ok(html, `No form on ${path}`);
-    const form = new FormData();
-    const decode = (s) => s.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
-    for (const [tag] of html.matchAll(/<input[^>]*type="hidden"[^>]*>/g)) form.set(decode(tag.match(/name="([^"]*)"/)[1]), decode(tag.match(/value="([^"]*)"/)?.[1] ?? ""));
-    for (const [k, v] of Object.entries(fields)) form.set(k, v);
-    return this.go(path, { method: "POST", body: form, headers: { origin: BASE, ...headers } });
-  }
-}
-
-const newEmail = () => `user${++n}@example.com`;
-const mailTo = (to, subject) => inbox.messages.filter((m) => m.to === to && (!subject || m.subject === subject));
-const link = (m) => { const u = new URL(m.text.match(/http\S+/)[0]); return u.pathname + u.search; };
-const waitMail = (to, subject, count = 1) => until(() => mailTo(to, subject).length >= count && mailTo(to, subject)[0], `mail "${subject}" to ${to}`);
-
-async function registered() {
-  const email = newEmail(), b = new Browser();
-  const res = await b.submit("/register", { name: "Test Person", email, password: PASSWORD });
-  assert.match(res.text, /Check your inbox/);
-  return { email, b, verifyLink: link(await waitMail(email, "Confirm your email address")) };
-}
-async function verified() {
-  const u = await registered();
-  assert.match((await u.b.submit(u.verifyLink, {})).text, /Email confirmed/);
-  return u;
-}
-async function loggedIn() {
-  const u = await verified();
-  const res = await u.b.submit("/login", { email: u.email, password: PASSWORD });
-  assert.equal(res.location, "/dashboard");
-  return u;
-}
-const isLoggedIn = async (b) => { const r = await b.go("/dashboard"); return r.status === 200 && r.text.includes("Emails sent"); };
+const t = stack({ name: "mailvanta_test_auth", port: 3100, smtpPort: 1026, webPort: 8026 });
+const { Browser, newEmail, mailTo, link, waitMail, registered, verified, loggedIn, isLoggedIn, env } = t;
 
 describe("auth", { concurrency: 4 }, () => {
   test("app pages need a login", async () => {
     for (const path of ["/dashboard", "/campaigns", "/campaigns/new", "/accounts", "/admin"]) {
       const res = await new Browser().go(path);
       assert.equal(res.status, 307, path);
-      assert.equal(new URL(res.location, BASE).pathname, "/login", path);
+      assert.equal(new URL(res.location, t.BASE).pathname, "/login", path);
       const forged = new Browser();
       forged.jar.set(COOKIE, "made-up-token");
       const page = await forged.go(path);
@@ -125,7 +48,7 @@ describe("auth", { concurrency: 4 }, () => {
 
     const stolen = new Browser();
     stolen.jar = new Map(b.jar);
-    assert.equal((await b.submit("/dashboard", {})).location, "/login");
+    assert.equal((await b.submit("/dashboard", {}, { pick: ">Log out<" })).location, "/login");
     assert.equal(b.jar.size, 0);
     assert.equal(await isLoggedIn(stolen), false, "logout ends the session on the server too");
   });
@@ -139,7 +62,7 @@ describe("auth", { concurrency: 4 }, () => {
     const back = await first.go("/dashboard");
     assert.match(back.text + (back.location ?? ""), /login\?ended=1/);
     assert.match((await first.go("/login?ended=1")).text, /used to log in somewhere else/);
-    const { rows } = await db.query("select count(*)::int n from sessions where user_id = (select id from users where email = $1)", [email]);
+    const { rows } = await t.db.query("select count(*)::int n from sessions where user_id = (select id from users where email = $1)", [email]);
     assert.equal(rows[0].n, 1);
   });
 
@@ -190,10 +113,10 @@ describe("auth", { concurrency: 4 }, () => {
 
   test("expired links and expired sessions are refused", async () => {
     const { email, b, verifyLink } = await registered();
-    const expire = (table) => db.query(`update ${table} set expires_at = now() - interval '1 second' where user_id = (select id from users where email = $1)`, [email]);
+    const expire = (table) => t.db.query(`update ${table} set expires_at = now() - interval '1 second' where user_id = (select id from users where email = $1)`, [email]);
     await expire("email_tokens");
     assert.match((await b.submit(verifyLink, {})).text, /already used or has expired/);
-    await db.query("update users set email_verified_at = now() where email = $1", [email]);
+    await t.db.query("update users set email_verified_at = now() where email = $1", [email]);
     await b.submit("/login", { email, password: PASSWORD });
     assert.equal(await isLoggedIn(b), true);
     await expire("sessions");
@@ -214,7 +137,7 @@ describe("auth", { concurrency: 4 }, () => {
 
   test("login is rate limited per address", async () => {
     const b = new Browser();
-    await db.query("select 1");
+    await t.db.query("select 1");
     let blocked = 0;
     for (let i = 0; i < 6; i++) blocked += (await Promise.all(Array.from({ length: 9 }, () => b.submit("/login", { email: newEmail(), password: "wrong password" })))).filter((r) => /Too many attempts/.test(r.text)).length;
     assert.equal(blocked, 4);
@@ -237,22 +160,22 @@ describe("auth", { concurrency: 4 }, () => {
 
   test("removing a member ends their session", async () => {
     const { email, b } = await loggedIn();
-    await db.query("delete from members where user_id = (select id from users where email = $1)", [email]);
+    await t.db.query("delete from members where user_id = (select id from users where email = $1)", [email]);
     assert.equal(await isLoggedIn(b), false);
   });
 
   test("forms posted from another site are refused", async () => {
     const { email, b } = await verified();
-    await b.submit("/login", { email, password: PASSWORD }, { origin: "https://evil.example" });
+    await b.submit("/login", { email, password: PASSWORD }, { headers: { origin: "https://evil.example" } });
     assert.equal(b.jar.size, 0);
   });
 
   test("passwords and tokens are stored only as hashes and never logged", async () => {
     const { email, b } = await loggedIn();
-    const { rows: [user] } = await db.query("select password_hash from users where email = $1", [email]);
+    const { rows: [user] } = await t.db.query("select password_hash from users where email = $1", [email]);
     assert.match(user.password_hash, /^scrypt\$65536\$8\$2\$/);
-    const { rowCount } = await db.query("select 1 from sessions where token_hash = $1", [b.jar.get(COOKIE)]);
+    const { rowCount } = await t.db.query("select 1 from sessions where token_hash = $1", [b.jar.get(COOKIE)]);
     assert.equal(rowCount, 0);
-    assert.ok(!log.includes(PASSWORD) && !log.includes(b.jar.get(COOKIE)) && !log.includes("scrypt$"));
+    assert.ok(!t.log.includes(PASSWORD) && !t.log.includes(b.jar.get(COOKIE)) && !t.log.includes("scrypt$"));
   });
 });

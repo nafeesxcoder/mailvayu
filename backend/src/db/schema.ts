@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => at("created_at").notNull().defaultNow();
@@ -59,3 +59,53 @@ export const rateLimits = pgTable("rate_limits", {
   count: integer("count").notNull(),
   resetAt: at("reset_at").notNull(),
 });
+
+/* Contacts. Every table carries workspace_id, and the composite keys below make it impossible
+   for a list in one workspace to hold a contact from another. */
+
+export const suppressionReason = pgEnum("suppression_reason", ["unsubscribed", "bounced", "complained", "manual"]);
+
+export const contacts = pgTable("contacts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  firstName: text("first_name").notNull().default(""),
+  lastName: text("last_name").notNull().default(""),
+  company: text("company").notNull().default(""),
+  /** How this person agreed to get email, e.g. "Website signup form". */
+  consentSource: text("consent_source").notNull(),
+  createdAt: createdAt(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+}, (t) => [
+  unique("contacts_workspace_email").on(t.workspaceId, t.email),
+  unique("contacts_workspace_id").on(t.workspaceId, t.id),
+  index("contacts_workspace_created_idx").on(t.workspaceId, t.createdAt),
+  check("contacts_email_lowercase", sql`${t.email} = lower(${t.email})`),
+]);
+
+export const lists = pgTable("lists", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  createdAt: createdAt(),
+}, (t) => [unique("lists_workspace_name").on(t.workspaceId, t.name), unique("lists_workspace_id").on(t.workspaceId, t.id)]);
+
+export const listMembers = pgTable("list_members", {
+  workspaceId: uuid("workspace_id").notNull(),
+  listId: uuid("list_id").notNull(),
+  contactId: uuid("contact_id").notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  primaryKey({ columns: [t.listId, t.contactId] }),
+  foreignKey({ name: "list_members_list_fk", columns: [t.workspaceId, t.listId], foreignColumns: [lists.workspaceId, lists.id] }).onDelete("cascade"),
+  foreignKey({ name: "list_members_contact_fk", columns: [t.workspaceId, t.contactId], foreignColumns: [contacts.workspaceId, contacts.id] }).onDelete("cascade"),
+  index("list_members_contact_idx").on(t.contactId),
+]);
+
+/** Addresses that must never be emailed by this workspace. Kept by email, so deleting and re-importing a contact can't undo it. */
+export const suppressions = pgTable("suppressions", {
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  reason: suppressionReason("reason").notNull(),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.workspaceId, t.email] }), check("suppressions_email_lowercase", sql`${t.email} = lower(${t.email})`)]);

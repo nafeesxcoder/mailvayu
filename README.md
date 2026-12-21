@@ -14,6 +14,7 @@ backend/             Database, rules and email. No Next.js code
   migrations/        SQL migrations, applied in order
   src/db/schema.ts   Database tables
   src/auth/          Accounts, passwords, sessions, rate limits
+  src/contacts/      Contacts, lists, CSV import, unsubscribe list
   src/mail.ts        Outgoing account emails
   scripts/           Local services, migrations, admin command
   tests/             End-to-end tests

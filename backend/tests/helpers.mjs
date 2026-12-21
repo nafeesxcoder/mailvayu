@@ -1,0 +1,104 @@
+// Shared set-up for the end-to-end tests. Each test file gets its own database, inbox and app server,
+// so files can run at the same time and development data is never touched.
+// Needs "npm run services" running and "npm run build" done.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { after, before } from "node:test";
+import pg from "pg";
+import { startInbox } from "../scripts/inbox.mjs";
+import { runMigrations } from "../scripts/migrate.mjs";
+
+export const COOKIE = "__Host-mailvanta_session", PASSWORD = "correct horse 1";
+
+export function stack({ name, port, smtpPort, webPort }) {
+  const BASE = `http://localhost:${port}`;
+  const url = new URL(process.env.DATABASE_URL);
+  assert.ok(["localhost", "127.0.0.1"].includes(url.hostname), "Tests only run against a local database");
+  assert.match(name, /^mailvanta_test_\w+$/);
+  const adminUrl = Object.assign(new URL(url), { pathname: "/postgres" }).href;
+  const testUrl = Object.assign(new URL(url), { pathname: `/${name}` }).href;
+  const env = { ...process.env, DATABASE_URL: testUrl, APP_URL: BASE, SMTP_HOST: "localhost", SMTP_PORT: String(smtpPort), ALLOW_REAL_EMAIL: "false" };
+  let inbox, server, n = 0;
+  const t = { BASE, env, log: "", db: null };
+
+  before(async () => {
+    const root = new pg.Client({ connectionString: adminUrl });
+    await root.connect();
+    await root.query(`drop database if exists ${name} with (force)`);
+    await root.query(`create database ${name}`);
+    await root.end();
+    await runMigrations(testUrl);
+    t.db = new pg.Pool({ connectionString: testUrl });
+    t.db.on("error", () => {});
+    inbox = await startInbox({ smtpPort, webPort });
+    server = spawn(process.execPath, ["scripts/next.mjs", "start", "-p", String(port)], { env, cwd: "../frontend" });
+    for (const s of [server.stdout, server.stderr]) s.on("data", (d) => (t.log += d));
+    await until(() => fetch(BASE + "/login").then((r) => r.ok, () => false), "server start");
+  });
+  after(async () => { server?.kill(); await t.db?.end(); await inbox?.stop(); });
+
+  async function until(check, what) {
+    for (let i = 0; i < 100; i++) { const v = await check(); if (v) return v; await new Promise((r) => setTimeout(r, 100)); }
+    throw new Error(`Timed out: ${what}\n${t.log}`);
+  }
+
+  /** A browser without JavaScript: keeps cookies, follows nothing, submits the real forms. */
+  class Browser {
+    jar = new Map();
+    ip = `10.0.${++n >> 8}.${n & 255}`;
+    async go(path, init = {}) {
+      const res = await fetch(BASE + path, { redirect: "manual", ...init, headers: { cookie: [...this.jar].map((c) => c.join("=")).join("; "), "x-forwarded-for": this.ip, ...init.headers } });
+      this.setCookie = res.headers.getSetCookie();
+      for (const c of this.setCookie) { const [k, v] = c.split(";")[0].split(/=(.*)/s); if (v) this.jar.set(k, v); else this.jar.delete(k); }
+      const text = await res.text();
+      return { status: res.status, location: res.headers.get("location"), text };
+    }
+    /**
+     * Fills in and posts a form on the page. Streaming means forms don't arrive in screen order, so a form is chosen
+     * by content: `pick` (a string or several) must all appear in it; by default it's the form with a field for every
+     * key given. The sidebar Log out form is only used when picked. Arrays become repeated fields; Files are uploaded.
+     */
+    async submit(path, fields, { headers = {}, pick } = {}) {
+      const { text } = await this.go(path);
+      const forms = [...text.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).filter((f) => !/role="search"/.test(f));
+      const has = (f, bits) => bits.every((b) => f.includes(b));
+      const candidates = pick ? forms.filter((f) => has(f, [pick].flat())) : forms.filter((f) => !f.includes(">Log out<"));
+      const html = pick ? candidates[0] : candidates.find((f) => has(f, Object.keys(fields).map((k) => `name="${k}"`))) ?? candidates[0];
+      assert.ok(html, `No form${pick ? ` containing ${pick}` : ""} on ${path}`);
+      const form = new FormData();
+      const decode = (s) => s.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
+      for (const [tag] of html.matchAll(/<input[^>]*type="hidden"[^>]*>/g)) form.append(decode(tag.match(/name="([^"]*)"/)[1]), decode(tag.match(/value="([^"]*)"/)?.[1] ?? ""));
+      for (const [k, v] of Object.entries(fields)) {
+        form.delete(k);
+        for (const item of Array.isArray(v) ? v : [v]) item instanceof File ? form.append(k, item, item.name) : form.append(k, item);
+      }
+      return this.go(path, { method: "POST", body: form, headers: { origin: BASE, ...headers } });
+    }
+  }
+
+  const newEmail = () => `user${++n}@example.com`;
+  const mailTo = (to, subject) => inbox.messages.filter((m) => m.to === to && (!subject || m.subject === subject));
+  const link = (m) => { const u = new URL(m.text.match(/http\S+/)[0]); return u.pathname + u.search; };
+  const waitMail = (to, subject, count = 1) => until(() => mailTo(to, subject).length >= count && mailTo(to, subject)[0], `mail "${subject}" to ${to}`);
+
+  async function registered(name = "Test Person") {
+    const email = newEmail(), b = new Browser();
+    const res = await b.submit("/register", { name, email, password: PASSWORD });
+    assert.match(res.text, /Check your inbox/);
+    return { email, b, verifyLink: link(await waitMail(email, "Confirm your email address")) };
+  }
+  async function verified(name) {
+    const u = await registered(name);
+    assert.match((await u.b.submit(u.verifyLink, {})).text, /Email confirmed/);
+    return u;
+  }
+  async function loggedIn(name) {
+    const u = await verified(name);
+    const res = await u.b.submit("/login", { email: u.email, password: PASSWORD });
+    assert.equal(res.location, "/dashboard");
+    return u;
+  }
+  const isLoggedIn = async (b) => { const r = await b.go("/dashboard"); return r.status === 200 && r.text.includes("Emails sent"); };
+
+  return Object.assign(t, { Browser, until, newEmail, mailTo, link, waitMail, registered, verified, loggedIn, isLoggedIn });
+}
