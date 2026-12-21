@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const config: NextConfig = {
   poweredByHeader: false,
+  devIndicators: { position: "bottom-right" }, // keeps it off the Log out button
   headers: async () => [{
     source: "/:path*",
     headers: [
