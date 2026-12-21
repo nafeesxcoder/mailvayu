@@ -13,7 +13,7 @@ const copy = {
   verify: { action: verifyEmail, title: "Confirm your email", button: "Confirm email", busy: "Confirming…" },
 } satisfies Record<Mode, { action: (s: FormState, f: FormData) => Promise<FormState>; title: string; button: string; busy: string }>;
 
-export function AuthForm({ mode, token, notice }: { mode: Mode; token?: string; notice?: string }) {
+export function AuthForm({ mode, token, notice, next }: { mode: Mode; token?: string; notice?: string; next?: string }) {
   const { action, title, button, busy } = copy[mode];
   const [state, submit, pending] = useActionState(action, {});
   const [shown, setShown] = useState(false);
@@ -49,6 +49,7 @@ export function AuthForm({ mode, token, notice }: { mode: Mode; token?: string; 
       {notice && !state.error && <p className="notice" role="status">{notice}</p>}
       {state.error && <p className="notice bad" role="alert">{state.error}</p>}
       {token && <input type="hidden" name="token" value={token} />}
+      {next && <input type="hidden" name="next" value={next} />}
       {mode === "register" && <label>Full name<input {...field("name")} maxLength={80} autoComplete="name" defaultValue={state.values?.name} />{problem("name")}</label>}
       {(mode === "login" || mode === "register" || mode === "forgot") && <label>Work email<input {...field("email")} type="email" autoComplete="email" defaultValue={state.values?.email} />{problem("email")}</label>}
       {mode !== "forgot" && mode !== "verify" && (

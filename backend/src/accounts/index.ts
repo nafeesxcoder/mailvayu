@@ -11,6 +11,7 @@ import { PLANS, type PlanId } from "../plans.ts";
 import { decrypt, encrypt } from "../secrets.ts";
 import { canSend, NEEDS_PLAN } from "../billing/index.ts";
 import { checkMailServer, type Security } from "./network.ts";
+import { accessToken, type OAuthProvider } from "./oauth.ts";
 
 export type Provider = "gmail" | "google_workspace" | "microsoft" | "zoho" | "custom";
 export type Result = { error?: string; fields?: Record<string, string>; done?: string; id?: string };
@@ -59,7 +60,7 @@ const publicColumns = {
   id: sendingAccounts.id, fromName: sendingAccounts.fromName, email: sendingAccounts.email, provider: sendingAccounts.provider,
   username: sendingAccounts.username, smtpHost: sendingAccounts.smtpHost, smtpPort: sendingAccounts.smtpPort, smtpSecurity: sendingAccounts.smtpSecurity,
   imapHost: sendingAccounts.imapHost, imapPort: sendingAccounts.imapPort, imapSecurity: sendingAccounts.imapSecurity,
-  dailyLimit: sendingAccounts.dailyLimit, status: sendingAccounts.status, lastError: sendingAccounts.lastError,
+  authType: sendingAccounts.authType, dailyLimit: sendingAccounts.dailyLimit, status: sendingAccounts.status, lastError: sendingAccounts.lastError,
   checkedAt: sendingAccounts.checkedAt, createdAt: sendingAccounts.createdAt,
   imapError: sendingAccounts.imapError, imapSyncedAt: sendingAccounts.imapSyncedAt,
 };
@@ -91,12 +92,20 @@ function dailyCap(provider: Provider, planId: PlanId) {
 
 /* ---------- connection checks ---------- */
 
-export type Settings = { email: string; fromName: string; username: string; password: string; smtpHost: string; smtpPort: number; smtpSecurity: Security; imapHost: string | null; imapPort: number | null; imapSecurity: Security | null };
+export type Settings = { authType?: "password" | "oauth"; provider?: Provider; email: string; fromName: string; username: string; password: string; smtpHost: string; smtpPort: number; smtpSecurity: Security; imapHost: string | null; imapPort: number | null; imapSecurity: Security | null };
 
-export function smtpTransport(s: Settings, address: string) {
+/** The login for a mail server: a password, or for Google and Microsoft sign-in a fresh access token. */
+export async function credentials(s: Settings) {
+  if (s.authType !== "oauth") return { user: s.username, pass: s.password };
+  const provider: OAuthProvider = s.provider === "microsoft" ? "microsoft" : "google";
+  return { user: s.username, accessToken: await accessToken(provider, s.password) };
+}
+
+export async function smtpTransport(s: Settings, address: string) {
+  const login = await credentials(s);
   return nodemailer.createTransport({
     host: address, port: s.smtpPort, secure: s.smtpSecurity === "ssl", requireTLS: s.smtpSecurity === "starttls", ignoreTLS: s.smtpSecurity === "none",
-    tls: { servername: s.smtpHost }, auth: { user: s.username, pass: s.password },
+    tls: { servername: s.smtpHost }, auth: "accessToken" in login ? { type: "OAuth2", user: login.user, accessToken: login.accessToken } : login,
     connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000, logger: false, debug: false,
   });
 }
@@ -120,7 +129,7 @@ async function verify(s: Settings, provider: Provider): Promise<string | null> {
   const smtp = await checkMailServer(s.smtpHost, s.smtpPort, "smtp");
   if (smtp.error) return `SMTP: ${smtp.error}`;
   try {
-    await smtpTransport(s, smtp.address!).verify();
+    await (await smtpTransport(s, smtp.address!)).verify();
   } catch (e) {
     return explain("SMTP", s.smtpHost, s.smtpPort, e, provider);
   }
@@ -129,7 +138,7 @@ async function verify(s: Settings, provider: Provider): Promise<string | null> {
     if (imap.error) return `IMAP: ${imap.error}`;
     const client = new ImapFlow({
       host: imap.address!, port: s.imapPort, secure: s.imapSecurity === "ssl", doSTARTTLS: s.imapSecurity === "starttls" ? true : s.imapSecurity === "none" ? false : undefined,
-      servername: s.imapHost, auth: { user: s.username, pass: s.password }, logger: false, connectionTimeout: 10_000, greetingTimeout: 10_000,
+      servername: s.imapHost, auth: await credentials(s), logger: false, connectionTimeout: 10_000, greetingTimeout: 10_000,
     });
     client.on("error", () => {});
     try {
@@ -153,13 +162,14 @@ export async function saveAccount(workspaceId: string, form: Form): Promise<Resu
   const preset = PRESETS[input.provider];
   const id = typeof form.id === "string" && form.id ? form.id : null;
   if (id && !uuidLike.safeParse(id).success) return { error: "This email ID no longer exists." };
-  const existing = id ? (await db.select({ passwordEnc: sendingAccounts.passwordEnc }).from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, id))))[0] : null;
+  const existing = id ? (await db.select({ passwordEnc: sendingAccounts.passwordEnc, authType: sendingAccounts.authType }).from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, id))))[0] : null;
   if (id && !existing) return { error: "This email ID no longer exists." };
 
   const custom = input.provider === "custom";
   const settings: Settings = {
     email: input.email, fromName: input.fromName,
     username: input.username || input.email,
+    authType: existing?.authType ?? "password", provider: input.provider,
     // Leaving the password empty while editing keeps the saved one.
     password: input.password || (existing ? decrypt(existing.passwordEnc) : ""),
     smtpHost: custom ? input.smtpHost : preset.smtpHost,
@@ -190,6 +200,7 @@ export async function saveAccount(workspaceId: string, form: Form): Promise<Resu
     smtpHost: settings.smtpHost, smtpPort: settings.smtpPort, smtpSecurity: settings.smtpSecurity,
     imapHost: settings.imapHost, imapPort: settings.imapPort, imapSecurity: settings.imapSecurity,
     dailyLimit: input.dailyLimit, status: "active" as const, lastError: null, checkedAt: new Date(),
+    ...(existing?.authType === "oauth" ? { passwordEnc: existing.passwordEnc, provider: undefined, smtpHost: undefined, smtpPort: undefined, smtpSecurity: undefined, imapHost: undefined, imapPort: undefined, imapSecurity: undefined, username: undefined } : {}),
   };
   try {
     return await db.transaction(async (tx) => {
@@ -249,7 +260,7 @@ export async function sendTestEmail(workspaceId: string, id: unknown, to: unknow
   const server = await checkMailServer(found.settings.smtpHost, found.settings.smtpPort, "smtp");
   if (server.error) return { error: `SMTP: ${server.error}` };
   try {
-    await smtpTransport(found.settings, server.address!).sendMail({
+    await (await smtpTransport(found.settings, server.address!)).sendMail({
       from: { name: found.settings.fromName, address: found.settings.email }, to: address.data,
       subject: "MailVanta test email",
       text: `This is a test from MailVanta.\n\nIt was sent through ${found.settings.email}, so this email ID can send campaigns.`,
@@ -273,4 +284,39 @@ export async function removeAccount(workspaceId: string, id: unknown) {
   if (!uuidLike.safeParse(id).success) return false;
   const rows = await db.delete(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, id as string))).returning({ id: sendingAccounts.id });
   return rows.length > 0;
+}
+
+/* ---------- Google and Microsoft sign-in ---------- */
+
+/** Test servers for the sign-in providers, honoured only where local mail servers are allowed (tests). */
+function oauthServers(provider: "gmail" | "microsoft") {
+  const host = process.env.ALLOW_LOCAL_MAIL_SERVERS === "true" ? process.env.OAUTH_TEST_MAIL_HOST : undefined;
+  const p = PRESETS[provider];
+  return host
+    ? { smtpHost: host, smtpPort: Number(process.env.OAUTH_TEST_SMTP_PORT), smtpSecurity: "none" as Security, imapHost: host, imapPort: Number(process.env.OAUTH_TEST_IMAP_PORT), imapSecurity: "none" as Security }
+    : { smtpHost: p.smtpHost, smtpPort: p.smtpPort, smtpSecurity: p.smtpSecurity, imapHost: p.imapHost, imapPort: p.imapPort, imapSecurity: p.imapSecurity };
+}
+
+/** Saves an email ID signed in with Google or Microsoft, after checking it can log in. Reconnecting updates it. */
+export async function saveOAuthAccount(workspaceId: string, oauth: "google" | "microsoft", input: { email: string; refreshToken: string; fromName: string }): Promise<Result> {
+  const provider: Provider = oauth === "google" ? "gmail" : "microsoft";
+  const servers = oauthServers(provider);
+  const settings: Settings = { authType: "oauth", provider, email: input.email, fromName: input.fromName, username: input.email, password: input.refreshToken, ...servers };
+  const [existing] = await db.select({ id: sendingAccounts.id }).from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.email, input.email)));
+  if (!existing && !(await canSend(workspaceId))) return { error: NEEDS_PLAN };
+  const problem = await verify(settings, provider);
+  if (problem) return { error: problem };
+  const values = { fromName: input.fromName, email: input.email, provider, authType: "oauth" as const, username: input.email, passwordEnc: encrypt(input.refreshToken), ...servers, status: "active" as const, lastError: null, checkedAt: new Date() };
+  if (existing) {
+    await db.update(sendingAccounts).set(values).where(eq(sendingAccounts.id, existing.id));
+    return { id: existing.id, done: `${input.email} is reconnected.` };
+  }
+  return db.transaction(async (tx) => {
+    const [ws] = await tx.select({ plan: workspaces.plan }).from(workspaces).where(eq(workspaces.id, workspaceId)).for("update");
+    const [{ n }] = await tx.select({ n: count() }).from(sendingAccounts).where(eq(sendingAccounts.workspaceId, workspaceId));
+    const limit = PLANS[ws.plan as PlanId];
+    if (n >= limit.maxAccounts) return { error: `The ${limit.name} plan allows ${limit.maxAccounts} email IDs, and you’ve connected ${n}. Upgrade your plan to add more.` };
+    const [row] = await tx.insert(sendingAccounts).values({ ...values, workspaceId, dailyLimit: Math.min(PRESETS[provider].daily, PLANS[ws.plan as PlanId].maxDailyPerAccount ?? Infinity) }).returning({ id: sendingAccounts.id });
+    return { id: row.id, done: `${input.email} is connected with ${oauth === "google" ? "Google" : "Microsoft"}.` };
+  });
 }

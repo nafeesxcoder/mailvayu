@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { listAccounts } from "@mailvanta/backend/accounts";
-import { getConversation, listConversations, type Filter } from "@mailvanta/backend/inbox";
+import { getConversation, listConversations, markReadOnServer, type Filter } from "@mailvanta/backend/inbox";
+import { after } from "next/server";
+import { ComposeForm } from "@/components/inbox/ComposeForm";
 import { Done } from "@/components/contacts/ContactsNav";
 import { ReplyForm } from "@/components/inbox/ReplyForm";
 import { Badge, PageHead } from "@/components/ui";
@@ -37,12 +39,15 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
     listAccounts(workspace.id), listConversations(workspace.id, { filter, accountId, q }), selected ? getConversation(workspace.id, selected) : null,
   ]);
   const withImap = accounts.filter((a) => a.imapHost);
+  const composing = one(sp.new) === "1";
+  // Mark the conversation read in Gmail or Outlook too, after the page is sent.
+  if (convo && selected) after(() => markReadOnServer(workspace.id, selected).catch(() => {}));
   const here = params(selected ? { c: selected } : {});
 
   return (
     <>
       <PageHead title="Inbox" text="Replies and other mail from all your email IDs in one place."
-        action={withImap.length ? <form action={refreshInbox}><input type="hidden" name="back" value={here} /><button className="btn outline">Check for new mail</button></form> : undefined} />
+        action={withImap.length ? <div className="row"><form action={refreshInbox}><input type="hidden" name="back" value={here} /><button className="btn outline">Check for new mail</button></form><Link className="btn" href={params({ new: "1" })}>New email</Link></div> : undefined} />
       <Done text={sp.done} />
       {withImap.some((a) => a.imapError) && <p className="notice bad">Couldn’t read {withImap.filter((a) => a.imapError).map((a) => a.email).join(", ")}. {withImap.find((a) => a.imapError)?.imapError}</p>}
       {!withImap.length ? (
@@ -62,7 +67,7 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
           </form>
           <div className="mailbox">
             <section className="panel flush threads" aria-label="Conversations">
-              {rows.length === 0 ? <div className="empty"><h2>{filter === "spam" ? "No spam" : "Nothing here"}</h2><p>{filter === "all" && !q ? "New mail from the last 14 days appears here a few minutes after it arrives." : "Try another filter or search."}</p></div> : (
+              {rows.length === 0 ? <div className="empty"><h2>{filter === "spam" ? "No spam" : "Nothing here"}</h2><p>{filter === "all" && !q ? "New mail from the last 30 days appears here a few minutes after it arrives." : "Try another filter or search."}</p></div> : (
                 <ul>{rows.map((r) => (
                   <li key={r.key} aria-current={r.key === selected ? "true" : undefined} className={r.unread ? "unread" : undefined}>
                     <Link href={params({ c: r.key })}>
@@ -76,7 +81,7 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
               )}
             </section>
             <section className="panel thread" aria-label="Conversation">
-              {!convo ? <div className="empty"><h2>{selected ? "Conversation not found" : "Choose a conversation"}</h2><p>{selected ? "It may belong to an email ID that was removed." : "Pick one on the left to read it and reply."}</p></div> : (
+              {composing ? <ComposeForm accounts={accounts.filter((a) => a.status === "active").map((a) => ({ id: a.id, email: a.email }))} /> : !convo ? <div className="empty"><h2>{selected ? "Conversation not found" : "Choose a conversation"}</h2><p>{selected ? "It may belong to an email ID that was removed." : "Pick one on the left to read it and reply."}</p></div> : (
                 <>
                   <header className="between">
                     <div><h2>{convo.messages.find((m) => m.folder !== "sent")?.fromName || convo.counterpart}</h2><p className="fine">{convo.counterpart} · with {convo.account.email}</p></div>
@@ -98,6 +103,9 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
                       {m.html && m.folder !== "sent"
                         ? <iframe className="mail-html" sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={htmlDoc(m.html)} title={`Email from ${m.fromEmail}`} />
                         : <p className="mail-text">{m.text}</p>}
+                      {m.attachments.length > 0 && <ul className="files">{m.attachments.map((f, i) => (
+                        <li key={i}><a className="link" href={`/api/inbox/attachment/${m.id}/${i}`} download>{f.filename}</a> <small className="fine">{f.size > 1048576 ? `${(f.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(f.size / 1024))} KB`}</small></li>
+                      ))}</ul>}
                     </article>
                   ))}
                   <ReplyForm conversation={`${convo.account.id}:${convo.counterpart}`} to={convo.counterpart} from={convo.account.email} />

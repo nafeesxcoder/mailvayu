@@ -8,6 +8,7 @@ type Preset = { label: string; daily: number; maxDaily: number; help: string };
 type Account = {
   id: string; fromName: string; email: string; provider: Provider; username: string;
   smtpHost: string; smtpPort: number; smtpSecurity: string; imapHost: string | null; imapPort: number | null; imapSecurity: string | null; dailyLimit: number;
+  authType?: "password" | "oauth";
 };
 
 function Problem({ state, name }: { state: ActionState; name: string }) {
@@ -45,7 +46,7 @@ export function AccountForm({ presets, account, dailyCap }: { presets: Record<Pr
         <label>Email address<input name="email" type="email" required maxLength={254} autoComplete="off" defaultValue={v("email") ?? account?.email} {...invalid(state, "email")} /><Problem state={state} name="email" /></label>
         <label>Sender name<input name="fromName" required maxLength={80} placeholder="Rahul from Acme" defaultValue={v("fromName") ?? account?.fromName} {...invalid(state, "fromName")} /><Problem state={state} name="fromName" /><small>What people see in their inbox</small></label>
       </div>
-      <div className="field">
+      {account?.authType === "oauth" ? <p className="notice">Connected by signing in with {account.provider === "microsoft" ? "Microsoft" : "Google"}. <a className="link" href={`/api/oauth/${account.provider === "microsoft" ? "microsoft" : "google"}/start?hint=${encodeURIComponent(account.email)}`}>Sign in again</a> if it stops working.</p> : <div className="field">
         <label htmlFor="password">{provider === "gmail" || provider === "google_workspace" ? "App Password" : "Password or App Password"}</label>
         <div className="password">
           <input id="password" name="password" type={shown ? "text" : "password"} maxLength={500} autoComplete="new-password" required={!account} placeholder={account ? "Leave empty to keep the saved password" : undefined} {...invalid(state, "password")} />
@@ -53,7 +54,7 @@ export function AccountForm({ presets, account, dailyCap }: { presets: Record<Pr
         </div>
         <Problem state={state} name="password" />
         <small>Stored encrypted. MailVanta never shows it again.</small>
-      </div>
+      </div>}
       <label>Daily sending limit
         <input name="dailyLimit" type="number" min={1} max={max} required defaultValue={v("dailyLimit") ?? account?.dailyLimit ?? Math.min(preset.daily, max)} key={provider} {...invalid(state, "dailyLimit")} />
         <Problem state={state} name="dailyLimit" />

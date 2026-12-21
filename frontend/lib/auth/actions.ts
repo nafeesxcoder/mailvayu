@@ -41,15 +41,20 @@ export async function register(_: FormState, form: FormData) {
 }
 
 /** Opens the dashboard if the backend started a session, otherwise shows its message on the form. */
-async function enter({ session, ...result }: Awaited<ReturnType<typeof auth.login>>) {
+/** Only paths inside the app, never another site ("//evil.example" or "https://..."). */
+function safeNext(value: unknown) {
+  return typeof value === "string" && /^\/(invite|dashboard|inbox|campaigns|contacts|accounts|billing|settings|team|admin)([/?]|$)/.test(value) && !value.startsWith("//") ? value : "/dashboard";
+}
+
+async function enter({ session, ...result }: Awaited<ReturnType<typeof auth.login>>, next?: unknown) {
   if (!session) return result;
   await startSession(session);
   after(() => auth.deleteExpired().catch((e) => logFailure("Cleanup", e)));
-  redirect("/dashboard");
+  redirect(safeNext(next));
 }
 
 export async function login(_: FormState, form: FormData) {
-  return submit("Login", form, async (input, ip) => enter(await auth.login(input, ip)));
+  return submit("Login", form, async (input, ip) => enter(await auth.login(input, ip), form.get("next")));
 }
 
 export async function logout() {

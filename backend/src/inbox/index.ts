@@ -4,7 +4,7 @@ import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { ImapFlow } from "imapflow";
 import { simpleParser, type ParsedMail } from "mailparser";
 import * as z from "zod";
-import { canSendThrough, explain, smtpTransport, type Settings } from "../accounts/index.ts";
+import { canSendThrough, credentials, explain, smtpTransport, type Settings } from "../accounts/index.ts";
 import { checkMailServer } from "../accounts/network.ts";
 import { db } from "../db/index.ts";
 import { campaignRecipients, events, imapState, inboxMessages, leads, sendingAccounts, suppressions } from "../db/schema.ts";
@@ -14,7 +14,7 @@ type Account = typeof sendingAccounts.$inferSelect;
 type Folder = "inbox" | "spam";
 export type Result = { error?: string; done?: string; fields?: Record<string, string> };
 
-const FIRST_SYNC_DAYS = 14;
+const FIRST_SYNC_DAYS = 30;
 const MAX_PER_SYNC = 200;
 const MAX_SOURCE = 5 * 1024 * 1024;
 const uuidLike = z.uuid();
@@ -28,7 +28,7 @@ async function connect(account: Account) {
   const client = new ImapFlow({
     host: server.address!, port: account.imapPort, secure: account.imapSecurity === "ssl",
     doSTARTTLS: account.imapSecurity === "starttls" ? true : account.imapSecurity === "none" ? false : undefined,
-    servername: account.imapHost, auth: { user: account.username, pass: decrypt(account.passwordEnc) },
+    servername: account.imapHost, auth: await credentials({ ...account, password: decrypt(account.passwordEnc) } as Settings),
     logger: false, connectionTimeout: 15_000, greetingTimeout: 15_000,
   });
   client.on("error", () => {});
@@ -104,6 +104,7 @@ async function syncFolder(client: ImapFlow, account: Account, folder: Folder, pa
           html: typeof mail.html === "string" ? mail.html.slice(0, 500_000) : null,
           sentAt: mail.date ?? (m.internalDate instanceof Date ? m.internalDate : new Date()), seen: m.flags?.has("\\Seen") ?? false,
           recipientId: link.recipientId, isBounce: link.bounce,
+          attachments: mail.attachments.filter((a) => a.contentDisposition !== "inline" || !a.cid).slice(0, 20).map((a) => ({ filename: (a.filename ?? "attachment").slice(0, 200), contentType: (a.contentType ?? "application/octet-stream").slice(0, 100), size: a.size ?? 0 })),
         }).onConflictDoNothing();
         stored++;
       }
@@ -241,7 +242,7 @@ export async function sendReply(workspaceId: string, key: string, body: unknown)
   const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
   if (server.error) return { error: `SMTP: ${server.error}` };
   try {
-    await smtpTransport({ ...account, password: decrypt(account.passwordEnc) } as Settings, server.address!).sendMail({
+    await (await smtpTransport({ ...account, password: decrypt(account.passwordEnc) } as Settings, server.address!)).sendMail({
       from: { name: account.fromName, address: account.email }, to: last.fromEmail || convo.counterpart, subject, text: text.data,
       inReplyTo: last.messageId ?? undefined, references, messageId,
     });
@@ -297,3 +298,92 @@ export async function notSpam(workspaceId: string, messageId: unknown): Promise<
   return { done: "Moved to the inbox." };
 }
 
+
+/* ---------- compose, attachments, read state ---------- */
+
+/** Starts a new conversation from one of the workspace's email IDs. */
+export async function sendNew(workspaceId: string, input: Record<string, unknown>): Promise<Result & { key?: string }> {
+  const parsed = z.object({
+    accountId: z.uuid({ error: "Choose the email ID to send from" }),
+    to: z.string().trim().toLowerCase().max(254).pipe(z.email("Enter a valid email address")),
+    subject: z.string().trim().min(1, "Write a subject").max(200, "Use 200 characters or fewer"),
+    body: z.string().trim().min(1, "Write a message").max(20_000, "Keep the message under 20,000 characters"),
+  }).safeParse(input);
+  if (!parsed.success) return { fields: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
+  const { accountId, to, subject, body } = parsed.data;
+  const [account] = await db.select().from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, accountId)));
+  if (!account) return { fields: { accountId: "Choose the email ID to send from" } };
+  // Someone who unsubscribed or bounced isn't written to from here either.
+  const [blocked] = await db.select({ reason: suppressions.reason }).from(suppressions).where(and(eq(suppressions.workspaceId, workspaceId), eq(suppressions.email, to)));
+  if (blocked && blocked.reason !== "manual") return { fields: { to: "This address unsubscribed or bounced, so it can’t be emailed." } };
+  if (blocked) return { fields: { to: "You blocked this address. Allow it again on the Contacts page first." } };
+  if (!canSendThrough(account.smtpHost)) return { error: "Sending through real mail servers is switched off on this computer, so nothing was sent. Set ALLOW_REAL_EMAIL=true in backend/.env to send for real." };
+  const domain = account.email.split("@")[1] ?? "mailvanta.local";
+  const messageId = `<new-${crypto.randomUUID()}@${domain}>`;
+  const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
+  if (server.error) return { error: `SMTP: ${server.error}` };
+  try {
+    await (await smtpTransport({ ...account, password: decrypt(account.passwordEnc) } as Settings, server.address!)).sendMail({ from: { name: account.fromName, address: account.email }, to, subject, text: body, messageId });
+  } catch (e) {
+    return { error: explain("SMTP", account.smtpHost, account.smtpPort, e, account.provider) };
+  }
+  await db.insert(inboxMessages).values({ workspaceId, accountId, folder: "sent", uid: null, messageId, fromName: account.fromName, fromEmail: account.email, toEmail: to, counterpart: to, subject, text: body, sentAt: new Date(), seen: true });
+  return { done: "Email sent.", key: `${accountId}:${to}` };
+}
+
+/** Fetches one attachment from the mail server. Only for messages in this workspace. */
+export async function attachment(workspaceId: string, messageId: unknown, index: number) {
+  if (!uuidLike.safeParse(messageId).success || !Number.isInteger(index) || index < 0 || index > 19) return null;
+  const [m] = await db.select().from(inboxMessages).where(and(eq(inboxMessages.workspaceId, workspaceId), eq(inboxMessages.id, messageId as string)));
+  if (!m || m.uid === null || m.folder === "sent" || !m.attachments[index]) return null;
+  const [account] = await db.select().from(sendingAccounts).where(eq(sendingAccounts.id, m.accountId));
+  let client: ImapFlow | null = null;
+  try {
+    client = await connect(account);
+    const paths = await folderPaths(client);
+    const path = paths[m.folder as Folder];
+    if (!path) return null;
+    const lock = await client.getMailboxLock(path, { readOnly: true });
+    try {
+      const msg = await client.fetchOne(String(m.uid), { source: true }, { uid: true });
+      if (!msg || !msg.source) return null;
+      const mail = await simpleParser(msg.source);
+      const files = mail.attachments.filter((a) => a.contentDisposition !== "inline" || !a.cid);
+      const file = files[index];
+      return file ? { filename: file.filename ?? "attachment", content: file.content } : null;
+    } finally {
+      lock.release();
+    }
+  } catch {
+    return null;
+  } finally {
+    await client?.logout().catch(() => client?.close());
+  }
+}
+
+/** Marks messages read on the mail server too, so Gmail or Outlook show them as read. Best effort. */
+export async function markReadOnServer(workspaceId: string, key: string) {
+  const [accountId, ...rest] = key.split(":");
+  const counterpart = rest.join(":").toLowerCase();
+  if (!uuidLike.safeParse(accountId).success) return;
+  const [account] = await db.select().from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, accountId)));
+  if (!account?.imapHost) return;
+  const rows = await db.select({ uid: inboxMessages.uid, folder: inboxMessages.folder }).from(inboxMessages)
+    .where(and(eq(inboxMessages.accountId, accountId), eq(inboxMessages.counterpart, counterpart), isNotNull(inboxMessages.uid)));
+  if (!rows.length) return;
+  let client: ImapFlow | null = null;
+  try {
+    client = await connect(account);
+    const paths = await folderPaths(client);
+    for (const folder of ["inbox", "spam"] as Folder[]) {
+      const uids = rows.filter((r) => r.folder === folder).map((r) => r.uid);
+      if (!uids.length || !paths[folder]) continue;
+      const lock = await client.getMailboxLock(paths[folder]!);
+      try { await client.messageFlagsAdd(uids.join(","), ["\\Seen"], { uid: true }); } finally { lock.release(); }
+    }
+  } catch {
+    // Reading still works in MailVanta; the mail app just keeps them unread.
+  } finally {
+    await client?.logout().catch(() => client?.close());
+  }
+}

@@ -43,6 +43,27 @@
       "when": 1797892440609,
       "tag": "0005_admin_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797895244143,
+      "tag": "0006_invites",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797895382252,
+      "tag": "0007_inbox_attachments",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797895599483,
+      "tag": "0008_oauth",
+      "breakpoints": true
     }
   ]
 }

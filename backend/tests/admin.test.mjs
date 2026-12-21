@@ -76,9 +76,10 @@ describe("admin panel", { concurrency: 1 }, () => {
     assert.match(done(await a.b.submit(back, {}, { pick: [`value="${o.id}"`, ">Make admin<"] })), /is now a platform admin/);
     assert.match(clean(await again.go("/admin")), /Everything happening/);
     // Admins can't lock themselves out.
-    const { setUserAdmin, setUserBlocked } = await import("../src/admin.ts").catch(() => ({}));
-    if (setUserAdmin) {
-      Object.assign(process.env, { DATABASE_URL: t.env.DATABASE_URL });
+    // The backend module connects to the database it is given when first loaded, so set that first.
+    Object.assign(process.env, { DATABASE_URL: t.env.DATABASE_URL });
+    const { setUserAdmin, setUserBlocked } = await import("../src/admin.ts");
+    {
       const viewer = { id: a.id, email: a.email, isPlatformAdmin: true };
       assert.match((await setUserAdmin(viewer, a.id, false)).error, /can’t remove your own admin access/);
       assert.match((await setUserBlocked(viewer, a.id, true)).error, /can’t block yourself/);

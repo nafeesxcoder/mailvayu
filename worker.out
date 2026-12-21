@@ -1,0 +1,16 @@
+
+> mailvanta@0.1.0 worker
+> npm run worker -w backend
+
+
+> @mailvanta/backend@0.1.0 worker
+> node scripts/worker.mjs
+
+Sending worker running. Press Ctrl+C to stop.
+npm error Lifecycle script `worker` failed with error:
+npm error code 143
+npm error path C:\my projects\MailVanta\backend
+npm error workspace @mailvanta/backend@0.1.0
+npm error location C:\my projects\MailVanta\backend
+npm error command failed
+npm error command C:\Windows\system32\cmd.exe /d /s /c node scripts/worker.mjs

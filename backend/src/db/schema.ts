@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, foreignKey, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, jsonb, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => at("created_at").notNull().defaultNow();
@@ -130,6 +130,7 @@ export const suppressions = pgTable("suppressions", {
 
 export const accountProvider = pgEnum("account_provider", ["gmail", "google_workspace", "microsoft", "zoho", "custom"]);
 export const accountStatus = pgEnum("account_status", ["active", "paused", "error"]);
+export const authType = pgEnum("auth_type", ["password", "oauth"]);
 export const connectionSecurity = pgEnum("connection_security", ["ssl", "starttls", "none"]);
 
 /** An email ID a workspace sends from. The password is stored encrypted and never leaves the server. */
@@ -140,6 +141,8 @@ export const sendingAccounts = pgTable("sending_accounts", {
   email: text("email").notNull(),
   provider: accountProvider("provider").notNull(),
   username: text("username").notNull(),
+  /** "oauth": password_enc holds the encrypted refresh token from Google or Microsoft instead of a password. */
+  authType: authType("auth_type").notNull().default("password"),
   passwordEnc: text("password_enc").notNull(),
   smtpHost: text("smtp_host").notNull(),
   smtpPort: integer("smtp_port").notNull(),
@@ -269,6 +272,8 @@ export const inboxMessages = pgTable("inbox_messages", {
   seen: boolean("seen").notNull().default(false),
   recipientId: uuid("recipient_id").references(() => campaignRecipients.id, { onDelete: "set null" }),
   isBounce: boolean("is_bounce").notNull().default(false),
+  /** Names and sizes only; the files stay on the mail server and are fetched when someone downloads one. */
+  attachments: jsonb("attachments").$type<{ filename: string; contentType: string; size: number }[]>().notNull().default([]),
   createdAt: createdAt(),
 }, (t) => [
   unique("inbox_messages_uid").on(t.accountId, t.folder, t.uid),
@@ -320,3 +325,16 @@ export const heartbeats = pgTable("heartbeats", {
   name: text("name").primaryKey(),
   at: at("at").notNull().defaultNow(),
 });
+
+/* Team invitations */
+
+export const invites = pgTable("invites", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  role: memberRole("role").notNull().default("member"),
+  tokenHash: text("token_hash").notNull().unique(),
+  invitedBy: uuid("invited_by").references(() => users.id, { onDelete: "set null" }),
+  expiresAt: at("expires_at").notNull(),
+  createdAt: createdAt(),
+}, (t) => [unique("invites_workspace_email").on(t.workspaceId, t.email), check("invites_email_lowercase", sql`${t.email} = lower(${t.email})`)]);

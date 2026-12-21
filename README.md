@@ -22,6 +22,8 @@ backend/             Database, rules and email. No Next.js code
   src/inbox/         Reading mail over IMAP, replies, leads, spam
   src/billing/       Razorpay subscriptions, trial and webhooks
   src/admin.ts       Platform admin: overview, workspaces, users, audit log
+  src/team.ts        Invitations, roles, leaving and switching workspaces
+  src/accounts/oauth.ts  Sign in with Google / Microsoft for email IDs
   src/mail.ts        Outgoing account emails
   scripts/           Local services, migrations, admin command
   tests/             End-to-end tests
@@ -57,11 +59,29 @@ For every email ID with IMAP set up, the worker reads INBOX and the spam folder 
 
 New workspaces start without a plan. The ₹1 trial gives 3 email IDs at up to 50 emails a day each for 7 days, then Pro renews monthly. Until Razorpay is set up, plans are set with `npm run admin -- plan <owner email> pro` or from the admin panel.
 
+## Team
+
+Owners and admins invite people from **Team**. The invited person creates an account (or logs in) with the invited email and accepts the link. Owners can make members admins; admins can invite and remove members. Someone in several workspaces switches between them under their name in the sidebar.
+
+## Sign in with Google / Microsoft
+
+Email IDs can be connected with an App Password, or by signing in with Google or Microsoft when `GOOGLE_CLIENT_*` / `MICROSOFT_CLIENT_*` are set (see `.env.example`). The refresh token is stored encrypted. Google requires its app verification for the `https://mail.google.com/` scope before the general public can use it; until then only test users added in the Google Cloud console can sign in.
+
 ## Admin panel
 
 Platform admins (`npm run admin -- grant you@example.com`) see **Admin** in the sidebar: revenue and sending health, every workspace with flags for high bounce or unsubscribe rates, pausing workspaces and campaigns, plans and trials, blocking users, and an audit log of every admin change.
 
-## Going live
+## Going live with Docker
+
+```
+cp backend/.env.example backend/.env      # fill it in
+echo POSTGRES_PASSWORD=<a long random password> > .env
+docker compose up -d                      # database, migrations, web app, sending worker
+```
+
+Then put HTTPS in front of port 3000 and set `APP_URL` to that address.
+
+## Going live without Docker
 
 - Run `npm run build`, then `npm start` for the app and `npm run worker` for sending, each as its own process.
 - Use a hosted PostgreSQL and set `DATABASE_URL`; run `npm run db:migrate` on each deploy.

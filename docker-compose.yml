@@ -1,0 +1,40 @@
+# MailVanta on one server: database, migrations, web app and sending worker.
+#   1. Copy backend/.env.example to backend/.env and fill it in (APP_URL, secrets, SMTP, Razorpay, OAuth).
+#   2. docker compose up -d
+#   3. Put HTTPS in front of port 3000 (Caddy, Nginx or your host's load balancer).
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mailvanta
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in a .env file next to this one}
+      POSTGRES_DB: mailvanta
+    volumes: [db:/var/lib/postgresql]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U mailvanta"], interval: 5s, retries: 20 }
+
+  migrate:
+    build: .
+    command: ["node", "backend/scripts/migrate.mjs"]
+    env_file: backend/.env
+    environment: { DATABASE_URL: "postgresql://mailvanta:${POSTGRES_PASSWORD}@db:5432/mailvanta" }
+    depends_on: { db: { condition: service_healthy } }
+
+  web:
+    build: .
+    restart: unless-stopped
+    env_file: backend/.env
+    environment: { DATABASE_URL: "postgresql://mailvanta:${POSTGRES_PASSWORD}@db:5432/mailvanta" }
+    ports: ["3000:3000"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ["node", "backend/scripts/worker.mjs"]
+    env_file: backend/.env
+    environment: { DATABASE_URL: "postgresql://mailvanta:${POSTGRES_PASSWORD}@db:5432/mailvanta" }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+volumes:
+  db:

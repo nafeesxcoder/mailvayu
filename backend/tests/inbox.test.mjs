@@ -123,6 +123,46 @@ describe("inbox", { concurrency: 1 }, () => {
     await s.box.close();
   });
 
+  test("new emails, attachments, and read state on the mail server", async () => {
+    const s = await setup([["c1@lead.test", "C"]]);
+    const boundary = "B0UND";
+    await s.box.deliver("INBOX", `From: Kiran <kiran@client.test>\nTo: ${s.email}\nSubject: Our brief\nMessage-ID: <k1@client.test>\nDate: ${new Date().toUTCString()}\nContent-Type: multipart/mixed; boundary=${boundary}\n\n--${boundary}\nContent-Type: text/plain\n\nBrief attached.\n--${boundary}\nContent-Type: application/pdf\nContent-Disposition: attachment; filename="brief.pdf"\nContent-Transfer-Encoding: base64\n\n${Buffer.from("%PDF-1.4 fake pdf").toString("base64")}\n--${boundary}--`);
+    await sync(s);
+    const key = `${s.accountId}:kiran@client.test`;
+    const page = clean(await s.b.go(`/inbox?c=${key}`));
+    const href = page.match(/href="(\/api\/inbox\/attachment\/[0-9a-f-]{36}\/0)"/)?.[1];
+    assert.ok(href, "attachment listed");
+    assert.match(page, /brief\.pdf/);
+    const file = await fetch(t.BASE + href, { headers: { cookie: [...s.b.jar].map((c) => c.join("=")).join("; ") } });
+    assert.equal(file.status, 200);
+    assert.equal(file.headers.get("content-type"), "application/octet-stream");
+    assert.match(file.headers.get("content-disposition"), /attachment; filename="brief\.pdf"/);
+    assert.equal(await file.text(), "%PDF-1.4 fake pdf");
+    assert.equal((await fetch(t.BASE + href)).status, 401, "needs a login");
+    const other = await t.loggedIn();
+    assert.equal((await fetch(t.BASE + href, { headers: { cookie: [...other.b.jar].map((c) => c.join("=")).join("; ") } })).status, 404, "other workspaces can't download it");
+
+    // Opening the conversation marks it read on the mail server too.
+    const { ImapFlow } = require("imapflow");
+    const seen = await t.until(async () => {
+      const c = new ImapFlow({ host: "127.0.0.1", port: s.box.port, secure: false, auth: { user: s.email, pass: "pw" }, logger: false }); c.on("error", () => {});
+      await c.connect(); const lock = await c.getMailboxLock("INBOX");
+      let flagged = false; for await (const m of c.fetch("1:*", { flags: true })) flagged ||= m.flags.has("\\Seen");
+      lock.release(); await c.logout(); return flagged;
+    }, "seen flag");
+    assert.ok(seen);
+
+    // A new email from the inbox.
+    const res = await s.b.submit("/inbox?new=1", { accountId: s.accountId, to: "fresh@prospect.test", subject: "Hello there", body: "A short note." });
+    assert.match(decodeURIComponent(res.location ?? ""), /Email sent/);
+    const out = await t.until(() => t.inbox().messages.find((m) => m.to === "fresh@prospect.test"), "new email");
+    assert.equal(out.subject, "Hello there");
+    assert.match(clean(await s.b.go(decodeURIComponent(res.location).split("&done")[0])), /A short note\./);
+    await q("insert into suppressions (workspace_id, email, reason) values ($1, 'gone@prospect.test', 'unsubscribed')", [s.ws]);
+    assert.match(clean(await s.b.submit("/inbox?new=1", { accountId: s.accountId, to: "gone@prospect.test", subject: "x", body: "y" })), /unsubscribed or bounced/);
+    await s.box.close();
+  });
+
   test("a mailbox that can't be read is reported, not fatal", async () => {
     const s = await setup([["x@lead.test", "X"]]);
     await s.box.close();

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logout } from "@/lib/auth/actions";
+import { switchWorkspace } from "@/lib/team/actions";
 import { Icon, type IconName } from "./Icon";
 import { Logo } from "./Logo";
 
@@ -11,12 +12,13 @@ const items: { href: string; label: string; icon: IconName }[] = [
   { href: "/campaigns", label: "Campaigns", icon: "campaign" },
   { href: "/contacts", label: "Contacts", icon: "contacts" },
   { href: "/accounts", label: "Email accounts", icon: "account" },
+  { href: "/team", label: "Team", icon: "team" },
   { href: "/billing", label: "Billing", icon: "billing" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ];
 const admin = { href: "/admin", label: "Admin", icon: "admin" as IconName };
 
-export function Sidebar({ name, workspace, isAdmin, unread = 0 }: { name: string; workspace: string; isAdmin: boolean; unread?: number }) {
+export function Sidebar({ name, workspace, isAdmin, unread = 0, workspaces = [], workspaceId }: { name: string; workspace: string; isAdmin: boolean; unread?: number; workspaces?: { id: string; name: string }[]; workspaceId?: string }) {
   const path = usePathname();
   return (
     <aside className="sidebar">
@@ -29,7 +31,9 @@ export function Sidebar({ name, workspace, isAdmin, unread = 0 }: { name: string
         ))}
       </nav>
       <div className="sidebar-user">
-        <div><b>{name}</b><span>{workspace}</span></div>
+        <div><b>{name}</b>{workspaces.length > 1
+          ? <form action={switchWorkspace}><select name="workspaceId" defaultValue={workspaceId} aria-label="Switch workspace" onChange={(e) => e.currentTarget.form?.requestSubmit()}>{workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select><noscript><button>Switch</button></noscript></form>
+          : <span>{workspace}</span>}</div>
         <form action={logout}><button>Log out</button></form>
       </div>
     </aside>

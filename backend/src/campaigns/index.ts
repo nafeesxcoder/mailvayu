@@ -210,7 +210,7 @@ export async function sendTest(workspaceId: string, id: string, to: unknown): Pr
   const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
   if (server.error) return { error: `SMTP: ${server.error}` };
   try {
-    await smtpTransport({ ...account, password: decrypt(account.passwordEnc) } as Settings, server.address!).sendMail({
+    await (await smtpTransport({ ...account, password: decrypt(account.passwordEnc) } as Settings, server.address!)).sendMail({
       from: { name: account.fromName, address: account.email }, to: address.data, subject: mail.subject, html: mail.html, text: mail.text,
     });
   } catch (e) {

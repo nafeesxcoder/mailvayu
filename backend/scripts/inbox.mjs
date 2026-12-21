@@ -12,8 +12,11 @@ export async function startInbox({ smtpPort, webPort }) {
   const messages = [];
   const smtp = new SMTPServer({
     // Any login works except the password "wrong-password", so tests can check both outcomes.
-    authOptional: true, allowInsecureAuth: true, authMethods: ["PLAIN", "LOGIN"], disabledCommands: ["STARTTLS"], logger: false,
-    onAuth: (auth, _session, done) => (auth.password === "wrong-password" ? done(new Error("Invalid username or password")) : done(null, { user: auth.username || "local" })),
+    authOptional: true, allowInsecureAuth: true, authMethods: ["PLAIN", "LOGIN", "XOAUTH2"], disabledCommands: ["STARTTLS"], logger: false,
+    onAuth: (auth, _session, done) => {
+      if (auth.method === "XOAUTH2") return /^access-/.test(auth.accessToken ?? "") ? done(null, { user: auth.username }) : done(null, { data: { status: "401" } });
+      return auth.password === "wrong-password" ? done(new Error("Invalid username or password")) : done(null, { user: auth.username || "local" });
+    },
     // Addresses starting "bounce" are refused for good and "tempfail" for now, so tests can check both.
     onRcptTo(address, _session, done) {
       if (/^bounce/i.test(address.address)) return done(Object.assign(new Error("No such user"), { responseCode: 550 }));

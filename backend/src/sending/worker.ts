@@ -137,7 +137,7 @@ async function deliver({ recipient: r, account }: Claimed) {
   try {
     const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
     if (server.error) throw Object.assign(new Error(server.error), { code: "ECONNECTION" });
-    await smtpTransport(settings, server.address!).sendMail({
+    await (await smtpTransport(settings, server.address!)).sendMail({
       from: { name: account.fromName, address: account.email }, to: r.email, subject: mail.subject, html: mail.html, text: mail.text,
       headers: mail.headers, messageId,
     });

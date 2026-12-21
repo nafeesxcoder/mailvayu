@@ -1,15 +1,16 @@
 import { Sidebar } from "@/components/Sidebar";
 import { canSend } from "@mailvanta/backend/billing";
 import { unreadCount } from "@mailvanta/backend/inbox";
+import { myWorkspaces } from "@mailvanta/backend/team";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth/session";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const [unread, live] = await Promise.all([unreadCount(user.workspace.id).catch(() => 0), canSend(user.workspace.id).catch(() => true)]);
+  const [unread, live, workspaces] = await Promise.all([unreadCount(user.workspace.id).catch(() => 0), canSend(user.workspace.id).catch(() => true), myWorkspaces(user.id).catch(() => [])]);
   return (
     <div className="shell">
-      <Sidebar name={user.name} workspace={user.workspace.name} isAdmin={user.isPlatformAdmin} unread={unread} />
+      <Sidebar name={user.name} workspace={user.workspace.name} isAdmin={user.isPlatformAdmin} unread={unread} workspaces={workspaces} workspaceId={user.workspace.id} />
       <main className="content">
         {user.workspace.status === "paused" && <p className="notice bad banner" role="alert">MailVanta has paused this workspace, so nothing is being sent. {user.workspace.pausedReason} Contact support to resolve it.</p>}
         {!live && user.workspace.status !== "paused" && <p className="notice banner">{user.workspace.billingStatus === "past_due" ? "Your last payment didn’t go through, so sending is stopped." : "Start your 7-day trial for ₹1 to connect email IDs and send campaigns."} <Link href="/billing">Open Billing</Link></p>}

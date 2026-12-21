@@ -411,3 +411,11 @@ table.compact { min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .mini-plan:hover { transform: none; } }
 .trial-card .btn:not(:disabled), .trial-card .btn:not(:disabled):hover { background: #fff; color: var(--navy); }
 .trial-card .btn:disabled { background: #ffffff40; color: #e0e7ff; }
+.sidebar-user select { width: 100%; margin-top: 2px; background: #ffffff14; color: #e2e8f0; border: 1px solid #ffffff2e; border-radius: 8px; padding: 4px 6px; font-size: 13px; }
+.sidebar-user select option { color: var(--text); }
+.inline-form .narrow-field { flex: 0 1 160px; }
+.inline-form select { min-height: 44px; padding: 10px 12px; background: #fff; border: 1px solid #94a3b8; border-radius: 10px; width: 100%; }
+td form.row select { min-height: 36px; padding: 4px 8px; border: 1px solid #94a3b8; border-radius: 8px; background: #fff; }
+.files { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 14px; }
+.thread > .form h2 { margin-bottom: 4px; }
+.oauth { display: grid; gap: 10px; margin-bottom: 20px; }

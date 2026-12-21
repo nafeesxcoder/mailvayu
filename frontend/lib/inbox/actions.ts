@@ -52,3 +52,20 @@ export async function refreshInbox(form: FormData) {
   target.searchParams.set("done", text);
   redirect(target.pathname + target.search);
 }
+
+export async function compose(_: ReplyState & { values?: Record<string, string> }, form: FormData): Promise<ReplyState & { values?: Record<string, string> }> {
+  const { workspace } = await requireUser();
+  const values = Object.fromEntries(["accountId", "to", "subject", "body"].map((k) => [k, String(form.get(k) ?? "")]));
+  let key: string | undefined;
+  try {
+    const r = await inbox.sendNew(workspace.id, values);
+    if (!r.done) return { ...r, values };
+    key = r.key;
+  } catch (e) {
+    unstable_rethrow(e);
+    logFailure("Compose", e);
+    return { error: "Something went wrong on our side. Please try again.", values };
+  }
+  revalidatePath("/inbox");
+  redirect(`/inbox?c=${encodeURIComponent(key!)}&done=${encodeURIComponent("Email sent.")}`);
+}
