@@ -144,6 +144,16 @@ describe("auth", { concurrency: 4 }, () => {
     assert.equal((await b.submit("/login", { email, password: PASSWORD })).location, "/dashboard");
   });
 
+  test("registering again before confirming keeps the first password and says so", async () => {
+    const { email, b } = await registered();
+    await b.submit("/register", { name: "Again", email, password: "second pass 2" });
+    const mail = await waitMail(email, "Confirm your email address", 2);
+    assert.match(mail.text, /first password still applies/);
+    await b.submit(link(mail), {});
+    assert.match((await b.submit("/login", { email, password: "second pass 2" })).text, /don’t match/);
+    assert.equal((await b.submit("/login", { email, password: PASSWORD })).location, "/dashboard");
+  });
+
   test("password reset", async () => {
     const { email, b } = await loggedIn();
     const other = new Browser();

@@ -35,11 +35,13 @@ function invalid(error: z.ZodError): Result {
   return { fields };
 }
 
-async function sendVerification(user: { id: string; email: string }) {
+async function sendVerification(user: { id: string; email: string }, registeredBefore = false) {
   const secret = await issueToken(user.id, "verify_email");
   await sendAccountMail({
     to: user.email, subject: "Confirm your email address", button: "Confirm email", url: appUrl(`/verify-email?token=${secret}`),
-    text: "Confirm this address to start using MailVanta.", after: "The link works once and expires in 24 hours. If you didn’t create an account, ignore this email.",
+    text: registeredBefore
+      ? "You already started an account with this address, so your first password still applies. Confirm the address, then log in. If you don’t remember that password, use “Forgot your password?” on the login page."
+      : "Confirm this address to start using MailVanta.", after: "The link works once and expires in 24 hours. If you didn’t create an account, ignore this email.",
   });
 }
 
@@ -68,7 +70,7 @@ export async function register(form: Input, ip: string): Promise<Result> {
         text: "Someone tried to create an account with this address, but you already have one.", after: "If you forgot your password, you can reset it from the login page. If this wasn’t you, ignore this email.",
       });
     } else if (created ?? existing) {
-      await sendVerification((created ?? existing)!);
+      await sendVerification((created ?? existing)!, !created);
     }
   }
   return { done: { title: "Check your inbox", text: `We sent an email to ${input.email}. Open the link in it to finish setting up your account.` } };
