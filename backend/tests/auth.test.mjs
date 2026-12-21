@@ -130,6 +130,19 @@ describe("auth", { concurrency: 4 }, () => {
     assert.equal(await isLoggedIn(stolen), false, "logout ends the session on the server too");
   });
 
+  test("logging in on a second device logs out the first", async () => {
+    const { email, b: first } = await loggedIn();
+    const second = new Browser();
+    assert.equal((await second.submit("/login", { email, password: PASSWORD })).location, "/dashboard");
+    assert.equal(await isLoggedIn(second), true);
+    assert.equal(await isLoggedIn(first), false);
+    const back = await first.go("/dashboard");
+    assert.match(back.text + (back.location ?? ""), /login\?ended=1/);
+    assert.match((await first.go("/login?ended=1")).text, /used to log in somewhere else/);
+    const { rows } = await db.query("select count(*)::int n from sessions where user_id = (select id from users where email = $1)", [email]);
+    assert.equal(rows[0].n, 1);
+  });
+
   test("wrong password and unknown email get the same reply", async () => {
     const { email } = await verified();
     for (const e of [email, newEmail()]) assert.match((await new Browser().submit("/login", { email: e, password: "wrong password" })).text, /don’t match an account/);

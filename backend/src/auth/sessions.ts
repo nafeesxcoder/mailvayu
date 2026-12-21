@@ -5,13 +5,17 @@ import { newToken, sha256 } from "./crypto.ts";
 
 const SESSION_DAYS = 30;
 
+/** One account, one device: starting a session ends every other session of this user. */
 export async function createSession(userId: string) {
   const [membership] = await db.select({ workspaceId: members.workspaceId }).from(members)
     .where(eq(members.userId, userId)).orderBy(members.createdAt).limit(1);
   if (!membership) throw new Error("User has no workspace");
   const token = newToken();
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
-  await db.insert(sessions).values({ tokenHash: sha256(token), userId, workspaceId: membership.workspaceId, expiresAt });
+  await db.transaction(async (tx) => {
+    await tx.delete(sessions).where(eq(sessions.userId, userId));
+    await tx.insert(sessions).values({ tokenHash: sha256(token), userId, workspaceId: membership.workspaceId, expiresAt });
+  });
   return { token, expiresAt };
 }
 

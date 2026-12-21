@@ -26,7 +26,10 @@ export const currentUser = cache(async () => {
 
 /** Call this in every app page and action. Layouts don't re-run on navigation, so a check there isn't enough. */
 export async function requireUser() {
-  return (await currentUser()) ?? redirect("/login");
+  const user = await currentUser();
+  if (user) return user;
+  // A cookie with no live session usually means this account logged in somewhere else.
+  redirect((await cookies()).has(SESSION_COOKIE) ? "/login?ended=1" : "/login");
 }
 
 /** Everyone else gets the normal 404 page, so /admin doesn't reveal that it exists. */
