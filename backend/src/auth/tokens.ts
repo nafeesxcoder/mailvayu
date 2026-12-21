@@ -1,8 +1,7 @@
-import "server-only";
 import { and, eq, gt, sql } from "drizzle-orm";
-import { db } from "@/lib/db";
-import { emailTokens } from "@/lib/db/schema";
-import { newToken, sha256 } from "./crypto";
+import { db } from "../db/index.ts";
+import { emailTokens } from "../db/schema.ts";
+import { newToken, sha256 } from "./crypto.ts";
 
 type Purpose = (typeof emailTokens.$inferSelect)["purpose"];
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];

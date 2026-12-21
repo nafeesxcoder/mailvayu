@@ -47,7 +47,7 @@ const svg = (w, h, inner, label = "MailVanta") =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}"><title>${label}</title>${inner}</svg>\n`;
 
 /* ---------- Wordmark, outlined so no font is needed ---------- */
-const buf = fs.readFileSync("node_modules/@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-800-normal.woff");
+const buf = fs.readFileSync("../node_modules/@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-800-normal.woff");
 const font = opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
 function word(size, x, baseline, tracking = -0.025) {
   let d = "";

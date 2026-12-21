@@ -1,4 +1,3 @@
-import "server-only";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 
 const N = 2 ** 16, r = 8, p = 2, KEY_BYTES = 32;

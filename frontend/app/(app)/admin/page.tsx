@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Badge, PageHead, Stats } from "@/components/ui";
-import { adminOverview } from "@/lib/admin";
+import { adminOverview } from "@mailvanta/backend/admin";
+import { requirePlatformAdmin } from "@/lib/auth/session";
 import { num } from "@/lib/sample";
 
 export const metadata: Metadata = { title: "Admin" };
@@ -8,7 +9,7 @@ export const metadata: Metadata = { title: "Admin" };
 const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
 export default async function Admin() {
-  const { rows, totals } = await adminOverview();
+  const { rows, totals } = await adminOverview(await requirePlatformAdmin());
   return (
     <>
       <PageHead title="Admin" text="Every workspace on MailVanta." />

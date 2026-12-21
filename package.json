@@ -3,42 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "description": "MailVanta: premium email campaign management.",
+  "workspaces": ["frontend", "backend"],
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "typecheck": "next typegen && tsc --noEmit",
-    "services": "node scripts/services.mjs",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "node --env-file=.env scripts/migrate.mjs",
-    "admin": "node --env-file=.env scripts/admin.mjs",
-    "test": "node --env-file=.env --test tests/auth.test.mjs",
-    "brand": "node scripts/build-brand.mjs"
-  },
-  "dependencies": {
-    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
-    "drizzle-orm": "^0.45.4",
-    "next": "^16.5.3",
-    "nodemailer": "^10.6.10",
-    "pg": "^8.23.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "server-only": "^0.0.1",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@fontsource/plus-jakarta-sans": "^5.3.1",
-    "@types/node": "^26.6.12",
-    "@types/nodemailer": "^8.0.2",
-    "@types/pg": "^8.23.1",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
-    "drizzle-kit": "^0.31.11",
-    "embedded-postgres": "^18.7.0-beta.19",
-    "mailparser": "^3.15.7",
-    "opentype.js": "^2.0.2",
-    "sharp": "^0.35.6",
-    "smtp-server": "^3.23.0",
-    "typescript": "^5.9.3"
+    "services": "npm run services -w backend",
+    "dev": "npm run dev -w frontend",
+    "build": "npm run build -w frontend",
+    "start": "npm run start -w frontend",
+    "typecheck": "npm run typecheck -w backend && npm run typecheck -w frontend",
+    "test": "npm test -w backend",
+    "db:generate": "npm run db:generate -w backend",
+    "db:migrate": "npm run db:migrate -w backend",
+    "admin": "npm run admin -w backend --",
+    "brand": "npm run brand -w frontend"
   }
 }

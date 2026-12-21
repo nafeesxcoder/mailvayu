@@ -1,0 +1,29 @@
+{
+  "name": "@mailvanta/frontend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "node --env-file-if-exists=../backend/.env ../node_modules/next/dist/bin/next dev",
+    "build": "node --env-file-if-exists=../backend/.env ../node_modules/next/dist/bin/next build",
+    "start": "node --env-file-if-exists=../backend/.env ../node_modules/next/dist/bin/next start",
+    "typecheck": "next typegen && tsc --noEmit",
+    "brand": "node scripts/build-brand.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@mailvanta/backend": "*",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "opentype.js": "^2.0.2",
+    "sharp": "^0.35.6",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,12 +1,10 @@
-import "server-only";
 import { and, count, desc, eq, isNotNull } from "drizzle-orm";
-import { requirePlatformAdmin } from "@/lib/auth/session";
-import { db } from "@/lib/db";
-import { members, users, workspaces } from "@/lib/db/schema";
+import { db } from "./db/index.ts";
+import { members, users, workspaces } from "./db/schema.ts";
 
-/** Reads across every workspace, so it checks for a platform admin itself. */
-export async function adminOverview() {
-  await requirePlatformAdmin();
+/** Reads across every workspace, so it checks the caller itself instead of trusting the page. */
+export async function adminOverview(viewer: { isPlatformAdmin: boolean }) {
+  if (!viewer.isPlatformAdmin) throw new Error("Platform admins only");
   const seats = db.select({ workspaceId: members.workspaceId, seats: count().as("seats") }).from(members).groupBy(members.workspaceId).as("seats");
   const [rows, [w], [paused], [u], [verified]] = await Promise.all([
     db.select({ id: workspaces.id, name: workspaces.name, status: workspaces.status, createdAt: workspaces.createdAt, owner: users.email, seats: seats.seats })

@@ -1,0 +1,72 @@
+"use server";
+import * as auth from "@mailvanta/backend/auth";
+import { headers } from "next/headers";
+import { redirect, unstable_rethrow } from "next/navigation";
+import { after } from "next/server";
+import { endSession, startSession } from "./session";
+
+export type FormState = auth.Result & { values?: { name?: string; email?: string } };
+
+/**
+ * The last X-Forwarded-For entry is the one added by the proxy nearest to the app; earlier ones can be forged.
+ * With no proxy in front, the whole header can be forged, which is why logins are also limited per email.
+ */
+async function clientIp() {
+  return (await headers()).get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown";
+}
+
+/** Logs only an error code: database errors carry query values such as emails and password hashes. */
+function logFailure(where: string, e: unknown) {
+  const err = e as { code?: string; cause?: { code?: string }; name?: string };
+  console.error(`${where} failed:`, err.cause?.code ?? err.code ?? err.name ?? "unknown");
+}
+
+/** Runs one form: hands its fields to the backend and keeps what was typed (never the password) if it has to be shown again. */
+async function submit(where: string, form: FormData, run: (input: auth.Input, ip: string) => Promise<auth.Result>): Promise<FormState> {
+  const input = Object.fromEntries(form) as auth.Input;
+  const typed = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+  const values = { name: typed(input.name, 80), email: typed(input.email, 254) };
+  try {
+    const { error, fields, done } = await run(input, await clientIp());
+    return done ? { done } : { error, fields, values };
+  } catch (e) {
+    unstable_rethrow(e); // let redirect() through
+    logFailure(where, e);
+    return { error: "Something went wrong on our side. Please try again.", values };
+  }
+}
+
+export async function register(_: FormState, form: FormData) {
+  return submit("Register", form, auth.register);
+}
+
+export async function login(_: FormState, form: FormData) {
+  return submit("Login", form, async (input, ip) => {
+    const result = await auth.login(input, ip);
+    if (!result.session) return result;
+    await startSession(result.session);
+    after(() => auth.deleteExpired().catch((e) => logFailure("Cleanup", e)));
+    redirect("/dashboard");
+  });
+}
+
+export async function logout() {
+  await endSession();
+  redirect("/login");
+}
+
+export async function verifyEmail(_: FormState, form: FormData) {
+  return submit("Verify email", form, auth.verifyEmail);
+}
+
+export async function forgotPassword(_: FormState, form: FormData) {
+  return submit("Forgot password", form, async (input, ip) => {
+    const { sendTo, ...result } = await auth.forgotPassword(input, ip);
+    if (sendTo) after(() => auth.sendResetLink(sendTo).catch((e) => logFailure("Password reset email", e)));
+    return result;
+  });
+}
+
+export async function resetPassword(_: FormState, form: FormData) {
+  return submit("Reset password", form, auth.resetPassword);
+}

@@ -1,4 +1,3 @@
-import "server-only";
 import nodemailer from "nodemailer";
 
 const LOCAL = new Set(["localhost", "127.0.0.1", "::1"]);

@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
+  transpilePackages: ["@mailvanta/backend"], // the backend is TypeScript source, not a built package
   poweredByHeader: false,
   devIndicators: { position: "bottom-right" }, // keeps it off the Log out button
   headers: async () => [{

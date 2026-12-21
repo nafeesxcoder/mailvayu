@@ -1,9 +1,7 @@
-import "server-only";
 import { eq, sql } from "drizzle-orm";
-import { headers } from "next/headers";
-import { db } from "@/lib/db";
-import { rateLimits } from "@/lib/db/schema";
-import { sha256 } from "./crypto";
+import { db } from "../db/index.ts";
+import { rateLimits } from "../db/schema.ts";
+import { sha256 } from "./crypto.ts";
 
 const MINUTE = 60;
 export const limits = {
@@ -37,10 +35,3 @@ export async function clearLimit(name: Limit, id: string) {
   await db.delete(rateLimits).where(eq(rateLimits.key, keyFor(name, id)));
 }
 
-/**
- * The last X-Forwarded-For entry is the one added by the proxy nearest to the app; earlier ones can be forged.
- * With no proxy in front, the whole header can be forged, which is why logins are also limited per email.
- */
-export async function clientIp() {
-  return (await headers()).get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown";
-}

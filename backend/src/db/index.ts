@@ -1,7 +1,6 @@
-import "server-only";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import * as schema from "./schema";
+import * as schema from "./schema.ts";
 
 // Reuse one pool across hot reloads in development.
 const store = globalThis as unknown as { mailvantaPool?: Pool };
