@@ -6,6 +6,7 @@ const createdAt = () => at("created_at").notNull().defaultNow();
 
 export const memberRole = pgEnum("member_role", ["owner", "admin", "member"]);
 export const workspaceStatus = pgEnum("workspace_status", ["active", "paused"]);
+export const planId = pgEnum("plan_id", ["trial", "starter", "pro", "business"]);
 export const tokenPurpose = pgEnum("token_purpose", ["verify_email", "reset_password"]);
 
 export const users = pgTable("users", {
@@ -22,6 +23,7 @@ export const workspaces = pgTable("workspaces", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   status: workspaceStatus("status").notNull().default("active"),
+  plan: planId("plan").notNull().default("trial"),
   createdAt: createdAt(),
 });
 
@@ -109,3 +111,35 @@ export const suppressions = pgTable("suppressions", {
   reason: suppressionReason("reason").notNull(),
   createdAt: createdAt(),
 }, (t) => [primaryKey({ columns: [t.workspaceId, t.email] }), check("suppressions_email_lowercase", sql`${t.email} = lower(${t.email})`)]);
+
+/* Plans and sending accounts */
+
+export const accountProvider = pgEnum("account_provider", ["gmail", "google_workspace", "microsoft", "zoho", "custom"]);
+export const accountStatus = pgEnum("account_status", ["active", "paused", "error"]);
+export const connectionSecurity = pgEnum("connection_security", ["ssl", "starttls", "none"]);
+
+/** An email ID a workspace sends from. The password is stored encrypted and never leaves the server. */
+export const sendingAccounts = pgTable("sending_accounts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  fromName: text("from_name").notNull(),
+  email: text("email").notNull(),
+  provider: accountProvider("provider").notNull(),
+  username: text("username").notNull(),
+  passwordEnc: text("password_enc").notNull(),
+  smtpHost: text("smtp_host").notNull(),
+  smtpPort: integer("smtp_port").notNull(),
+  smtpSecurity: connectionSecurity("smtp_security").notNull(),
+  imapHost: text("imap_host"),
+  imapPort: integer("imap_port"),
+  imapSecurity: connectionSecurity("imap_security"),
+  dailyLimit: integer("daily_limit").notNull(),
+  status: accountStatus("status").notNull().default("active"),
+  lastError: text("last_error"),
+  checkedAt: at("checked_at"),
+  createdAt: createdAt(),
+}, (t) => [
+  unique("sending_accounts_workspace_email").on(t.workspaceId, t.email),
+  check("sending_accounts_email_lowercase", sql`${t.email} = lower(${t.email})`),
+  check("sending_accounts_daily_limit", sql`${t.dailyLimit} between 1 and 10000`),
+]);

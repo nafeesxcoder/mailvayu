@@ -1,26 +1,52 @@
 import type { Metadata } from "next";
-import { Badge, PageHead, SampleNote } from "@/components/ui";
+import Link from "next/link";
+import { listAccounts, planUsage, PRESETS } from "@mailvanta/backend/accounts";
+import { Done } from "@/components/contacts/ContactsNav";
+import { Icon } from "@/components/Icon";
+import { Badge, PageHead } from "@/components/ui";
+import { statusLabel } from "@/components/accounts/labels";
 import { requireUser } from "@/lib/auth/session";
-import { accounts, num } from "@/lib/sample";
 
 export const metadata: Metadata = { title: "Email accounts" };
 
-export default async function Accounts() {
-  await requireUser();
+export default async function Accounts({ searchParams }: PageProps<"/accounts">) {
+  const { workspace } = await requireUser();
+  const [accounts, usage, { done }] = await Promise.all([listAccounts(workspace.id), planUsage(workspace.id), searchParams]);
+  const full = usage.left === 0;
+  const totalDaily = accounts.filter((a) => a.status === "active").reduce((t, a) => t + a.dailyLimit, 0);
+
   return (
     <>
-      <PageHead title="Email accounts" text="The addresses MailVanta sends from, and how much of today’s limit each has used." action={<button className="btn" disabled title="Available once the backend is connected">Connect account</button>} />
-      <SampleNote />
-      <div className="accounts">
-        {accounts.map((a) => (
-          <section className="panel" key={a.email}>
-            <div className="between"><h2>{a.email}</h2><Badge>{a.state}</Badge></div>
-            <p>{a.provider}</p>
-            <progress value={a.used} max={a.limit} aria-label={`Daily limit used by ${a.email}`} />
-            <p className="fine">{a.state === "Connected" ? `${num(a.used)} of ${num(a.limit)} sent today` : "Sign-in to the mail server failed. Check the password and port."}</p>
-          </section>
-        ))}
-      </div>
+      <PageHead title="Email accounts" text="The email IDs MailVanta sends from. Campaigns are shared between the connected ones."
+        action={full ? <span className="fine">Plan limit reached</span> : <Link className="btn" href="/accounts/new"><Icon name="plus" />Connect email ID</Link>} />
+      <Done text={done} />
+      <section className="panel usage">
+        <div>
+          <p><b>{usage.used} of {usage.plan.maxAccounts}</b> email IDs on the {usage.plan.name} plan</p>
+          <progress value={usage.used} max={usage.plan.maxAccounts} aria-label="Email IDs used" />
+        </div>
+        <div><p><b>{totalDaily.toLocaleString("en-US")}</b> emails a day</p><p className="fine">from connected IDs</p></div>
+        {full && <p className="notice">You’ve connected every email ID your plan allows. Upgrade your plan to add more.</p>}
+      </section>
+      {accounts.length === 0 ? (
+        <section className="panel empty">
+          <h2>No email IDs yet</h2>
+          <p>Connect Gmail, Google Workspace, Microsoft 365, Zoho or any SMTP email. Each one gets its own daily limit.</p>
+          <Link className="btn" href="/accounts/new">Connect email ID</Link>
+        </section>
+      ) : (
+        <div className="accounts">
+          {accounts.map((a) => (
+            <section className="panel" key={a.id}>
+              <div className="between"><h2><Link className="row-link" href={`/accounts/${a.id}`}>{a.email}</Link></h2><Badge>{statusLabel[a.status]}</Badge></div>
+              <p>{a.fromName} · {PRESETS[a.provider].label}</p>
+              <progress value={0} max={a.dailyLimit} aria-label={`Daily limit used by ${a.email}`} />
+              <p className="fine">{a.status === "error" ? a.lastError : `Up to ${a.dailyLimit.toLocaleString("en-US")} a day${a.imapHost ? " · replies on" : " · sending only"}`}</p>
+              <Link className="link" href={`/accounts/${a.id}`}>Manage</Link>
+            </section>
+          ))}
+        </div>
+      )}
     </>
   );
 }

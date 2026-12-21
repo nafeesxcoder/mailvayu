@@ -1,0 +1,271 @@
+// Sending accounts (email IDs). Every function takes the caller's workspace id and only touches that
+// workspace's rows. Passwords are encrypted at rest and are never returned by any function here.
+import { and, asc, count, eq, sql } from "drizzle-orm";
+import nodemailer from "nodemailer";
+import { ImapFlow } from "imapflow";
+import * as z from "zod";
+import { allow } from "../auth/rate-limit.ts";
+import { db } from "../db/index.ts";
+import { sendingAccounts, workspaces } from "../db/schema.ts";
+import { PLANS, type PlanId } from "../plans.ts";
+import { decrypt, encrypt } from "../secrets.ts";
+import { checkMailServer, type Security } from "./network.ts";
+
+export type Provider = "gmail" | "google_workspace" | "microsoft" | "zoho" | "custom";
+export type Result = { error?: string; fields?: Record<string, string>; done?: string; id?: string };
+type Form = Record<string, unknown>;
+
+type Preset = {
+  label: string; smtpHost: string; smtpPort: number; smtpSecurity: Security; imapHost: string; imapPort: number; imapSecurity: Security;
+  /** Default daily limit: a safe start for a new address. */
+  daily: number;
+  /** The provider's own daily maximum. */
+  maxDaily: number;
+  help: string;
+};
+
+export const PRESETS: Record<Provider, Preset> = {
+  gmail: { label: "Gmail", smtpHost: "smtp.gmail.com", smtpPort: 465, smtpSecurity: "ssl", imapHost: "imap.gmail.com", imapPort: 993, imapSecurity: "ssl", daily: 50, maxDaily: 500, help: "Turn on 2-Step Verification in your Google account, then create an App Password and paste it here. Your normal Gmail password won’t work." },
+  google_workspace: { label: "Google Workspace", smtpHost: "smtp.gmail.com", smtpPort: 465, smtpSecurity: "ssl", imapHost: "imap.gmail.com", imapPort: 993, imapSecurity: "ssl", daily: 100, maxDaily: 2000, help: "Use an App Password. Your admin may need to allow App Passwords and IMAP in the Google Admin console." },
+  microsoft: { label: "Microsoft 365 / Outlook", smtpHost: "smtp.office365.com", smtpPort: 587, smtpSecurity: "starttls", imapHost: "outlook.office365.com", imapPort: 993, imapSecurity: "ssl", daily: 100, maxDaily: 10000, help: "Your admin must turn on “Authenticated SMTP” for this mailbox. If you use 2-step sign-in, create an App Password." },
+  zoho: { label: "Zoho Mail", smtpHost: "smtp.zoho.in", smtpPort: 465, smtpSecurity: "ssl", imapHost: "imap.zoho.in", imapPort: 993, imapSecurity: "ssl", daily: 50, maxDaily: 500, help: "Turn on IMAP in Zoho Mail settings. Accounts outside India use smtp.zoho.com and imap.zoho.com. With 2-step sign-in, use an App Password." },
+  custom: { label: "Other mail server (SMTP)", smtpHost: "", smtpPort: 587, smtpSecurity: "starttls", imapHost: "", imapPort: 993, imapSecurity: "ssl", daily: 100, maxDaily: 10000, help: "Your email host lists these settings, usually under “SMTP” or “Email client setup”." },
+};
+
+const uuidLike = z.uuid();
+const port = z.coerce.number({ error: "Enter a port number" }).int("Enter a port number").min(1, "Enter a port number").max(65535, "Enter a port number");
+const security = z.enum(["ssl", "starttls", "none"]).catch("ssl");
+const host = z.string().trim().toLowerCase().max(253).regex(/^[a-z0-9.-]+$/, "Enter a server name like smtp.example.com");
+
+const accountSchema = z.object({
+  provider: z.enum(["gmail", "google_workspace", "microsoft", "zoho", "custom"], { error: "Choose where this email is hosted" }),
+  fromName: z.string().trim().min(1, "Enter the name people will see").max(80, "Use 80 characters or fewer"),
+  email: z.string().trim().toLowerCase().max(254).pipe(z.email("Enter a valid email address")),
+  username: z.string().trim().max(254).catch(""),
+  password: z.string().max(500).catch(""),
+  smtpHost: host.or(z.literal("")).catch(""), smtpPort: port.or(z.literal("")).catch(""), smtpSecurity: security,
+  imapHost: host.or(z.literal("")).catch(""), imapPort: port.or(z.literal("")).catch(""), imapSecurity: security,
+  dailyLimit: z.coerce.number({ error: "Enter a number" }).int("Enter a whole number").min(1, "Use at least 1"),
+});
+
+function invalid(error: z.ZodError): Result {
+  const fields: Record<string, string> = {};
+  for (const issue of error.issues) fields[String(issue.path[0])] ??= issue.message;
+  return { fields };
+}
+
+const publicColumns = {
+  id: sendingAccounts.id, fromName: sendingAccounts.fromName, email: sendingAccounts.email, provider: sendingAccounts.provider,
+  username: sendingAccounts.username, smtpHost: sendingAccounts.smtpHost, smtpPort: sendingAccounts.smtpPort, smtpSecurity: sendingAccounts.smtpSecurity,
+  imapHost: sendingAccounts.imapHost, imapPort: sendingAccounts.imapPort, imapSecurity: sendingAccounts.imapSecurity,
+  dailyLimit: sendingAccounts.dailyLimit, status: sendingAccounts.status, lastError: sendingAccounts.lastError,
+  checkedAt: sendingAccounts.checkedAt, createdAt: sendingAccounts.createdAt,
+};
+export type Account = Awaited<ReturnType<typeof listAccounts>>[number];
+
+export async function listAccounts(workspaceId: string) {
+  return db.select(publicColumns).from(sendingAccounts).where(eq(sendingAccounts.workspaceId, workspaceId)).orderBy(asc(sendingAccounts.createdAt));
+}
+
+export async function getAccount(workspaceId: string, id: string) {
+  if (!uuidLike.safeParse(id).success) return null;
+  const [row] = await db.select(publicColumns).from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, id)));
+  return row ?? null;
+}
+
+export async function planUsage(workspaceId: string) {
+  const [[ws], [{ n }]] = await Promise.all([
+    db.select({ plan: workspaces.plan }).from(workspaces).where(eq(workspaces.id, workspaceId)),
+    db.select({ n: count() }).from(sendingAccounts).where(eq(sendingAccounts.workspaceId, workspaceId)),
+  ]);
+  const plan = PLANS[(ws?.plan ?? "trial") as PlanId];
+  return { plan, used: n, left: Math.max(0, plan.maxAccounts - n) };
+}
+
+/** The highest daily limit allowed for this provider on this plan. */
+function dailyCap(provider: Provider, planId: PlanId) {
+  return Math.min(PRESETS[provider].maxDaily, PLANS[planId].maxDailyPerAccount ?? Infinity);
+}
+
+/* ---------- connection checks ---------- */
+
+type Settings = { email: string; fromName: string; username: string; password: string; smtpHost: string; smtpPort: number; smtpSecurity: Security; imapHost: string | null; imapPort: number | null; imapSecurity: Security | null };
+
+function smtpTransport(s: Settings, address: string) {
+  return nodemailer.createTransport({
+    host: address, port: s.smtpPort, secure: s.smtpSecurity === "ssl", requireTLS: s.smtpSecurity === "starttls", ignoreTLS: s.smtpSecurity === "none",
+    tls: { servername: s.smtpHost }, auth: { user: s.username, pass: s.password },
+    connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000, logger: false, debug: false,
+  });
+}
+
+/** Turns a mail server error into advice a person can act on. Never includes the password. */
+function explain(kind: "SMTP" | "IMAP", host: string, port: number, e: unknown, provider: Provider) {
+  const err = e as { code?: string; responseCode?: number; authenticationFailed?: boolean; message?: string };
+  const text = String(err.message ?? "");
+  if (err.code === "EAUTH" || err.authenticationFailed || err.responseCode === 535 || /auth|credentials|password|login/i.test(text)) {
+    return provider === "gmail" || provider === "google_workspace"
+      ? `${kind}: Google rejected the login. Use an App Password (16 letters), not your normal password, and check the email address.`
+      : `${kind}: the server rejected the username or password.`;
+  }
+  if (/wrong version number|ssl|tls|certificate/i.test(text) || err.code === "ETLS") return `${kind}: couldn’t start a secure connection to ${host}:${port}. Check the security setting (SSL or STARTTLS) matches the port.`;
+  if (err.code === "ENOTFOUND" || err.code === "EDNS") return `${kind}: the server ${host} doesn’t exist. Check the spelling.`;
+  return `${kind}: couldn’t connect to ${host}:${port}. Check the server name, port and security setting.`;
+}
+
+/** Logs in to SMTP and, if set, IMAP. Returns a message for the person, or null when both work. Sends nothing. */
+async function verify(s: Settings, provider: Provider): Promise<string | null> {
+  const smtp = await checkMailServer(s.smtpHost, s.smtpPort, "smtp");
+  if (smtp.error) return `SMTP: ${smtp.error}`;
+  try {
+    await smtpTransport(s, smtp.address!).verify();
+  } catch (e) {
+    return explain("SMTP", s.smtpHost, s.smtpPort, e, provider);
+  }
+  if (s.imapHost && s.imapPort) {
+    const imap = await checkMailServer(s.imapHost, s.imapPort, "imap");
+    if (imap.error) return `IMAP: ${imap.error}`;
+    const client = new ImapFlow({
+      host: imap.address!, port: s.imapPort, secure: s.imapSecurity === "ssl", doSTARTTLS: s.imapSecurity === "starttls" ? true : s.imapSecurity === "none" ? false : undefined,
+      servername: s.imapHost, auth: { user: s.username, pass: s.password }, logger: false, connectionTimeout: 10_000, greetingTimeout: 10_000,
+    });
+    client.on("error", () => {});
+    try {
+      await client.connect();
+      await client.logout();
+    } catch (e) {
+      client.close();
+      return explain("IMAP", s.imapHost, s.imapPort, e, provider);
+    }
+  }
+  return null;
+}
+
+/* ---------- connect, edit, remove ---------- */
+
+/** Connects a new email ID, or edits one when form.id is set. The login is checked before anything is saved. */
+export async function saveAccount(workspaceId: string, form: Form): Promise<Result> {
+  const parsed = accountSchema.safeParse(form);
+  if (!parsed.success) return invalid(parsed.error);
+  const input = parsed.data;
+  const preset = PRESETS[input.provider];
+  const id = typeof form.id === "string" && form.id ? form.id : null;
+  if (id && !uuidLike.safeParse(id).success) return { error: "This email ID no longer exists." };
+  const existing = id ? (await db.select({ passwordEnc: sendingAccounts.passwordEnc }).from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, id))))[0] : null;
+  if (id && !existing) return { error: "This email ID no longer exists." };
+
+  const custom = input.provider === "custom";
+  const settings: Settings = {
+    email: input.email, fromName: input.fromName,
+    username: input.username || input.email,
+    // Leaving the password empty while editing keeps the saved one.
+    password: input.password || (existing ? decrypt(existing.passwordEnc) : ""),
+    smtpHost: custom ? input.smtpHost : preset.smtpHost,
+    smtpPort: custom ? Number(input.smtpPort) : preset.smtpPort,
+    smtpSecurity: custom ? input.smtpSecurity : preset.smtpSecurity,
+    imapHost: custom ? input.imapHost || null : preset.imapHost,
+    imapPort: custom ? (input.imapHost ? Number(input.imapPort) : null) : preset.imapPort,
+    imapSecurity: custom ? (input.imapHost ? input.imapSecurity : null) : preset.imapSecurity,
+  };
+  if (!settings.password) return { fields: { password: "Enter the password or App Password" } };
+  if (custom && !settings.smtpHost) return { fields: { smtpHost: "Enter the SMTP server" } };
+  if (custom && !input.smtpPort) return { fields: { smtpPort: "Enter the SMTP port" } };
+  if (custom && settings.imapHost && !input.imapPort) return { fields: { imapPort: "Enter the IMAP port" } };
+
+  const { plan } = await planUsage(workspaceId);
+  const cap = dailyCap(input.provider, plan.id);
+  if (input.dailyLimit > cap) {
+    return { fields: { dailyLimit: plan.maxDailyPerAccount && plan.maxDailyPerAccount < preset.maxDaily ? `The ${plan.name} plan allows up to ${cap} a day per email ID.` : `${preset.label} allows about ${cap.toLocaleString("en-US")} a day. Use ${cap.toLocaleString("en-US")} or less.` } };
+  }
+  if (!id && !(await allow("accountCheck", workspaceId))) return { error: "Too many connection attempts. Wait a few minutes, then try again." };
+
+  const problem = await verify(settings, input.provider);
+  if (problem) return { error: problem };
+
+  const values = {
+    fromName: settings.fromName, email: settings.email, provider: input.provider, username: settings.username, passwordEnc: encrypt(settings.password),
+    smtpHost: settings.smtpHost, smtpPort: settings.smtpPort, smtpSecurity: settings.smtpSecurity,
+    imapHost: settings.imapHost, imapPort: settings.imapPort, imapSecurity: settings.imapSecurity,
+    dailyLimit: input.dailyLimit, status: "active" as const, lastError: null, checkedAt: new Date(),
+  };
+  try {
+    return await db.transaction(async (tx) => {
+      if (id) {
+        const [row] = await tx.update(sendingAccounts).set(values).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, id))).returning({ id: sendingAccounts.id });
+        return row ? { id: row.id, done: `${settings.email} is saved and working.` } : { error: "This email ID no longer exists." };
+      }
+      // Lock the workspace row so two tabs can't both slip past the plan limit.
+      const [ws] = await tx.select({ plan: workspaces.plan }).from(workspaces).where(eq(workspaces.id, workspaceId)).for("update");
+      const [{ n }] = await tx.select({ n: count() }).from(sendingAccounts).where(eq(sendingAccounts.workspaceId, workspaceId));
+      const limit = PLANS[ws.plan as PlanId];
+      if (n >= limit.maxAccounts) return { error: `The ${limit.name} plan allows ${limit.maxAccounts} email IDs, and you’ve connected ${n}. Upgrade your plan to add more.` };
+      const [row] = await tx.insert(sendingAccounts).values({ ...values, workspaceId }).returning({ id: sendingAccounts.id });
+      return { id: row.id, done: `${settings.email} is connected and working.` };
+    });
+  } catch (e) {
+    const code = (e as { cause?: { code?: string }; code?: string }).cause?.code ?? (e as { code?: string }).code;
+    if (code === "23505") return { fields: { email: "This email ID is already connected." } };
+    throw e;
+  }
+}
+
+async function loadSettings(workspaceId: string, id: unknown) {
+  if (!uuidLike.safeParse(id).success) return null;
+  const [row] = await db.select().from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, id as string)));
+  return row ? { row, settings: { ...row, password: decrypt(row.passwordEnc) } as Settings } : null;
+}
+
+/** Logs in again and records whether the ID works. */
+export async function recheckAccount(workspaceId: string, id: unknown): Promise<Result> {
+  const found = await loadSettings(workspaceId, id);
+  if (!found) return { error: "This email ID no longer exists." };
+  if (!(await allow("accountCheck", workspaceId))) return { error: "Too many connection attempts. Wait a few minutes, then try again." };
+  const problem = await verify(found.settings, found.row.provider);
+  await db.update(sendingAccounts).set({
+    lastError: problem, checkedAt: new Date(),
+    status: problem ? "error" : found.row.status === "paused" ? "paused" : "active",
+  }).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, found.row.id)));
+  return problem ? { error: problem } : { done: `${found.row.email} is working.` };
+}
+
+const LOCAL = new Set(["localhost", "127.0.0.1", "::1"]);
+
+/** Sends one short test email through this ID. */
+export async function sendTestEmail(workspaceId: string, id: unknown, to: unknown): Promise<Result> {
+  const address = z.string().trim().toLowerCase().max(254).pipe(z.email("Enter a valid email address")).safeParse(to);
+  if (!address.success) return { fields: { to: "Enter a valid email address" } };
+  const found = await loadSettings(workspaceId, id);
+  if (!found) return { error: "This email ID no longer exists." };
+  // Safety catch for development: real mail servers only send when switched on deliberately.
+  if (!LOCAL.has(found.settings.smtpHost) && process.env.ALLOW_REAL_EMAIL !== "true") {
+    return { error: "Sending through real mail servers is switched off on this computer, so nothing was sent. The login check above already worked. To send for real, set ALLOW_REAL_EMAIL=true in backend/.env and restart." };
+  }
+  if (!(await allow("testSend", workspaceId))) return { error: "You’ve sent a lot of test emails. Wait a while, then try again." };
+  const server = await checkMailServer(found.settings.smtpHost, found.settings.smtpPort, "smtp");
+  if (server.error) return { error: `SMTP: ${server.error}` };
+  try {
+    await smtpTransport(found.settings, server.address!).sendMail({
+      from: { name: found.settings.fromName, address: found.settings.email }, to: address.data,
+      subject: "MailVanta test email",
+      text: `This is a test from MailVanta.\n\nIt was sent through ${found.settings.email}, so this email ID can send campaigns.`,
+    });
+  } catch (e) {
+    const problem = explain("SMTP", found.settings.smtpHost, found.settings.smtpPort, e, found.row.provider);
+    await db.update(sendingAccounts).set({ status: "error", lastError: problem, checkedAt: new Date() }).where(eq(sendingAccounts.id, found.row.id));
+    return { error: problem };
+  }
+  return { done: `Test email sent to ${address.data}. Check that inbox, including the spam folder.` };
+}
+
+export async function setPaused(workspaceId: string, id: unknown, paused: boolean) {
+  if (!uuidLike.safeParse(id).success) return false;
+  const rows = await db.update(sendingAccounts).set({ status: paused ? "paused" : sql`case when ${sendingAccounts.lastError} is null then 'active'::account_status else 'error'::account_status end` })
+    .where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, id as string))).returning({ id: sendingAccounts.id });
+  return rows.length > 0;
+}
+
+export async function removeAccount(workspaceId: string, id: unknown) {
+  if (!uuidLike.safeParse(id).success) return false;
+  const rows = await db.delete(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, id as string))).returning({ id: sendingAccounts.id });
+  return rows.length > 0;
+}

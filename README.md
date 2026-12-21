@@ -15,6 +15,8 @@ backend/             Database, rules and email. No Next.js code
   src/db/schema.ts   Database tables
   src/auth/          Accounts, passwords, sessions, rate limits
   src/contacts/      Contacts, lists, CSV import, unsubscribe list
+  src/accounts/      Sending email IDs: connect, check, test email
+  src/plans.ts       Plan prices and limits
   src/mail.ts        Outgoing account emails
   scripts/           Local services, migrations, admin command
   tests/             End-to-end tests
@@ -28,11 +30,11 @@ The frontend calls the backend's functions directly on the server, so the two ru
 Run every command from this folder.
 
 1. `npm install`
-2. Copy `backend/.env.example` to `backend/.env` and choose a password in `DATABASE_URL`.
+2. Copy `backend/.env.example` to `backend/.env`, choose a password in `DATABASE_URL` and generate `CREDENTIALS_KEY` as the file explains.
 3. `npm run services` and leave it running. It starts PostgreSQL, applies migrations and opens a test inbox at http://localhost:8025.
 4. In a second terminal: `npm run dev`, then open http://localhost:3000.
 
-Account emails go to the test inbox only. Real mail servers are refused unless `ALLOW_REAL_EMAIL=true`.
+Account emails go to the test inbox only. Real mail servers are refused unless `ALLOW_REAL_EMAIL=true`. Connecting a real email ID still works: MailVanta only logs in to check it, and sends nothing until real email is switched on.
 
 ## Changing the database
 
@@ -45,6 +47,7 @@ Account emails go to the test inbox only. Real mail servers are refused unless `
 | Command | What it does |
 | --- | --- |
 | `npm run admin -- grant you@example.com` | Makes a confirmed user a platform admin (`revoke` undoes it) |
+| `npm run admin -- plan you@example.com pro` | Puts that owner's workspace on a plan (`trial`, `starter`, `pro`, `business`) until billing exists |
 | `npm run typecheck` | Checks types in both folders |
 | `npm run build`, then `npm test` | Runs the end-to-end auth tests (needs `npm run services`) |
 | `npm run brand` | Regenerates the logo files |

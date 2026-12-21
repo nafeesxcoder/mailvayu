@@ -215,6 +215,22 @@ progress::-moz-progress-bar { background: var(--blue); }
 .narrow > .notice { margin-bottom: 20px; }
 .pad { padding: 14px 24px; }
 
+/* Email accounts */
+.usage { display: flex; gap: 20px 40px; align-items: center; flex-wrap: wrap; margin-bottom: 20px; }
+.usage > div:first-child { flex: 1 1 280px; }
+.usage progress { margin-top: 10px; }
+.usage .notice { flex-basis: 100%; }
+.accounts .link { display: inline-block; margin-top: 12px; }
+.advanced { border-top: 1px solid var(--line); padding-top: 16px; }
+.advanced summary { cursor: pointer; color: var(--blue); font-weight: 600; }
+.advanced > .form { margin-top: 16px; }
+.trio { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px; }
+.tools { display: grid; gap: 18px; margin-bottom: 28px; }
+.stack { display: grid; gap: 10px; justify-items: start; }
+.section-title { font-size: 1.05rem; margin-bottom: 12px; }
+.trial-note { margin-top: 32px; padding: 18px 20px; background: #eff6ff; border-radius: 12px; color: var(--navy); max-width: 72ch; }
+@media (max-width: 560px) { .trio { grid-template-columns: 1fr 1fr; } .trio label:first-child { grid-column: 1 / -1; } }
+
 /* Campaign builder */
 .stepper { display: flex; gap: 8px; margin-bottom: 20px; }
 .stepper button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px 0 10px; border: 0; background: none; border-radius: 10px; color: var(--muted); font-weight: 600; cursor: pointer; }

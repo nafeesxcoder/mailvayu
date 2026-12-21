@@ -9,10 +9,12 @@ const listen = (server, port) => new Promise((ok, no) => { server.on("error", no
 export async function startInbox({ smtpPort, webPort }) {
   const messages = [];
   const smtp = new SMTPServer({
-    authOptional: true, disabledCommands: ["STARTTLS"], logger: false, onAuth: (_auth, _session, done) => done(null, { user: "local" }),
+    // Any login works except the password "wrong-password", so tests can check both outcomes.
+    authOptional: true, allowInsecureAuth: true, authMethods: ["PLAIN", "LOGIN"], disabledCommands: ["STARTTLS"], logger: false,
+    onAuth: (auth, _session, done) => (auth.password === "wrong-password" ? done(new Error("Invalid username or password")) : done(null, { user: auth.username || "local" })),
     onData(stream, session, done) {
       simpleParser(stream).then((m) => {
-        messages.unshift({ to: session.envelope.rcptTo.map((r) => r.address).join(", "), from: m.from?.text, subject: m.subject, text: m.text, html: m.html || "", date: new Date().toISOString() });
+        messages.unshift({ fromHeader: m.from?.value?.[0]?.name, to: session.envelope.rcptTo.map((r) => r.address).join(", "), from: m.from?.text, subject: m.subject, text: m.text, html: m.html || "", date: new Date().toISOString() });
         messages.length = Math.min(messages.length, 200);
         done();
       }, done);

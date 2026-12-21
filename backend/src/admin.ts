@@ -7,7 +7,7 @@ export async function adminOverview(viewer: { isPlatformAdmin: boolean }) {
   if (!viewer.isPlatformAdmin) throw new Error("Platform admins only");
   const seats = db.select({ workspaceId: members.workspaceId, seats: count().as("seats") }).from(members).groupBy(members.workspaceId).as("seats");
   const [rows, [w], [paused], [u], [verified]] = await Promise.all([
-    db.select({ id: workspaces.id, name: workspaces.name, status: workspaces.status, createdAt: workspaces.createdAt, owner: users.email, seats: seats.seats })
+    db.select({ id: workspaces.id, name: workspaces.name, status: workspaces.status, plan: workspaces.plan, createdAt: workspaces.createdAt, owner: users.email, seats: seats.seats })
       .from(workspaces)
       .leftJoin(seats, eq(seats.workspaceId, workspaces.id))
       .leftJoin(members, and(eq(members.workspaceId, workspaces.id), eq(members.role, "owner")))

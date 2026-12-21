@@ -17,7 +17,7 @@ export function stack({ name, port, smtpPort, webPort }) {
   assert.match(name, /^mailvanta_test_\w+$/);
   const adminUrl = Object.assign(new URL(url), { pathname: "/postgres" }).href;
   const testUrl = Object.assign(new URL(url), { pathname: `/${name}` }).href;
-  const env = { ...process.env, DATABASE_URL: testUrl, APP_URL: BASE, SMTP_HOST: "localhost", SMTP_PORT: String(smtpPort), ALLOW_REAL_EMAIL: "false" };
+  const env = { ...process.env, DATABASE_URL: testUrl, APP_URL: BASE, SMTP_HOST: "localhost", SMTP_PORT: String(smtpPort), ALLOW_REAL_EMAIL: "false", ALLOW_LOCAL_MAIL_SERVERS: "true" };
   let inbox, server, n = 0;
   const t = { BASE, env, log: "", db: null };
 
@@ -100,5 +100,6 @@ export function stack({ name, port, smtpPort, webPort }) {
   }
   const isLoggedIn = async (b) => { const r = await b.go("/dashboard"); return r.status === 200 && r.text.includes("Emails sent"); };
 
+  t.inbox = () => inbox;
   return Object.assign(t, { Browser, until, newEmail, mailTo, link, waitMail, registered, verified, loggedIn, isLoggedIn });
 }

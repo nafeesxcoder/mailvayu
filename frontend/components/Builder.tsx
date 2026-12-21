@@ -1,16 +1,15 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { accounts } from "@/lib/sample";
 import { Icon } from "./Icon";
 
 const KEY = "mailvanta-draft";
 const steps = ["Details", "Message", "Review"];
-const lists = ["All customers", "Newsletter", "Active trials"];
-const empty = { name: "", from: accounts[0].email, list: lists[0], subject: "", heading: "", body: "", button: "", link: "" };
-type Draft = typeof empty;
+const blank = { name: "", from: "", list: "", subject: "", heading: "", body: "", button: "", link: "" };
+type Draft = typeof blank;
 
-export function Builder() {
+export function Builder({ senders, lists }: { senders: string[]; lists: string[] }) {
+  const empty = { ...blank, from: senders[0] ?? "", list: lists[0] ?? "" };
   const [draft, setDraft] = useState<Draft>(empty);
   const [step, setStep] = useState(0);
   const [phone, setPhone] = useState(false);
@@ -39,8 +38,8 @@ export function Builder() {
         <section className="panel form">
           {step === 0 && <>
             <label>Campaign name<input value={draft.name} onChange={set("name")} placeholder="January newsletter" /><small>Only your team sees this</small></label>
-            <label>Send from<select value={draft.from} onChange={set("from")}>{accounts.filter((a) => a.state === "Connected").map((a) => <option key={a.email}>{a.email}</option>)}</select></label>
-            <label>Send to<select value={draft.list} onChange={set("list")}>{lists.map((l) => <option key={l}>{l}</option>)}</select></label>
+            <label>Send from{senders.length ? <select value={draft.from} onChange={set("from")}>{senders.map((s) => <option key={s}>{s}</option>)}</select> : <small>No email IDs yet. <Link className="link" href="/accounts/new">Connect one</Link></small>}</label>
+            <label>Send to{lists.length ? <select value={draft.list} onChange={set("list")}>{lists.map((l) => <option key={l}>{l}</option>)}</select> : <small>No lists yet. <Link className="link" href="/contacts/import">Import contacts</Link></small>}</label>
           </>}
           {step === 1 && <>
             <label>Subject line<input value={draft.subject} onChange={set("subject")} /><small>{draft.subject.length} characters. Under 50 fits most phones.</small></label>

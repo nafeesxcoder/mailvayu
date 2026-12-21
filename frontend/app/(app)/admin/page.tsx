@@ -16,8 +16,8 @@ export default async function Admin() {
       <Stats items={[["Workspaces", num(totals.workspaces)], ["Users", num(totals.users)], ["Confirmed users", num(totals.verified)], ["Paused", num(totals.paused)]]} />
       <section className="panel flush"><h2>{totals.workspaces > rows.length ? `Newest ${rows.length} workspaces` : "Workspaces"}</h2>
         <div className="table-wrap" tabIndex={0} role="region" aria-label="Workspaces"><table>
-          <thead><tr><th>Workspace</th><th>Owner</th><th>Status</th><th className="n">Members</th><th>Created</th></tr></thead>
-          <tbody>{rows.map((w) => <tr key={w.id}><td><strong>{w.name}</strong></td><td>{w.owner ?? "–"}</td><td><Badge>{w.status === "active" ? "Active" : "Paused"}</Badge></td><td className="n">{num(w.seats ?? 0)}</td><td>{date.format(w.createdAt)}</td></tr>)}</tbody>
+          <thead><tr><th>Workspace</th><th>Owner</th><th>Plan</th><th>Status</th><th className="n">Members</th><th>Created</th></tr></thead>
+          <tbody>{rows.map((w) => <tr key={w.id}><td><strong>{w.name}</strong></td><td>{w.owner ?? "–"}</td><td>{w.plan[0].toUpperCase() + w.plan.slice(1)}</td><td><Badge>{w.status === "active" ? "Active" : "Paused"}</Badge></td><td className="n">{num(w.seats ?? 0)}</td><td>{date.format(w.createdAt)}</td></tr>)}</tbody>
         </table></div>
       </section>
     </>
