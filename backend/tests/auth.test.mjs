@@ -27,7 +27,7 @@ before(async () => {
   db = new pg.Pool({ connectionString: testUrl });
   db.on("error", () => {});
   inbox = await startInbox({ smtpPort: 1026, webPort: 8026 });
-  server = spawn(process.execPath, ["../node_modules/next/dist/bin/next", "start", "-p", String(PORT)], { env, cwd: "../frontend" });
+  server = spawn(process.execPath, ["scripts/next.mjs", "start", "-p", String(PORT)], { env, cwd: "../frontend" });
   for (const s of [server.stdout, server.stderr]) s.on("data", (d) => (log += d));
   await until(() => fetch(BASE + "/login").then((r) => r.ok, () => false), "server start");
 });
