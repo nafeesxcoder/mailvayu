@@ -85,7 +85,7 @@ Then put HTTPS in front of port 3000 and set `APP_URL` to that address.
 
 - Run `npm run build`, then `npm start` for the app and `npm run worker` for sending, each as its own process.
 - Use a hosted PostgreSQL and set `DATABASE_URL`; run `npm run db:migrate` on each deploy.
-- Set `APP_URL` to your https address, `ALLOW_REAL_EMAIL=true`, real SMTP settings for account emails, and new random `CREDENTIALS_KEY` and `TRACKING_SECRET` values.
+- Set `APP_URL` to your https address, `ALLOW_REAL_EMAIL=true`, `RESEND_API_KEY` plus a `MAIL_FROM` on your Resend-verified domain (or real SMTP settings) for account emails, and new random `CREDENTIALS_KEY` and `TRACKING_SECRET` values.
 
 ## Changing the database
 

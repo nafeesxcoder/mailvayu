@@ -21,11 +21,33 @@ export function appUrl(path: string) {
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 type AccountMail = { to: string; subject: string; text: string; button: string; url: string; after: string };
+type Message = { from: string; to: string; subject: string; text: string; html: string };
+
+/** Resend's HTTP API (https://resend.com/docs/api-reference/emails/send-email). Works on hosts that block SMTP ports. */
+async function sendWithResend(key: string, m: Message) {
+  if (process.env.ALLOW_REAL_EMAIL !== "true") throw new Error("Real email is off. Set ALLOW_REAL_EMAIL=true to send account emails through Resend.");
+  const res = await fetch(`${process.env.RESEND_API_URL ?? "https://api.resend.com"}/emails`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: m.from, to: [m.to], subject: m.subject, text: m.text, html: m.html }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { message?: string } | null;
+    throw new Error(`Resend refused the email (${res.status}): ${body?.message ?? res.statusText}`);
+  }
+}
+
+async function deliver(m: Message) {
+  const key = process.env.RESEND_API_KEY;
+  if (key) return sendWithResend(key, m);
+  await transport().sendMail({ ...m, to: { name: "", address: m.to } });
+}
 
 export async function sendAccountMail({ to, subject, text, button, url, after }: AccountMail) {
-  await transport().sendMail({
+  await deliver({
     from: process.env.MAIL_FROM ?? "MailVanta <no-reply@mailvanta.local>",
-    to: { name: "", address: to },
+    to,
     subject,
     text: `${text}\n\n${button}: ${url}\n\n${after}\n\nMailVanta`,
     html: `<!doctype html><html lang="en"><body style="margin:0;padding:32px 16px;background:#f8fafc;font-family:Arial,sans-serif;color:#0f172a">
