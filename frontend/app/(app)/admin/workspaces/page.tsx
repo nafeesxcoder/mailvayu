@@ -27,15 +27,15 @@ export default async function Workspaces({ searchParams }: PageProps<"/admin/wor
       </form>
       <section className="panel flush">
         {rows.length === 0 ? <div className="empty"><h2>No workspaces match</h2></div> : (
-          <div className="table-wrap" tabIndex={0} role="region" aria-label="Workspaces"><table>
+          <div className="table-wrap" tabIndex={0} role="region" aria-label="Workspaces"><table className="records">
             <thead><tr><th>Workspace</th><th>Plan</th><th>Billing</th><th className="n">Members</th><th className="n">Email IDs</th><th className="n">Sent 30d</th><th className="n">Bounced</th><th>Created</th></tr></thead>
             <tbody>{rows.map((w) => (
               <tr key={w.id}>
-                <td><Link className="row-link" href={`/admin/workspaces/${w.id}`}><strong>{w.name}</strong><small>{w.owner ?? "No owner"}</small></Link>{w.status === "paused" && <Badge>Paused</Badge>} {w.flagged && <Badge>Needs attention</Badge>}</td>
-                <td>{w.plan[0].toUpperCase() + w.plan.slice(1)}</td>
-                <td>{billingLabel[w.billing_status]}</td>
-                <td className="n">{num(w.members)}</td><td className="n">{num(w.ids)}</td><td className="n">{num(w.sent)}</td><td className="n">{pct(w.bounced, w.sent)}</td>
-                <td>{dateOnly(w.created_at)}</td>
+                <td className="record-name"><Link className="row-link" href={`/admin/workspaces/${w.id}`}><strong>{w.name}</strong><small>{w.owner ?? "No owner"}</small></Link>{w.status === "paused" && <Badge>Paused</Badge>} {w.flagged && <Badge>Needs attention</Badge>}</td>
+                <td data-label="Plan">{w.plan[0].toUpperCase() + w.plan.slice(1)}</td>
+                <td data-label="Billing">{billingLabel[w.billing_status]}</td>
+                <td className="n" data-label="Members">{num(w.members)}</td><td className="n" data-label="Email IDs">{num(w.ids)}</td><td className="n" data-label="Sent 30d">{num(w.sent)}</td><td className="n" data-label="Bounced">{pct(w.bounced, w.sent)}</td>
+                <td data-label="Created">{dateOnly(w.created_at)}</td>
               </tr>
             ))}</tbody>
           </table></div>

@@ -28,12 +28,12 @@ export default async function Suppressed({ searchParams }: PageProps<"/contacts/
           <div className="empty"><h2>{search ? "No addresses match" : "Nobody has unsubscribed"}</h2>
             <p>{search ? "Try another search." : "People who unsubscribe, bounce or mark your email as spam are added here automatically once sending starts."}</p></div>
         ) : (
-          <div className="table-wrap" tabIndex={0} role="region" aria-label="Unsubscribed addresses"><table>
+          <div className="table-wrap" tabIndex={0} role="region" aria-label="Unsubscribed addresses"><table className="records">
             <thead><tr><th>Email</th><th>Reason</th><th>Since</th><th><span className="sr">Actions</span></th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.email}>
-                <td>{r.email}</td><td><Badge>{reasonLabel(r.reason)}</Badge></td><td>{formatDate(r.createdAt)}</td>
-                <td>{r.reason === "manual" || r.reason === "bounced"
+                <td className="record-name">{r.email}</td><td data-label="Reason"><Badge>{reasonLabel(r.reason)}</Badge></td><td data-label="Since">{formatDate(r.createdAt)}</td>
+                <td className="record-actions">{r.reason === "manual" || r.reason === "bounced"
                   ? <form action={unblockEmail} className="row end"><input type="hidden" name="email" value={r.email} /><button className="btn outline small">Allow again</button></form>
                   : <span className="fine">They asked to stop</span>}</td>
               </tr>

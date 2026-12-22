@@ -3,7 +3,7 @@ import Link from "next/link";
 import { listAccounts, planUsage, PRESETS } from "@mailvanta/backend/accounts";
 import { Done } from "@/components/contacts/ContactsNav";
 import { Icon } from "@/components/Icon";
-import { Badge, PageHead } from "@/components/ui";
+import { Badge, EmptyArt, PageHead } from "@/components/ui";
 import { statusLabel } from "@/components/accounts/labels";
 import { requireUser } from "@/lib/auth/session";
 
@@ -18,7 +18,7 @@ export default async function Accounts({ searchParams }: PageProps<"/accounts">)
   return (
     <>
       <PageHead title="Email accounts" text="The email IDs MailVanta sends from. Campaigns are shared between the connected ones."
-        action={full ? <span className="fine">Plan limit reached</span> : <Link className="btn" href="/accounts/new"><Icon name="plus" />Connect email ID</Link>} />
+        action={full ? <span className="fine">Plan limit reached</span> : accounts.length > 0 && <Link className="btn" href="/accounts/new"><Icon name="plus" />Connect email ID</Link>} />
       <Done text={done} />
       <section className="panel usage">
         <div>
@@ -30,19 +30,20 @@ export default async function Accounts({ searchParams }: PageProps<"/accounts">)
       </section>
       {accounts.length === 0 ? (
         <section className="panel empty">
+          <EmptyArt name="inbox" />
           <h2>No email IDs yet</h2>
           <p>Connect Gmail, Google Workspace, Microsoft 365, Zoho or any SMTP email. Each one gets its own daily limit.</p>
-          <Link className="btn" href="/accounts/new">Connect email ID</Link>
+          <Link className="btn" href="/accounts/new"><Icon name="plus" />Connect email ID</Link>
         </section>
       ) : (
         <div className="accounts">
           {accounts.map((a) => (
             <section className="panel" key={a.id}>
-              <div className="between"><h2><Link className="row-link" href={`/accounts/${a.id}`}>{a.email}</Link></h2><Badge>{statusLabel[a.status]}</Badge></div>
+              <div className="between"><h2><Icon name="account" size={20} /> <Link className="row-link" href={`/accounts/${a.id}`}>{a.email}</Link></h2><Badge>{statusLabel[a.status]}</Badge></div>
               <p>{a.fromName} · {PRESETS[a.provider].label}</p>
               <progress value={0} max={a.dailyLimit} aria-label={`Daily limit used by ${a.email}`} />
               <p className="fine">{a.status === "error" ? a.lastError : `Up to ${a.dailyLimit.toLocaleString("en-US")} a day${a.imapHost ? " · replies on" : " · sending only"}`}</p>
-              <Link className="link" href={`/accounts/${a.id}`}>Manage</Link>
+              <Link className="link" href={`/accounts/${a.id}`}>Manage <Icon name="arrow" size={16} /></Link>
             </section>
           ))}
         </div>

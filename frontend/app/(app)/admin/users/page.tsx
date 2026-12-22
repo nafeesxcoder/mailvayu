@@ -28,16 +28,16 @@ export default async function Users({ searchParams }: PageProps<"/admin/users">)
       </form>
       <section className="panel flush">
         {rows.length === 0 ? <div className="empty"><h2>No users match</h2></div> : (
-          <div className="table-wrap" tabIndex={0} role="region" aria-label="Users"><table>
+          <div className="table-wrap" tabIndex={0} role="region" aria-label="Users"><table className="records">
             <thead><tr><th>User</th><th>Workspace</th><th>Status</th><th>Joined</th><th>Last login</th><th><span className="sr">Actions</span></th></tr></thead>
             <tbody>{rows.map((u) => (
               <tr key={u.id}>
-                <td><strong>{u.name}</strong><small>{u.email}</small></td>
-                <td>{u.workspaceId ? <Link className="link" href={`/admin/workspaces/${u.workspaceId}`}>{u.workspace}</Link> : "–"}</td>
-                <td><div className="row">{u.disabledAt ? <Badge>Blocked</Badge> : u.confirmed ? <Badge>Active</Badge> : <Badge>Unconfirmed</Badge>}{u.isPlatformAdmin && <Badge>Admin</Badge>}</div></td>
-                <td>{dateOnly(u.createdAt)}</td>
-                <td>{dateTime(u.lastSeen)}</td>
-                <td>{u.id !== user.id && <div className="row end">
+                <td className="record-name"><strong>{u.name}</strong><small>{u.email}</small></td>
+                <td data-label="Workspace">{u.workspaceId ? <Link className="link" href={`/admin/workspaces/${u.workspaceId}`}>{u.workspace}</Link> : "–"}</td>
+                <td data-label="Status"><div className="row">{u.disabledAt ? <Badge>Blocked</Badge> : u.confirmed ? <Badge>Active</Badge> : <Badge>Unconfirmed</Badge>}{u.isPlatformAdmin && <Badge>Admin</Badge>}</div></td>
+                <td data-label="Joined">{dateOnly(u.createdAt)}</td>
+                <td data-label="Last login">{dateTime(u.lastSeen)}</td>
+                <td className="record-actions">{u.id !== user.id && <div className="row end">
                   <form action={makeAdmin}><input type="hidden" name="id" value={u.id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="admin" value={u.isPlatformAdmin ? "false" : "true"} />
                     {u.isPlatformAdmin ? <ConfirmButton className="btn outline small" message={`Remove admin access from ${u.email}?`}>Remove admin</ConfirmButton> : u.confirmed && <ConfirmButton className="btn outline small" message={`Give ${u.email} full admin access to every workspace?`}>Make admin</ConfirmButton>}</form>
                   <form action={blockUser}><input type="hidden" name="id" value={u.id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="blocked" value={u.disabledAt ? "false" : "true"} />

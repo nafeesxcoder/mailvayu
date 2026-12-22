@@ -106,9 +106,9 @@ export function ImportForm({ lists }: { lists: List[] }) {
 function InvalidRows({ report }: { report: NonNullable<ActionState["report"]> }) {
   return (
     <section className="panel flush"><h2>Rows we skipped</h2>
-      <div className="table-wrap" tabIndex={0} role="region" aria-label="Skipped rows"><table>
+      <div className="table-wrap" tabIndex={0} role="region" aria-label="Skipped rows"><table className="records">
         <thead><tr><th className="n">Row</th><th>Email in file</th><th>Problem</th></tr></thead>
-        <tbody>{report.invalid.map((r) => <tr key={r.row}><td className="n">{r.row}</td><td>{r.value || "–"}</td><td>{r.reason}</td></tr>)}</tbody>
+        <tbody>{report.invalid.map((r) => <tr key={r.row}><td className="record-name n" data-label="Row">{r.row}</td><td data-label="Email in file">{r.value || "–"}</td><td data-label="Problem">{r.reason}</td></tr>)}</tbody>
       </table></div>
       {report.invalidCount > report.invalid.length && <p className="fine pad">Showing the first {report.invalid.length} of {fmt(report.invalidCount)}.</p>}
     </section>

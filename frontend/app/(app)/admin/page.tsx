@@ -27,8 +27,8 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
       <Stats items={[["Bounce rate, 30 days", pct(o.sends.bounced, o.sends.month)], ["Unsubscribe rate", pct(o.sends.unsubscribed, o.sends.month)], ["Reply rate", pct(o.sends.replied, o.sends.month)], ["Email IDs needing attention", num(o.accounts.error ?? 0)]]} />
       <div className="cols">
         <section className="panel flush"><h2>Workspaces to check</h2>
-          {o.flagged.length ? <div className="table-wrap"><table className="compact"><thead><tr><th>Workspace</th><th className="n">Sent</th><th className="n">Bounced</th><th className="n">Unsubscribed</th></tr></thead>
-            <tbody>{o.flagged.map((w) => <tr key={w.id}><td><Link className="row-link" href={`/admin/workspaces/${w.id}`}><strong>{w.name}</strong><small>{w.owner}</small></Link></td><td className="n">{num(w.sent)}</td><td className="n">{pct(w.bounced, w.sent)}</td><td className="n">{pct(w.unsubscribed, w.sent)}</td></tr>)}</tbody></table></div>
+          {o.flagged.length ? <div className="table-wrap"><table className="compact records"><thead><tr><th>Workspace</th><th className="n">Sent</th><th className="n">Bounced</th><th className="n">Unsubscribed</th></tr></thead>
+            <tbody>{o.flagged.map((w) => <tr key={w.id}><td className="record-name"><Link className="row-link" href={`/admin/workspaces/${w.id}`}><strong>{w.name}</strong><small>{w.owner}</small></Link></td><td className="n" data-label="Sent">{num(w.sent)}</td><td className="n" data-label="Bounced">{pct(w.bounced, w.sent)}</td><td className="n" data-label="Unsubscribed">{pct(w.unsubscribed, w.sent)}</td></tr>)}</tbody></table></div>
             : <p className="fine pad">No workspace has high bounce or unsubscribe rates. A workspace is listed here when, over 30 days and at least 50 emails, more than 5% bounce or more than 1% unsubscribe.</p>}
         </section>
         <section className="panel"><h2>Services</h2>

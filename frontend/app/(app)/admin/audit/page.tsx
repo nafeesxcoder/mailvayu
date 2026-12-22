@@ -16,13 +16,13 @@ export default async function Audit() {
       <AdminNav current="/admin/audit" />
       <section className="panel flush">
         {rows.length === 0 ? <div className="empty"><h2>No admin changes yet</h2></div> : (
-          <div className="table-wrap" tabIndex={0} role="region" aria-label="Audit log"><table>
+          <div className="table-wrap" tabIndex={0} role="region" aria-label="Audit log"><table className="records">
             <thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Details</th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.id}>
-                <td>{dateTime(r.createdAt)}</td><td>{r.actorEmail}</td>
-                <td>{r.targetType === "workspace" ? <Link className="link" href={`/admin/workspaces/${r.targetId}`}>{r.action}</Link> : r.action}</td>
-                <td>{r.detail || "–"}</td>
+                <td className="record-name">{dateTime(r.createdAt)}</td><td data-label="Admin">{r.actorEmail}</td>
+                <td data-label="Action">{r.targetType === "workspace" ? <Link className="link" href={`/admin/workspaces/${r.targetId}`}>{r.action}</Link> : r.action}</td>
+                <td data-label="Details">{r.detail || "–"}</td>
               </tr>
             ))}</tbody>
           </table></div>

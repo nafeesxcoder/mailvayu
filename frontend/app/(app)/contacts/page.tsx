@@ -4,7 +4,7 @@ import { contactTotals, getLists, listContacts } from "@mailvanta/backend/contac
 import { ContactsNav, Done, formatDate, reasonLabel } from "@/components/contacts/ContactsNav";
 import { ConfirmButton } from "@/components/contacts/forms";
 import { Icon } from "@/components/Icon";
-import { Badge, PageHead } from "@/components/ui";
+import { Badge, EmptyArt, PageHead } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
 import { deleteContacts } from "@/lib/contacts/actions";
 
@@ -21,17 +21,18 @@ export default async function Contacts({ searchParams }: PageProps<"/contacts">)
 
   return (
     <>
-      <PageHead title="Contacts" text={`${totals.contacts.toLocaleString("en-US")} contacts in ${workspace.name}.`} action={<div className="row">
-        <Link className="btn outline" href="/contacts/import">Import CSV</Link>
+      <PageHead title="Contacts" text={`${totals.contacts.toLocaleString("en-US")} contacts in ${workspace.name}.`} action={totals.contacts > 0 && <div className="row">
+        <Link className="btn outline" href="/contacts/import"><Icon name="upload" size={18} />Import CSV</Link>
         <Link className="btn" href="/contacts/new"><Icon name="plus" />Add contact</Link>
       </div>} />
       <ContactsNav current="/contacts" />
       <Done text={sp.done} />
       {totals.contacts === 0 ? (
         <section className="panel empty">
+          <EmptyArt name="contacts" />
           <h2>No contacts yet</h2>
           <p>Import a CSV file from Excel, Google Sheets or your CRM, or add people one at a time.</p>
-          <div className="row"><Link className="btn" href="/contacts/import">Import CSV</Link><Link className="btn outline" href="/contacts/new">Add contact</Link></div>
+          <div className="row"><Link className="btn" href="/contacts/import"><Icon name="upload" size={18} />Import CSV</Link><Link className="btn outline" href="/contacts/new"><Icon name="plus" size={18} />Add contact</Link></div>
         </section>
       ) : (
         <>
@@ -44,18 +45,18 @@ export default async function Contacts({ searchParams }: PageProps<"/contacts">)
           <section className="panel flush">
             {result.rows.length === 0 ? <div className="empty"><h2>No contacts match</h2><p>Try another search or list.</p></div> : (
               <form action={deleteContacts}>
-                <div className="table-wrap" tabIndex={0} role="region" aria-label="Contacts"><table>
+                <div className="table-wrap" tabIndex={0} role="region" aria-label="Contacts"><table className="records">
                   <thead><tr><th className="pick"><span className="sr">Select</span></th><th>Contact</th><th>Company</th><th>Consent</th><th>Status</th><th>Added</th></tr></thead>
                   <tbody>{result.rows.map((c) => {
                     const name = [c.firstName, c.lastName].filter(Boolean).join(" ");
                     return (
                       <tr key={c.id}>
                         <td className="pick"><input type="checkbox" name="ids" value={c.id} aria-label={`Select ${c.email}`} /></td>
-                        <td><Link className="row-link" href={`/contacts/${c.id}`}><strong>{name || c.email}</strong>{name && <small>{c.email}</small>}</Link></td>
-                        <td>{c.company || "–"}</td>
-                        <td>{c.consentSource}</td>
-                        <td><Badge>{c.suppressed ? reasonLabel(c.suppressed) : "Subscribed"}</Badge></td>
-                        <td>{formatDate(c.createdAt)}</td>
+                        <td className="record-name"><Link className="row-link" href={`/contacts/${c.id}`}><strong>{name || c.email}</strong>{name && <small>{c.email}</small>}</Link></td>
+                        <td data-label="Company">{c.company || "–"}</td>
+                        <td data-label="Consent">{c.consentSource}</td>
+                        <td data-label="Status"><Badge>{c.suppressed ? reasonLabel(c.suppressed) : "Subscribed"}</Badge></td>
+                        <td data-label="Added">{formatDate(c.createdAt)}</td>
                       </tr>
                     );
                   })}</tbody>

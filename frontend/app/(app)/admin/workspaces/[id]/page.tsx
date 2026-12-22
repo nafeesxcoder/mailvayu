@@ -51,28 +51,28 @@ export default async function WorkspaceAdmin({ params, searchParams }: PageProps
           {ws.subscriptionId && <p className="fine">Razorpay subscription: {ws.subscriptionId}{ws.currentPeriodEnd ? `, paid until ${dateOnly(ws.currentPeriodEnd)}` : ""}{ws.cancelAtPeriodEnd ? ", cancels at period end" : ""}</p>}
         </section>
         <section className="panel flush"><h2>Members</h2>
-          <div className="table-wrap"><table className="compact"><thead><tr><th>Person</th><th>Role</th><th><span className="sr">Actions</span></th></tr></thead>
+          <div className="table-wrap"><table className="compact records"><thead><tr><th>Person</th><th>Role</th><th><span className="sr">Actions</span></th></tr></thead>
             <tbody>{d.people.map((p) => (
-              <tr key={p.id}><td><strong>{p.name}</strong><small>{p.email}{!p.confirmed && " · not confirmed"}</small></td><td>{p.role}{p.disabledAt && <> <Badge>Blocked</Badge></>}</td>
-                <td>{p.id !== user.id && <form action={blockUser}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="blocked" value={p.disabledAt ? "false" : "true"} />
+              <tr key={p.id}><td className="record-name"><strong>{p.name}</strong><small>{p.email}{!p.confirmed && " · not confirmed"}</small></td><td data-label="Role">{p.role}{p.disabledAt && <> <Badge>Blocked</Badge></>}</td>
+                <td className="record-actions">{p.id !== user.id && <form action={blockUser}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="blocked" value={p.disabledAt ? "false" : "true"} />
                   {p.disabledAt ? <button className="btn outline small">Unblock</button> : <ConfirmButton className="btn outline danger small" message={`Block ${p.email}? They are logged out and can’t log in.`}>Block</ConfirmButton>}</form>}</td></tr>
             ))}</tbody></table></div>
         </section>
       </div>
 
       <section className="panel flush"><h2>Email IDs</h2>
-        {d.accounts.length ? <div className="table-wrap"><table><thead><tr><th>Email ID</th><th>Provider</th><th>Status</th><th className="n">Daily limit</th><th>Last problem</th></tr></thead>
-          <tbody>{d.accounts.map((a) => <tr key={a.id}><td>{a.email}</td><td>{a.provider.replace("_", " ")}</td><td><Badge>{statusLabel[a.status]}</Badge></td><td className="n">{num(a.dailyLimit)}</td><td>{a.lastError ?? "–"}</td></tr>)}</tbody></table></div>
+        {d.accounts.length ? <div className="table-wrap"><table className="records"><thead><tr><th>Email ID</th><th>Provider</th><th>Status</th><th className="n">Daily limit</th><th>Last problem</th></tr></thead>
+          <tbody>{d.accounts.map((a) => <tr key={a.id}><td className="record-name">{a.email}</td><td data-label="Provider">{a.provider.replace("_", " ")}</td><td data-label="Status"><Badge>{statusLabel[a.status]}</Badge></td><td className="n" data-label="Daily limit">{num(a.dailyLimit)}</td><td data-label="Last problem">{a.lastError ?? "–"}</td></tr>)}</tbody></table></div>
           : <p className="fine pad">No email IDs connected.</p>}
       </section>
       <section className="panel flush"><h2>Recent campaigns</h2>
-        {d.recent.length ? <div className="table-wrap"><table><thead><tr><th>Campaign</th><th>Status</th><th className="n">Sent</th><th>Created</th></tr></thead>
-          <tbody>{d.recent.map((c) => <tr key={c.id}><td><strong>{c.name || "Untitled"}</strong><small>{c.subject}</small></td><td><Badge>{campaignStatusLabel[c.status]}</Badge></td><td className="n">{num(c.sent)}</td><td>{dateOnly(c.createdAt)}</td></tr>)}</tbody></table></div>
+        {d.recent.length ? <div className="table-wrap"><table className="records"><thead><tr><th>Campaign</th><th>Status</th><th className="n">Sent</th><th>Created</th></tr></thead>
+          <tbody>{d.recent.map((c) => <tr key={c.id}><td className="record-name"><strong>{c.name || "Untitled"}</strong><small>{c.subject}</small></td><td data-label="Status"><Badge>{campaignStatusLabel[c.status]}</Badge></td><td className="n" data-label="Sent">{num(c.sent)}</td><td data-label="Created">{dateOnly(c.createdAt)}</td></tr>)}</tbody></table></div>
           : <p className="fine pad">No campaigns yet.</p>}
       </section>
       <section className="panel flush"><h2>Admin history</h2>
-        {d.history.length ? <div className="table-wrap"><table className="compact"><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
-          <tbody>{d.history.map((h) => <tr key={h.id}><td>{dateTime(h.createdAt)}</td><td>{h.actorEmail}</td><td>{h.action}{h.detail && `: ${h.detail}`}</td></tr>)}</tbody></table></div>
+        {d.history.length ? <div className="table-wrap"><table className="compact records"><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
+          <tbody>{d.history.map((h) => <tr key={h.id}><td className="record-name">{dateTime(h.createdAt)}</td><td data-label="Who">{h.actorEmail}</td><td data-label="What">{h.action}{h.detail && `: ${h.detail}`}</td></tr>)}</tbody></table></div>
           : <p className="fine pad">No admin changes yet.</p>}
       </section>
     </>

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { Icon } from "./Icon";
 import { useActionState, useState, type ReactNode } from "react";
 import { forgotPassword, login, register, resetPassword, verifyEmail, type FormState } from "@/lib/auth/actions";
 
@@ -43,27 +44,33 @@ export function AuthForm({ mode, token, notice, next }: { mode: Mode; token?: st
 
   return (
     <form className="form" action={submit}>
-      <h1>{title}</h1>
-      {mode === "forgot" && <p className="alt">Enter your account email and we’ll send you a link.</p>}
-      {mode === "verify" && <p className="alt">One click and your account is ready.</p>}
+      <header>
+        <h1>{title}</h1>
+        {mode === "login" && <p>Welcome back. Log in to your workspace.</p>}
+        {mode === "register" && <p>Set up your workspace to start sending campaigns.</p>}
+        {mode === "forgot" && <p>Enter your account email and we’ll send you a link.</p>}
+        {mode === "verify" && <p>One click and your account is ready.</p>}
+      </header>
       {notice && !state.error && <p className="notice" role="status">{notice}</p>}
       {state.error && <p className="notice bad" role="alert">{state.error}</p>}
       {token && <input type="hidden" name="token" value={token} />}
       {next && <input type="hidden" name="next" value={next} />}
-      {mode === "register" && <label>Full name<input {...field("name")} maxLength={80} autoComplete="name" defaultValue={state.values?.name} />{problem("name")}</label>}
-      {(mode === "login" || mode === "register" || mode === "forgot") && <label>Work email<input {...field("email")} type="email" autoComplete="email" defaultValue={state.values?.email} />{problem("email")}</label>}
+      {mode === "register" && <label>Full name<input {...field("name")} maxLength={80} placeholder="Your full name" autoComplete="name" defaultValue={state.values?.name} />{problem("name")}</label>}
+      {(mode === "login" || mode === "register" || mode === "forgot") && <label>Work email<input {...field("email")} type="email" placeholder="you@company.com" autoComplete="email" defaultValue={state.values?.email} />{problem("email")}</label>}
       {mode !== "forgot" && mode !== "verify" && (
         <div className="field">
-          <label htmlFor="password">{mode === "reset" ? "New password" : "Password"}</label>
+          <div className="between">
+            <label htmlFor="password">{mode === "reset" ? "New password" : "Password"}</label>
+            {mode === "login" && <Link className="link" href="/forgot-password">Forgot password?</Link>}
+          </div>
           <div className="password">
-            <input {...field("password")} id="password" type={shown ? "text" : "password"} minLength={isNew ? 8 : undefined} maxLength={128} autoComplete={isNew ? "new-password" : "current-password"} />
-            <button type="button" aria-label={shown ? "Hide password" : "Show password"} onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</button>
+            <input {...field("password")} id="password" placeholder={isNew ? "Create a password" : "Enter your password"} type={shown ? "text" : "password"} minLength={isNew ? 8 : undefined} maxLength={128} autoComplete={isNew ? "new-password" : "current-password"} />
+            <button type="button" aria-label={shown ? "Hide password" : "Show password"} onClick={() => setShown(!shown)}><Icon name={shown ? "eyeOff" : "eye"} /></button>
           </div>
           {problem("password") || (isNew && <small>At least 8 characters</small>)}
         </div>
       )}
-      <button className="btn" disabled={pending}>{pending ? busy : button}</button>
-      {mode === "login" && <Alt><Link href="/forgot-password">Forgot your password?</Link></Alt>}
+      <button className="btn" disabled={pending}>{pending ? busy : button}{!pending && <Icon name="arrow" size={18} />}</button>
       {mode === "login" && <Alt>New to MailVanta? <Link href="/register">Create an account</Link></Alt>}
       {mode === "register" && <Alt>Already have an account? <Link href="/login">Log in</Link></Alt>}
       {mode === "reset" && <Alt>Link not working? <Link href="/forgot-password">Request a new one</Link></Alt>}

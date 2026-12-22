@@ -1,45 +1,46 @@
 import Link from "next/link";
 import { PAID_PLANS, PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
 import { Icon } from "@/components/Icon";
-
-const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+import { Providers } from "@/components/Providers";
 
 const features = [
-  { icon: "account", title: "Many email IDs, one campaign", text: "Connect Gmail, Google Workspace, Microsoft 365, Zoho or any SMTP address. MailVanta shares every campaign between them and keeps each one inside its own daily limit." },
-  { icon: "inbox", title: "Every reply in one inbox", text: "Replies from all your email IDs land in one place, linked to the campaign they answer. Reply from MailVanta and mark who’s interested." },
-  { icon: "contacts", title: "Lists you can trust", text: "Import a CSV from Excel or Google Sheets. Repeated and broken addresses are caught, and anyone who unsubscribed never gets emailed again." },
-  { icon: "campaign", title: "Sending that looks after you", text: "Emails go out spaced over the day, temporary failures are retried, and bounces stop future sends, so your email IDs stay healthy." },
+  { icon: "account", title: "Multiple senders", text: "Send one campaign from multiple email accounts. Set a daily limit for each address." },
+  { icon: "inbox", title: "One shared inbox", text: "See replies alongside the campaigns that started them. Respond and mark interested leads." },
+  { icon: "contacts", title: "Clean contact lists", text: "Import a CSV from Excel or Google Sheets. MailVanta skips duplicates, invalid addresses and unsubscribed contacts." },
+  { icon: "clock", title: "Paced delivery", text: "MailVanta spaces emails throughout the day, retries temporary failures and stops sending to bounced addresses." },
 ] as const;
+
+const steps = [
+  ["Choose your audience", "Name your campaign, select a contact list and pick the accounts to send from."],
+  ["Write a personal message", "Add details like the recipient’s first name, then preview your email on desktop and mobile."],
+  ["Review and send", "Send a test, then launch now or schedule for later. Each email includes your postal address and an unsubscribe link."],
+];
 
 export default function Home() {
   return (
     <>
       <section className="hero">
-        <div className="wrap hero-grid">
+        <div className="wrap">
           <div className="hero-copy">
-            <p className="eyebrow">Email campaigns for growing teams</p>
-            <h1>Smarter email campaigns. Better business reach.</h1>
-            <p>Send from many email IDs at once, keep every reply in one inbox, and pay in rupees. MailVanta does the careful parts for you.</p>
-            <div className="row"><Link className="btn light" href="/register">Try {TRIAL_DAYS} days for ₹1</Link><Link className="btn ghost" href="/pricing">See pricing</Link></div>
-          </div>
-          <div className="hero-art" aria-hidden="true">
-            <div className="flow">
-              <div className="flow-card"><b>One campaign</b><i /><i className="short" /></div>
-              <div className="flow-lines"><span /><span /><span /></div>
-              <div className="flow-ids">
-                {["Email ID 1", "Email ID 2", "Email ID 3"].map((id) => <div key={id}><em />{id}<small>within its daily limit</small></div>)}
-              </div>
+            <p className="eyebrow"><Icon name="campaign" size={16} />Email campaigns for growing teams</p>
+            <h1>Smarter email.<br /><span>Better reach.</span></h1>
+            <p>Send from multiple email accounts, manage replies in one inbox, and track every campaign.</p>
+            <div className="row">
+              <Link className="btn" href="/register">Try {TRIAL_DAYS} days for ₹1 <Icon name="arrow" size={19} /></Link>
+              <Link className="btn outline" href="/pricing">See pricing</Link>
             </div>
           </div>
         </div>
       </section>
+      <Providers />
 
       <section id="product" className="wrap features">
-        <h2>Everything a campaign needs, nothing it doesn’t</h2>
+        <p className="kicker">Product</p>
+        <h2>Everything you need to run a campaign</h2>
         <div className="feature-grid">
           {features.map((f) => (
-            <article key={f.title} className="feature-card">
-              <span className="feature-icon"><Icon name={f.icon} /></span>
+            <article key={f.title}>
+              <span className="feature-icon"><Icon name={f.icon} size={25} /></span>
               <h3>{f.title}</h3>
               <p>{f.text}</p>
             </article>
@@ -47,21 +48,47 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="wrap feature">
-        <div><h2>From blank page to inbox in three steps</h2><p>Name the campaign and choose who gets it, write the message with personal touches like the person’s first name, then review and send now or at a set time. Every email carries your postal address and a one-click unsubscribe link, as the law expects.</p><Link className="link" href="/register">Create your account</Link></div>
-        <ol className="steps-art"><li><b>Details</b>List, email IDs and tracking.</li><li><b>Message</b>Write once, preview on desktop and phone.</li><li><b>Review</b>Send a test, then send or schedule.</li></ol>
+      <section id="how" className="how">
+        <div className="wrap">
+          <div className="sample-mail" aria-hidden="true">
+            <div className="sample-sheet">
+              <div className="between"><Icon name="account" size={22} /><span><Icon name="check" size={15} />Sent</span></div>
+              <h3>Our spring collection is here</h3>
+              <p>Hi Aditi,</p>
+              <p>Here’s a first look at the new collection. We saved a few of our favourites for you.</p>
+              <b>Explore the collection <Icon name="arrow" size={15} /></b>
+            </div>
+          </div>
+          <div>
+            <p className="kicker">How it works</p>
+            <h2>From draft to inbox in three steps</h2>
+            <ol>{steps.map(([title, detail]) => <li key={title}><h3>{title}</h3><p>{detail}</p></li>)}</ol>
+          </div>
+        </div>
       </section>
 
-      <section className="wrap wide">
+      <section className="wrap home-plans">
+        <p className="kicker">Pricing</p>
         <h2>Simple plans in rupees</h2>
-        <p>Every plan includes unlimited contacts and emails. Plans differ in how many email IDs you can connect.</p>
+        <p>Every plan includes unlimited contacts and emails.</p>
         <div className="mini-plans">
-          {PAID_PLANS.map((p) => <Link key={p.id} href="/pricing" className={p.id === "pro" ? "mini-plan featured" : "mini-plan"}><b>{p.name}</b><span>{inr(p.monthly)}<small>/month</small></span><small>{p.maxAccounts} email IDs</small></Link>)}
+          {PAID_PLANS.map((p) => (
+            <Link key={p.id} href="/pricing" className={p.id === "pro" ? "mini-plan featured" : "mini-plan"}>
+              <div className="between"><h3>{p.name}</h3><Icon name="arrow" /></div>
+              <p className="price"><b>₹{p.monthly.toLocaleString("en-IN")}</b> / month</p>
+              <p>{p.maxAccounts} email IDs</p>
+            </Link>
+          ))}
         </div>
         <p className="fine">Prices plus 18% GST. Start with a {TRIAL_DAYS}-day trial for ₹1 with {PLANS.trial.maxAccounts} email IDs.</p>
       </section>
 
-      <section className="wrap closing"><h2>Send your first campaign with MailVanta</h2><Link className="btn light" href="/register">Start for ₹1</Link></section>
+      <section className="closing">
+        <div className="wrap">
+          <h2>Send your first campaign with MailVanta</h2>
+          <Link className="btn" href="/register">Start for ₹1 <Icon name="arrow" size={18} /></Link>
+        </div>
+      </section>
     </>
   );
 }

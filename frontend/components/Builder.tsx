@@ -122,12 +122,12 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, post
           {pending && <p className="notice" role="status">{step === 2 ? "Working on it…" : "Saving…"}</p>}
           <div className="between">
             <button className="btn outline" disabled={step === 0} onClick={() => setStep(step - 1)}>Back</button>
-            {step < 2 ? <button className="btn" onClick={() => setStep(step + 1)}>Continue to {steps[step + 1].toLowerCase()}</button>
+            {step < 2 ? <button className="btn" onClick={() => setStep(step + 1)}>Continue to {steps[step + 1].toLowerCase()} <Icon name="arrow" size={16} /></button>
               : status === "draft" && <button className="btn" disabled={pending || missing.length > 0} onClick={send}>{mode === "now" ? "Send campaign" : "Schedule campaign"}</button>}
           </div>
         </section>
         <section className="preview" aria-label="Email preview">
-          <div className="seg"><button aria-pressed={!phone} onClick={() => setPhone(false)}>Desktop</button><button aria-pressed={phone} onClick={() => setPhone(true)}>Phone</button></div>
+          <div className="seg" role="group" aria-label="Preview size"><button aria-pressed={!phone} onClick={() => setPhone(false)}><Icon name="desktop" size={17} />Desktop</button><button aria-pressed={phone} onClick={() => setPhone(true)}><Icon name="phone" size={17} />Phone</button></div>
           <article className={phone ? "email phone" : "email"}>
             <header><b>{draft.subject || "Your subject line"}</b><span>{chosen[0]?.email ?? "your email ID"}</span></header>
             <div><h2>{draft.heading || "Your heading"}</h2><p>{draft.body || "Your message appears here as you write it."}</p>{draft.buttonText && <span className="mail-cta">{draft.buttonText}</span>}</div>

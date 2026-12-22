@@ -21,16 +21,16 @@ export default async function Team({ searchParams }: PageProps<"/team">) {
       {manager && <section className="panel"><InviteForm canInviteAdmins={user.role === "owner"} /></section>}
       <section className="panel flush">
         <h2>Members</h2>
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Members"><table>
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Members"><table className="records">
           <thead><tr><th>Person</th><th>Role</th><th>Joined</th><th><span className="sr">Actions</span></th></tr></thead>
           <tbody>{people.map((p) => (
             <tr key={p.id}>
-              <td><strong>{p.name}{p.id === user.id && " (you)"}</strong><small>{p.email}</small></td>
-              <td>{user.role === "owner" && p.role !== "owner"
+              <td className="record-name"><strong>{p.name}{p.id === user.id && " (you)"}</strong><small>{p.email}</small></td>
+              <td data-label="Role">{user.role === "owner" && p.role !== "owner"
                 ? <form action={changeRole} className="row"><input type="hidden" name="userId" value={p.id} /><select name="role" defaultValue={p.role} aria-label={`Role of ${p.email}`}><option value="member">Member</option><option value="admin">Admin</option></select><button className="btn outline small">Save</button></form>
                 : <Badge>{roleLabel[p.role]}</Badge>}</td>
-              <td>{formatDate(p.joinedAt)}</td>
-              <td>{manager && p.role !== "owner" && p.id !== user.id && (user.role === "owner" || p.role === "member") &&
+              <td data-label="Joined">{formatDate(p.joinedAt)}</td>
+              <td className="record-actions">{manager && p.role !== "owner" && p.id !== user.id && (user.role === "owner" || p.role === "member") &&
                 <form action={removeMember}><input type="hidden" name="userId" value={p.id} /><ConfirmButton className="btn outline danger small" message={`Remove ${p.email}? They lose access to this workspace at once.`}>Remove</ConfirmButton></form>}</td>
             </tr>
           ))}</tbody>
@@ -39,11 +39,11 @@ export default async function Team({ searchParams }: PageProps<"/team">) {
       {pending.length > 0 && (
         <section className="panel flush">
           <h2>Invitations waiting</h2>
-          <div className="table-wrap"><table>
+          <div className="table-wrap"><table className="records">
             <thead><tr><th>Email</th><th>Role</th><th>Expires</th><th><span className="sr">Actions</span></th></tr></thead>
             <tbody>{pending.map((i) => (
-              <tr key={i.id}><td>{i.email}</td><td>{roleLabel[i.role]}</td><td>{formatDate(i.expiresAt)}</td>
-                <td>{manager && <form action={revokeInvite}><input type="hidden" name="id" value={i.id} /><button className="btn outline small">Cancel</button></form>}</td></tr>
+              <tr key={i.id}><td className="record-name">{i.email}</td><td data-label="Role">{roleLabel[i.role]}</td><td data-label="Expires">{formatDate(i.expiresAt)}</td>
+                <td className="record-actions">{manager && <form action={revokeInvite}><input type="hidden" name="id" value={i.id} /><button className="btn outline small">Cancel</button></form>}</td></tr>
             ))}</tbody>
           </table></div>
         </section>

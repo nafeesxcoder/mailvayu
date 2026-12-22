@@ -6,7 +6,8 @@ import { after } from "next/server";
 import { ComposeForm } from "@/components/inbox/ComposeForm";
 import { Done } from "@/components/contacts/ContactsNav";
 import { ReplyForm } from "@/components/inbox/ReplyForm";
-import { Badge, PageHead } from "@/components/ui";
+import { Icon } from "@/components/Icon";
+import { Badge, EmptyArt, PageHead } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
 import { markLead, moveOutOfSpam, refreshInbox } from "@/lib/inbox/actions";
 
@@ -47,11 +48,12 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
   return (
     <>
       <PageHead title="Inbox" text="Replies and other mail from all your email IDs in one place."
-        action={withImap.length ? <div className="row"><form action={refreshInbox}><input type="hidden" name="back" value={here} /><button className="btn outline">Check for new mail</button></form><Link className="btn" href={params({ new: "1" })}>New email</Link></div> : undefined} />
+        action={withImap.length ? <div className="row"><form action={refreshInbox}><input type="hidden" name="back" value={here} /><button className="btn outline"><Icon name="refresh" size={17} />Check for new mail</button></form><Link className="btn" href={params({ new: "1" })}><Icon name="write" size={18} />New email</Link></div> : undefined} />
       <Done text={sp.done} />
       {withImap.some((a) => a.imapError) && <p className="notice bad">Couldn’t read {withImap.filter((a) => a.imapError).map((a) => a.email).join(", ")}. {withImap.find((a) => a.imapError)?.imapError}</p>}
       {!withImap.length ? (
         <section className="panel empty">
+          <EmptyArt name="inbox" />
           <h2>No inbox connected yet</h2>
           <p>Replies show here for email IDs that have IMAP turned on. Gmail, Google Workspace, Microsoft 365 and Zoho IDs have it set up automatically.</p>
           <Link className="btn" href="/accounts">Email accounts</Link>
@@ -61,19 +63,19 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
           <nav className="tabs" aria-label="Inbox filters">{FILTERS.map(([f, label]) => <Link key={f} href={`/inbox?${new URLSearchParams({ ...(f !== "all" && { f }), ...(accountId && { a: accountId }) })}`} aria-current={f === filter ? "page" : undefined}>{label}</Link>)}</nav>
           <form className="toolbar" role="search">
             {filter !== "all" && <input type="hidden" name="f" value={filter} />}
-            <label><span className="sr">Search</span><input type="search" name="q" defaultValue={q} placeholder="Search by name, email or subject" /></label>
+            <label><span className="sr">Search</span><input type="search" name="q" defaultValue={q} placeholder="Name, email or subject" /></label>
             <label><span className="sr">Email ID</span><select name="a" defaultValue={accountId}><option value="">All email IDs</option>{withImap.map((a) => <option key={a.id} value={a.id}>{a.email}</option>)}</select></label>
             <button className="btn outline">Search</button>
           </form>
           <div className="mailbox">
             <section className="panel flush threads" aria-label="Conversations">
-              {rows.length === 0 ? <div className="empty"><h2>{filter === "spam" ? "No spam" : "Nothing here"}</h2><p>{filter === "all" && !q ? "New mail from the last 30 days appears here a few minutes after it arrives." : "Try another filter or search."}</p></div> : (
+              {rows.length === 0 ? <div className="empty"><EmptyArt name="inbox" /><h2>{filter === "spam" ? "No spam" : "Nothing here"}</h2><p>{filter === "all" && !q ? "New mail from the last 30 days appears here a few minutes after it arrives." : "Try another filter or search."}</p></div> : (
                 <ul>{rows.map((r) => (
                   <li key={r.key} aria-current={r.key === selected ? "true" : undefined} className={r.unread ? "unread" : undefined}>
                     <Link href={params({ c: r.key })}>
                       <span className="between"><b>{r.person_name || r.counterpart}</b><small>{when(new Date(r.sent_at))}</small></span>
                       <span className="subject">{r.subject || "(no subject)"}</span>
-                      <span className="preview">{r.preview}</span>
+                      <span className="snippet">{r.preview}</span>
                       <span className="tags">{r.lead && <Badge>{leadLabel[r.lead]}</Badge>}{r.replied && <Badge>Replied</Badge>}<small>to {r.account_email}</small></span>
                     </Link>
                   </li>
@@ -81,7 +83,7 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
               )}
             </section>
             <section className="panel thread" aria-label="Conversation">
-              {composing ? <ComposeForm accounts={accounts.filter((a) => a.status === "active").map((a) => ({ id: a.id, email: a.email }))} /> : !convo ? <div className="empty"><h2>{selected ? "Conversation not found" : "Choose a conversation"}</h2><p>{selected ? "It may belong to an email ID that was removed." : "Pick one on the left to read it and reply."}</p></div> : (
+              {composing ? <ComposeForm accounts={accounts.filter((a) => a.status === "active").map((a) => ({ id: a.id, email: a.email }))} /> : !convo ? <div className="empty"><EmptyArt name="campaign" /><h2>{selected ? "Conversation not found" : "Choose a conversation"}</h2><p>{selected ? "It may belong to an email ID that was removed." : "Select a message to read it and reply."}</p></div> : (
                 <>
                   <header className="between">
                     <div><h2>{convo.messages.find((m) => m.folder !== "sent")?.fromName || convo.counterpart}</h2><p className="fine">{convo.counterpart} · with {convo.account.email}</p></div>
