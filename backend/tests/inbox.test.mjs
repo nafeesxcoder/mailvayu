@@ -77,6 +77,23 @@ describe("inbox", { concurrency: 1 }, () => {
     assert.deepEqual(await q("select reason from suppressions where workspace_id = $1 and email = 'gone@lead.test'", [s.ws]), [{ reason: "bounced" }]);
     assert.equal((await C.getCampaign(s.ws, saved.id)).stats.replied, 2);
 
+    // Sent: every campaign email is listed with what happened, and opens as the person saw it.
+    const sentList = clean(await s.b.go("/sent"));
+    for (const who of ["asha@lead.test", "bilal@lead.test", "gone@lead.test"]) assert.match(sentList, new RegExp(who.replace(".", "\\.")));
+    assert.match(sentList, /Campaign: Offer/);
+    assert.match(sentList, /asha@lead\.test[\s\S]*?Replied/);
+    assert.match(sentList, /gone@lead\.test[\s\S]*?Bounced/);
+    const ashaId = (await q("select id from campaign_recipients where email = 'asha@lead.test'"))[0].id;
+    const detail = clean(await s.b.go(`/sent/campaign/${ashaId}`));
+    assert.match(detail, /Quick idea/);
+    assert.match(detail, /Hi Asha/, "the email as Asha got it");
+    assert.doesNotMatch(detail, /\/api\/t\/o\//, "viewing it here doesn't count as an open");
+    assert.doesNotMatch(detail, /\/u\/[0-9a-f-]{36}\./, "and doesn't carry a live unsubscribe link");
+    assert.match(detail, /Replied/);
+    const stranger = await t.loggedIn();
+    assert.doesNotMatch(clean(await stranger.b.go(`/sent/campaign/${ashaId}`)), /Quick idea|asha@lead/);
+    assert.doesNotMatch(clean(await stranger.b.go("/sent")), /asha@lead/);
+
     const page = clean(await s.b.go("/inbox"));
     assert.match(page, /Asha Rao/);
     assert.match(page, /Big sale/);
@@ -94,7 +111,8 @@ describe("inbox", { concurrency: 1 }, () => {
 
     // Reading a conversation marks it read; replying stays in the thread.
     const key = `${s.accountId}:asha@lead.test`;
-    assert.match(clean(await s.b.go(`/inbox?c=${key}`)), /Yes, send me examples\./);
+    // The thread shows the campaign email above the reply, like Gmail.
+    assert.match(clean(await s.b.go(`/inbox?c=${key}`)), /Hi Asha[\s\S]*Yes, send me examples\./);
     assert.doesNotMatch(clean(await s.b.go("/inbox")), /aria-label="\d+ unread"/, "both opened conversations are read now");
     const sent = await s.b.submit(`/inbox?c=${key}`, { body: "Great, here they are." });
     assert.match(clean(sent), /Reply sent\./);

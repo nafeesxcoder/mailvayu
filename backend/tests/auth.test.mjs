@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { describe, test } from "node:test";
 import { promisify } from "node:util";
-import { COOKIE, PASSWORD, stack } from "./helpers.mjs";
+import { COOKIE, LOGOUT, PASSWORD, stack } from "./helpers.mjs";
 
 const t = stack({ name: "mailvanta_test_auth", port: 3100, smtpPort: 1026, webPort: 8026 });
 const { Browser, newEmail, mailTo, link, waitMail, registered, verified, loggedIn, isLoggedIn, env } = t;
@@ -48,7 +48,7 @@ describe("auth", { concurrency: 4 }, () => {
 
     const stolen = new Browser();
     stolen.jar = new Map(b.jar);
-    assert.equal((await b.submit("/dashboard", {}, { pick: ">Log out<" })).location, "/login");
+    assert.equal((await b.submit("/dashboard", {}, { pick: LOGOUT })).location, "/login");
     assert.equal(b.jar.size, 0);
     assert.equal(await isLoggedIn(stolen), false, "logout ends the session on the server too");
   });

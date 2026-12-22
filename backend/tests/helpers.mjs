@@ -9,6 +9,8 @@ import { startInbox } from "../scripts/inbox.mjs";
 import { runMigrations } from "../scripts/migrate.mjs";
 
 export const COOKIE = "__Host-mailvanta_session", PASSWORD = "correct horse 1";
+/** Pass as `pick` to submit the sidebar's Log out form. */
+export const LOGOUT = Symbol("log out");
 
 export function stack({ name, port, smtpPort, webPort, env: extra = {} }) {
   const BASE = `http://localhost:${port}`;
@@ -62,9 +64,11 @@ export function stack({ name, port, smtpPort, webPort, env: extra = {} }) {
       const { text } = await this.go(path);
       const forms = [...text.matchAll(/<form[\s\S]*?<\/form>/g)].map((m) => m[0]).filter((f) => !/role="search"/.test(f));
       const has = (f, bits) => bits.every((b) => f.includes(b));
-      const candidates = pick ? forms.filter((f) => has(f, [pick].flat())) : forms.filter((f) => !f.includes(">Log out<"));
+      // The Log out button may be text or an icon with a label, so look for both.
+      const isLogout = (f) => /(>|aria-label=")Log out(<|")/.test(f);
+      const candidates = pick === LOGOUT ? forms.filter(isLogout) : pick ? forms.filter((f) => has(f, [pick].flat())) : forms.filter((f) => !isLogout(f));
       const html = pick ? candidates[0] : candidates.find((f) => has(f, Object.keys(fields).map((k) => `name="${k}"`))) ?? candidates[0];
-      assert.ok(html, `No form${pick ? ` containing ${pick}` : ""} on ${path}`);
+      assert.ok(html, `No form${pick ? ` containing ${typeof pick === "symbol" ? pick.description : pick}` : ""} on ${path}`);
       const form = new FormData();
       const decode = (s) => s.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
       for (const [tag] of html.matchAll(/<input[^>]*type="hidden"[^>]*>/g)) form.append(decode(tag.match(/name="([^"]*)"/)[1]), decode(tag.match(/value="([^"]*)"/)?.[1] ?? ""));

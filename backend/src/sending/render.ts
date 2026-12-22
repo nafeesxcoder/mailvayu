@@ -13,13 +13,14 @@ export function personalise(text: string, p: Omit<Person, "id">) {
   return text.replace(/\{\{\s*(\w+)\s*(?:\|([^}]*))?\}\}/g, (all, key: string, fallback?: string) => (key.toLowerCase() in values ? values[key.toLowerCase()] || (fallback ?? "").trim() : all));
 }
 
-export function renderEmail(c: Content, p: Person, opts: { postalAddress: string; fromName: string; test?: boolean }) {
+export function renderEmail(c: Content, p: Person, opts: { postalAddress: string; fromName: string; test?: boolean; preview?: boolean }) {
   const subject = (opts.test ? "[Test] " : "") + personalise(c.subject, p);
   const heading = personalise(c.heading, p);
   const body = personalise(c.body, p);
   const button = personalise(c.buttonText, p);
-  const href = c.buttonUrl && (c.trackClicks && !opts.test ? clickLink(p.id, c.buttonUrl) : c.buttonUrl);
-  const unsubscribe = opts.test ? "#unsubscribe-link-in-real-emails" : unsubscribePage(p.id);
+  const quiet = opts.test || opts.preview;
+  const href = c.buttonUrl && (c.trackClicks && !quiet ? clickLink(p.id, c.buttonUrl) : c.buttonUrl);
+  const unsubscribe = quiet ? "#unsubscribe-link-in-real-emails" : unsubscribePage(p.id);
   const paragraphs = body.split(/\n{2,}/).map((para) => `<p style="margin:0 0 16px;line-height:1.6">${esc(para).replace(/\n/g, "<br>")}</p>`).join("");
 
   const html = `<!doctype html><html lang="en"><body style="margin:0;padding:24px 12px;background:#f8fafc;font-family:Arial,Helvetica,sans-serif;color:#0f172a">
@@ -29,7 +30,7 @@ ${href && button ? `<p style="margin:24px 0"><a href="${esc(href)}" style="displ
 </div>
 <p style="max-width:560px;margin:16px auto 0;font-size:12px;line-height:1.6;color:#64748b;text-align:center">${esc(opts.fromName)} · ${esc(opts.postalAddress).replace(/\n/g, ", ")}<br>
 Don’t want these emails? <a href="${esc(unsubscribe)}" style="color:#64748b">Unsubscribe</a></p>
-${c.trackOpens && !opts.test ? `<img src="${esc(openPixel(p.id))}" width="1" height="1" alt="" style="display:block;border:0">` : ""}
+${c.trackOpens && !quiet ? `<img src="${esc(openPixel(p.id))}" width="1" height="1" alt="" style="display:block;border:0">` : ""}
 </body></html>`;
 
   const text = [heading, body, href && button ? `${button}: ${c.buttonUrl}` : "", "--", `${opts.fromName} · ${opts.postalAddress.replace(/\n/g, ", ")}`, `Unsubscribe: ${unsubscribe}`].filter(Boolean).join("\n\n");

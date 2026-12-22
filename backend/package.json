@@ -14,7 +14,8 @@
     "./inbox": "./src/inbox/index.ts",
     "./billing": "./src/billing/index.ts",
     "./team": "./src/team.ts",
-    "./oauth": "./src/accounts/oauth.ts"
+    "./oauth": "./src/accounts/oauth.ts",
+    "./sent": "./src/sent.ts"
   },
   "scripts": {
     "services": "node scripts/services.mjs",

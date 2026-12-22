@@ -7,8 +7,9 @@ import * as z from "zod";
 import { canSendThrough, credentials, explain, smtpTransport, type Settings } from "../accounts/index.ts";
 import { checkMailServer } from "../accounts/network.ts";
 import { db } from "../db/index.ts";
-import { campaignRecipients, events, imapState, inboxMessages, leads, sendingAccounts, suppressions } from "../db/schema.ts";
+import { campaignRecipients, campaigns, events, imapState, inboxMessages, leads, sendingAccounts, suppressions } from "../db/schema.ts";
 import { decrypt } from "../secrets.ts";
+import { personalise } from "../sending/render.ts";
 
 type Account = typeof sendingAccounts.$inferSelect;
 type Folder = "inbox" | "spam";
@@ -212,9 +213,18 @@ export async function getConversation(workspaceId: string, key: string) {
     .where(and(eq(inboxMessages.workspaceId, workspaceId), eq(inboxMessages.accountId, accountId), eq(inboxMessages.counterpart, counterpart)))
     .orderBy(inboxMessages.sentAt).limit(200);
   if (!messages.length) return null;
+  const sends = await db.select({ id: campaignRecipients.id, sentAt: campaignRecipients.sentAt, email: campaignRecipients.email, firstName: campaignRecipients.firstName, lastName: campaignRecipients.lastName, company: campaignRecipients.company, subject: campaigns.subject, heading: campaigns.heading, body: campaigns.body, campaign: campaigns.name })
+    .from(campaignRecipients).innerJoin(campaigns, eq(campaigns.id, campaignRecipients.campaignId))
+    .where(and(eq(campaignRecipients.workspaceId, workspaceId), eq(campaignRecipients.accountId, accountId), eq(campaignRecipients.email, counterpart), isNotNull(campaignRecipients.sentAt)));
+  const fromCampaigns = sends.map((s) => ({
+    ...messages[0], id: s.id, folder: "sent" as const, uid: null, messageId: null, inReplyTo: null, refs: null, html: null, attachments: [], seen: true,
+    recipientId: s.id, isBounce: false, fromName: account.fromName, fromEmail: account.email, toEmail: counterpart, sentAt: s.sentAt!,
+    subject: personalise(s.subject, s), text: personalise([s.heading, s.body].filter(Boolean).join("\n\n"), s), campaign: s.campaign,
+  }));
+  const thread = [...messages.map((m) => ({ ...m, campaign: null as string | null })), ...fromCampaigns].sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime());
   await db.update(inboxMessages).set({ seen: true }).where(and(eq(inboxMessages.accountId, accountId), eq(inboxMessages.counterpart, counterpart), eq(inboxMessages.seen, false)));
   const [lead] = await db.select({ status: leads.status }).from(leads).where(and(eq(leads.workspaceId, workspaceId), eq(leads.email, counterpart)));
-  return { account, counterpart, messages, lead: lead?.status ?? null };
+  return { account, counterpart, messages: thread, lead: lead?.status ?? null };
 }
 
 export async function unreadCount(workspaceId: string) {
