@@ -15,7 +15,8 @@
     "./billing": "./src/billing/index.ts",
     "./team": "./src/team.ts",
     "./oauth": "./src/accounts/oauth.ts",
-    "./sent": "./src/sent.ts"
+    "./sent": "./src/sent.ts",
+    "./site": "./src/site.ts"
   },
   "scripts": {
     "services": "node scripts/services.mjs",

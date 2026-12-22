@@ -9,9 +9,10 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
       <header className="site-head wrap">
         <Link href="/"><Logo height={38} /></Link>
         <nav aria-label="Main">
-          <Link href="/#product">Product</Link>
+          <Link href="/features">Features</Link>
           <Link href="/#how">How it works</Link>
           <Link href="/pricing">Pricing</Link>
+          <Link href="/faq">FAQ</Link>
         </nav>
         <div className="site-actions">
           <Link href="/login">Log in</Link>
@@ -26,6 +27,13 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
             <Link href="/#product">Product</Link>
             <Link href="/#how">How it works</Link>
             <Link href="/pricing">Pricing</Link>
+            <Link href="/features">Features</Link>
+            <Link href="/faq">FAQ</Link>
+            <Link href="/about">About</Link>
+            <Link href="/contact">Contact</Link>
+            <Link href="/terms">Terms</Link>
+            <Link href="/privacy">Privacy</Link>
+            <Link href="/refund">Refunds</Link>
             <Link href="/login">Log in</Link>
             <Link href="/register">Create account</Link>
           </nav>

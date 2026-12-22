@@ -3,7 +3,9 @@
 import { and, count, desc, eq, gte, ilike, inArray, isNotNull, or, sql } from "drizzle-orm";
 import * as z from "zod";
 import { db } from "./db/index.ts";
-import { auditLog, campaignRecipients, campaigns, heartbeats, members, sendingAccounts, sessions, users, workspaces } from "./db/schema.ts";
+import { adminNotes, auditLog, campaignRecipients, campaigns, contactMessages, emailTokens, heartbeats, members, sendingAccounts, sessions, users, workspaces } from "./db/schema.ts";
+import { issueToken } from "./auth/tokens.ts";
+import { appUrl, sendAccountMail } from "./mail.ts";
 import { PLANS, type PlanId } from "./plans.ts";
 
 export type Viewer = { id: string; email: string; isPlatformAdmin: boolean };
@@ -51,6 +53,7 @@ export async function overview(viewer: Viewer) {
     mrr, sends, queue: queue.pending, campaigns: live,
     accounts: Object.fromEntries(accountsByStatus.map((a) => [a.status, a.n])) as Record<string, number>,
     workerAt: beat?.at ?? null,
+    messagesWaiting: (await db.select({ n: count() }).from(contactMessages).where(sql`${contactMessages.handledAt} is null`))[0].n,
     flagged: (await listWorkspaces(viewer, { flaggedOnly: true })).rows.slice(0, 5),
   };
 }
@@ -136,17 +139,25 @@ export async function extendTrial(viewer: Viewer, id: unknown, days: unknown): P
 
 /* ---------- users ---------- */
 
-export async function listUsers(viewer: Viewer, opts: { q?: string; page?: number }) {
+export type UserFilter = "" | "blocked" | "unconfirmed" | "admins" | "new";
+
+export async function listUsers(viewer: Viewer, opts: { q?: string; page?: number; filter?: string; all?: boolean }) {
   guard(viewer);
   const page = Math.max(1, Math.floor(opts.page ?? 1));
   const like = likeOf(opts.q);
+  const filter = {
+    blocked: isNotNull(users.disabledAt), unconfirmed: sql`${users.emailVerifiedAt} is null`, admins: eq(users.isPlatformAdmin, true),
+    new: gte(users.createdAt, sql`now() - interval '7 days'`),
+  }[opts.filter as Exclude<UserFilter, "">];
   const rows = await db.select({
     id: users.id, name: users.name, email: users.email, confirmed: users.emailVerifiedAt, isPlatformAdmin: users.isPlatformAdmin, disabledAt: users.disabledAt, createdAt: users.createdAt,
     workspace: sql<string | null>`(select w.name from members m join workspaces w on w.id = m.workspace_id where m.user_id = ${users.id} limit 1)`,
     workspaceId: sql<string | null>`(select m.workspace_id from members m where m.user_id = ${users.id} limit 1)`,
-    lastSeen: sql<Date | null>`(select max(s.created_at) from sessions s where s.user_id = ${users.id})`,
-  }).from(users).where(like ? or(ilike(users.email, like), ilike(users.name, like)) : undefined)
-    .orderBy(desc(users.createdAt)).limit(51).offset((page - 1) * 50);
+    lastSeen: users.lastLoginAt,
+    workspaces: sql<number>`(select count(*)::int from members m where m.user_id = ${users.id})`,
+  }).from(users).where(and(like ? or(ilike(users.email, like), ilike(users.name, like)) : undefined, filter))
+    .orderBy(desc(users.createdAt)).limit(opts.all ? 10_000 : 51).offset(opts.all ? 0 : (page - 1) * 50);
+  if (opts.all) return { rows, page: 1, hasMore: false };
   return { rows: rows.slice(0, 50), page, hasMore: rows.length > 50 };
 }
 
@@ -198,3 +209,166 @@ export async function auditEntries(viewer: Viewer, limit = 200) {
   return db.select().from(auditLog).orderBy(desc(auditLog.createdAt)).limit(limit);
 }
 
+
+/* ---------- one user ---------- */
+
+export async function userDetail(viewer: Viewer, id: string) {
+  guard(viewer);
+  if (!ok(id)) return null;
+  const [u] = await db.select({ id: users.id, name: users.name, email: users.email, confirmed: users.emailVerifiedAt, isPlatformAdmin: users.isPlatformAdmin, disabledAt: users.disabledAt, createdAt: users.createdAt, lastLoginAt: users.lastLoginAt })
+    .from(users).where(eq(users.id, id));
+  if (!u) return null;
+  const [memberships, [s], history, notes] = await Promise.all([
+    db.select({ id: workspaces.id, name: workspaces.name, role: members.role, plan: workspaces.plan, billing: workspaces.billingStatus, status: workspaces.status, joinedAt: members.createdAt,
+      members: sql<number>`(select count(*)::int from members x where x.workspace_id = ${workspaces.id})`,
+      ids: sql<number>`(select count(*)::int from sending_accounts a where a.workspace_id = ${workspaces.id})`,
+      sent: sql<number>`(select count(*)::int from campaign_recipients r where r.workspace_id = ${workspaces.id} and r.sent_at > now() - interval '30 days')` })
+      .from(members).innerJoin(workspaces, eq(workspaces.id, members.workspaceId)).where(eq(members.userId, id)),
+    db.select({ n: count(), until: sql<Date | null>`max(${sessions.expiresAt})` }).from(sessions).where(and(eq(sessions.userId, id), sql`${sessions.expiresAt} > now()`)),
+    db.select().from(auditLog).where(and(eq(auditLog.targetType, "user"), eq(auditLog.targetId, id))).orderBy(desc(auditLog.createdAt)).limit(30),
+    notesFor(viewer, "user", id),
+  ]);
+  return { user: u, memberships, sessions: s, history, notes };
+}
+
+/** Emails the user a password reset link, as if they had used "Forgot your password?". */
+export async function sendPasswordReset(viewer: Viewer, id: unknown): Promise<Result> {
+  guard(viewer);
+  if (!ok(id)) return { error: "No such user." };
+  const [u] = await db.select({ email: users.email }).from(users).where(eq(users.id, id));
+  if (!u) return { error: "No such user." };
+  const token = await issueToken(id, "reset_password");
+  await sendAccountMail({
+    to: u.email, subject: "Reset your password", button: "Choose a new password", url: appUrl(`/reset-password?token=${token}`),
+    text: "MailVanta support sent you this link so you can choose a new password.", after: "The link works once and expires in 1 hour. If you didn’t ask for this, ignore this email and your password stays the same.",
+  });
+  await audit(viewer, "send password reset", "user", id, u.email);
+  return { done: `A password reset link was emailed to ${u.email}.` };
+}
+
+/** Marks the email as confirmed, for someone who can't receive the confirmation email. */
+export async function confirmEmail(viewer: Viewer, id: unknown): Promise<Result> {
+  guard(viewer);
+  if (!ok(id)) return { error: "No such user." };
+  const [u] = await db.update(users).set({ emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())` }).where(eq(users.id, id)).returning({ email: users.email });
+  if (!u) return { error: "No such user." };
+  await db.delete(emailTokens).where(and(eq(emailTokens.userId, id), eq(emailTokens.purpose, "verify_email")));
+  await audit(viewer, "confirm email", "user", id, u.email);
+  return { done: `${u.email} is confirmed and can log in.` };
+}
+
+export async function logOutEverywhere(viewer: Viewer, id: unknown): Promise<Result> {
+  guard(viewer);
+  if (!ok(id)) return { error: "No such user." };
+  const gone = await db.delete(sessions).where(eq(sessions.userId, id)).returning({ t: sessions.tokenHash });
+  await audit(viewer, "log out everywhere", "user", id, `${gone.length} session(s)`);
+  return { done: gone.length ? "They’re logged out on every device." : "They weren’t logged in anywhere." };
+}
+
+/**
+ * Deletes a user. Workspaces they alone belong to are deleted with them; a workspace they own that has
+ * other members must get a new owner first, so nobody else loses their data.
+ */
+export async function deleteUser(viewer: Viewer, id: unknown, confirmEmailText: unknown): Promise<Result> {
+  guard(viewer);
+  if (!ok(id)) return { error: "No such user." };
+  if (id === viewer.id) return { error: "You can’t delete your own account here." };
+  const [u] = await db.select({ email: users.email }).from(users).where(eq(users.id, id));
+  if (!u) return { error: "No such user." };
+  if (String(confirmEmailText ?? "").trim().toLowerCase() !== u.email) return { error: `Type ${u.email} to confirm.` };
+  const owned = await db.select({ id: workspaces.id, name: workspaces.name, members: sql<number>`(select count(*)::int from members x where x.workspace_id = ${workspaces.id})` })
+    .from(members).innerJoin(workspaces, eq(workspaces.id, members.workspaceId)).where(and(eq(members.userId, id), eq(members.role, "owner")));
+  const shared = owned.filter((w) => w.members > 1);
+  if (shared.length) return { error: `They own ${shared.map((w) => w.name).join(", ")}, which other people use. Transfer ownership first.` };
+  await db.transaction(async (tx) => {
+    if (owned.length) await tx.delete(workspaces).where(inArray(workspaces.id, owned.map((w) => w.id)));
+    await tx.delete(users).where(eq(users.id, id));
+  });
+  await audit(viewer, "delete user", "user", id, `${u.email}${owned.length ? `, with ${owned.length} workspace(s)` : ""}`);
+  return { done: `${u.email} was deleted${owned.length ? " with their workspace" : ""}.` };
+}
+
+/* ---------- one workspace: more actions ---------- */
+
+export async function transferOwnership(viewer: Viewer, workspaceId: unknown, newOwnerId: unknown): Promise<Result> {
+  guard(viewer);
+  if (!ok(workspaceId) || !ok(newOwnerId)) return { error: "Choose a member." };
+  const [target] = await db.select({ role: members.role, email: users.email }).from(members).innerJoin(users, eq(users.id, members.userId))
+    .where(and(eq(members.workspaceId, workspaceId), eq(members.userId, newOwnerId)));
+  if (!target) return { error: "That person isn’t a member of this workspace." };
+  if (target.role === "owner") return { error: "They already own it." };
+  await db.transaction(async (tx) => {
+    await tx.update(members).set({ role: "admin" }).where(and(eq(members.workspaceId, workspaceId), eq(members.role, "owner")));
+    await tx.update(members).set({ role: "owner" }).where(and(eq(members.workspaceId, workspaceId), eq(members.userId, newOwnerId)));
+  });
+  await audit(viewer, "transfer ownership", "workspace", workspaceId, `to ${target.email}; the old owner is now an admin`);
+  return { done: `${target.email} now owns the workspace. The previous owner became an admin.` };
+}
+
+/** Deletes a workspace and everything in it. The admin must type its name. */
+export async function deleteWorkspace(viewer: Viewer, id: unknown, confirmName: unknown): Promise<Result> {
+  guard(viewer);
+  if (!ok(id)) return { error: "No such workspace." };
+  const [w] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, id));
+  if (!w) return { error: "No such workspace." };
+  if (String(confirmName ?? "").trim() !== w.name) return { error: `Type the workspace name, ${w.name}, to confirm.` };
+  // People whose only workspace this is would be left with none, so they are deleted too.
+  const alone = await db.select({ id: members.userId }).from(members)
+    .where(and(eq(members.workspaceId, id), sql`not exists (select 1 from members m2 where m2.user_id = ${members.userId} and m2.workspace_id <> ${id})`));
+  const mine = alone.some((m) => m.id === viewer.id);
+  if (mine) return { error: "This is your only workspace. Deleting it would delete your own account." };
+  await db.transaction(async (tx) => {
+    await tx.delete(workspaces).where(eq(workspaces.id, id));
+    if (alone.length) await tx.delete(users).where(inArray(users.id, alone.map((m) => m.id)));
+  });
+  await audit(viewer, "delete workspace", "workspace", id, `${w.name}${alone.length ? `, and ${alone.length} user(s) with no other workspace` : ""}`);
+  return { done: `${w.name} was deleted.` };
+}
+
+/** Pauses or resumes one email ID, e.g. one that is sending spam. */
+export async function setAccountPaused(viewer: Viewer, accountId: unknown, paused: boolean): Promise<Result> {
+  guard(viewer);
+  if (!ok(accountId)) return { error: "No such email ID." };
+  const [a] = await db.update(sendingAccounts).set({ status: paused ? "paused" : "active", lastError: paused ? "Paused by MailVanta support." : null })
+    .where(eq(sendingAccounts.id, accountId)).returning({ email: sendingAccounts.email, workspaceId: sendingAccounts.workspaceId });
+  if (!a) return { error: "No such email ID." };
+  await audit(viewer, paused ? "pause email ID" : "resume email ID", "workspace", a.workspaceId, a.email);
+  return { done: `${a.email} ${paused ? "is paused and won’t send" : "can send again"}.` };
+}
+
+/* ---------- notes ---------- */
+
+export async function notesFor(viewer: Viewer, targetType: "user" | "workspace", targetId: string) {
+  guard(viewer);
+  return db.select().from(adminNotes).where(and(eq(adminNotes.targetType, targetType), eq(adminNotes.targetId, targetId))).orderBy(desc(adminNotes.createdAt)).limit(50);
+}
+
+export async function addNote(viewer: Viewer, targetType: unknown, targetId: unknown, note: unknown): Promise<Result> {
+  guard(viewer);
+  const t = z.enum(["user", "workspace"]).safeParse(targetType);
+  const text = z.string().trim().min(1, "Write a note").max(2000, "Keep notes under 2,000 characters").safeParse(note);
+  if (!t.success || !ok(targetId)) return { error: "Nothing to attach the note to." };
+  if (!text.success) return { error: text.error.issues[0].message };
+  await db.insert(adminNotes).values({ targetType: t.data, targetId, note: text.data, authorEmail: viewer.email });
+  return { done: "Note saved." };
+}
+
+/* ---------- website messages ---------- */
+
+export async function contactInbox(viewer: Viewer, opts: { show?: string }) {
+  guard(viewer);
+  const open = opts.show !== "handled";
+  const rows = await db.select().from(contactMessages)
+    .where(open ? sql`${contactMessages.handledAt} is null` : isNotNull(contactMessages.handledAt))
+    .orderBy(desc(contactMessages.createdAt)).limit(200);
+  const [{ waiting }] = await db.select({ waiting: count() }).from(contactMessages).where(sql`${contactMessages.handledAt} is null`);
+  return { rows, waiting };
+}
+
+export async function setMessageHandled(viewer: Viewer, id: unknown, handled: boolean): Promise<Result> {
+  guard(viewer);
+  if (!ok(id)) return { error: "No such message." };
+  const [m] = await db.update(contactMessages).set(handled ? { handledAt: new Date(), handledBy: viewer.email } : { handledAt: null, handledBy: null })
+    .where(eq(contactMessages.id, id)).returning({ email: contactMessages.email });
+  return m ? { done: handled ? `Marked handled.` : "Moved back to waiting." } : { error: "No such message." };
+}

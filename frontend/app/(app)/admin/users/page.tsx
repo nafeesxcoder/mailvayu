@@ -14,15 +14,20 @@ const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : "
 export default async function Users({ searchParams }: PageProps<"/admin/users">) {
   const user = await requirePlatformAdmin();
   const sp = await searchParams;
-  const q = one(sp.q).slice(0, 100), page = Number(one(sp.page)) || 1;
-  const { rows, hasMore } = await listUsers(user, { q, page });
+  const q = one(sp.q).slice(0, 100), page = Number(one(sp.page)) || 1, filter = one(sp.f);
+  const { rows, hasMore } = await listUsers(user, { q, page, filter });
   const back = `/admin/users?${new URLSearchParams({ ...(q && { q }), page: String(page) })}`;
   return (
     <>
       <PageHead title="Admin" text="Everyone with a MailVanta account." />
       <AdminNav current="/admin/users" />
       <Done text={sp.done} />
+      <div className="between">
+        <nav className="chips" aria-label="Filter">{([["", "All"], ["new", "New this week"], ["unconfirmed", "Unconfirmed"], ["blocked", "Blocked"], ["admins", "Admins"]] as const).map(([f, label]) => <Link key={f} href={`/admin/users${f ? `?f=${f}` : ""}`} aria-current={f === filter ? "page" : undefined}>{label}</Link>)}</nav>
+        <a className="btn outline small" href={`/api/admin/users.csv?${new URLSearchParams({ ...(q && { q }), ...(filter && { f: filter }) })}`} download>Export CSV</a>
+      </div>
       <form className="toolbar" role="search">
+        {filter && <input type="hidden" name="f" value={filter} />}
         <label><span className="sr">Search</span><input type="search" name="q" defaultValue={q} placeholder="Search by name or email" /></label>
         <button className="btn outline">Search</button>
       </form>
@@ -32,7 +37,7 @@ export default async function Users({ searchParams }: PageProps<"/admin/users">)
             <thead><tr><th>User</th><th>Workspace</th><th>Status</th><th>Joined</th><th>Last login</th><th><span className="sr">Actions</span></th></tr></thead>
             <tbody>{rows.map((u) => (
               <tr key={u.id}>
-                <td className="record-name"><strong>{u.name}</strong><small>{u.email}</small></td>
+                <td className="record-name"><Link className="row-link" href={`/admin/users/${u.id}`}><strong>{u.name}</strong><small>{u.email}</small></Link></td>
                 <td data-label="Workspace">{u.workspaceId ? <Link className="link" href={`/admin/workspaces/${u.workspaceId}`}>{u.workspace}</Link> : "–"}</td>
                 <td data-label="Status"><div className="row">{u.disabledAt ? <Badge>Blocked</Badge> : u.confirmed ? <Badge>Active</Badge> : <Badge>Unconfirmed</Badge>}{u.isPlatformAdmin && <Badge>Admin</Badge>}</div></td>
                 <td data-label="Joined">{dateOnly(u.createdAt)}</td>

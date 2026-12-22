@@ -19,6 +19,7 @@ export const users = pgTable("users", {
   isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
   /** Set by a platform admin to block the account. Blocked users can't log in. */
   disabledAt: at("disabled_at"),
+  lastLoginAt: at("last_login_at"),
   createdAt: createdAt(),
 }, (t) => [check("users_email_lowercase", sql`${t.email} = lower(${t.email})`)]);
 
@@ -338,3 +339,28 @@ export const invites = pgTable("invites", {
   expiresAt: at("expires_at").notNull(),
   createdAt: createdAt(),
 }, (t) => [unique("invites_workspace_email").on(t.workspaceId, t.email), check("invites_email_lowercase", sql`${t.email} = lower(${t.email})`)]);
+
+/* Website contact form and admin notes */
+
+export const contactMessages = pgTable("contact_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  company: text("company").notNull().default(""),
+  phone: text("phone").notNull().default(""),
+  topic: text("topic").notNull().default("general"),
+  message: text("message").notNull(),
+  handledAt: at("handled_at"),
+  handledBy: text("handled_by"),
+  createdAt: createdAt(),
+}, (t) => [index("contact_messages_created_idx").on(t.createdAt)]);
+
+/** Private notes platform admins keep about a user or a workspace. */
+export const adminNotes = pgTable("admin_notes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  targetType: text("target_type").notNull(),
+  targetId: text("target_id").notNull(),
+  note: text("note").notNull(),
+  authorEmail: text("author_email").notNull(),
+  createdAt: createdAt(),
+}, (t) => [index("admin_notes_target_idx").on(t.targetType, t.targetId)]);

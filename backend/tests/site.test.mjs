@@ -1,0 +1,129 @@
+// End-to-end tests for the public website pages, the contact form, and the admin tools for handling users.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { describe, test } from "node:test";
+import { promisify } from "node:util";
+import { PASSWORD, stack } from "./helpers.mjs";
+
+const t = stack({
+  name: "mailvanta_test_site", port: 3110, smtpPort: 1036, webPort: 8036,
+  env: { SITE_LEGAL_NAME: "Acme Digital Pvt Ltd", SITE_ADDRESS: "B-90, Sector 63, Noida 201301", SITE_SUPPORT_EMAIL: "help@acme.test", SITE_NOTIFY_EMAIL: "owner@acme.test" },
+});
+const q = async (sql, args) => (await t.db.query(sql, args)).rows;
+const clean = (res) => res.text.replace(/<!-- -->/g, "");
+const done = (res) => decodeURIComponent(new URL(res.location ?? "/", t.BASE).searchParams.get("done") ?? "");
+const run = (...args) => promisify(execFile)(process.execPath, ["scripts/admin.mjs", ...args], { env: t.env });
+
+async function user(name) {
+  const u = await t.loggedIn(name);
+  const [{ workspace_id: ws, id }] = await q("select m.workspace_id, u.id from members m join users u on u.id = m.user_id where u.email = $1", [u.email]);
+  return { ...u, ws, id };
+}
+async function admin() { const u = await user("Admin Person"); await run("grant", u.email); return u; }
+
+describe("website and admin user tools", { concurrency: 1 }, () => {
+  test("public pages show real details", async () => {
+    const b = new t.Browser();
+    for (const [path, text] of [["/features", /Many email IDs, one campaign/], ["/faq", /How does the ₹1 trial work\?/], ["/about", /Acme Digital Pvt Ltd/], ["/contact", /help@acme\.test/], ["/terms", /Terms of service[\s\S]*Acme Digital Pvt Ltd/], ["/privacy", /Digital Personal Data Protection Act/], ["/refund", /Refund and cancellation policy/]]) {
+      const res = await b.go(path);
+      assert.equal(res.status, 200, path);
+      assert.match(clean(res), text, path);
+    }
+    const home = clean(await b.go("/"));
+    for (const link of ["/features", "/faq", "/contact", "/terms", "/privacy", "/refund"]) assert.match(home, new RegExp(`href="${link}"`));
+  });
+
+  test("contact form: checks, stores, notifies, ignores bots", async () => {
+    const b = new t.Browser();
+    const bad = clean(await b.submit("/contact", { name: "", email: "nope", message: "hi" }));
+    for (const m of [/Enter your name/, /Enter a valid email address/, /at least 10 characters/]) assert.match(bad, m);
+    const ok = clean(await b.submit("/contact", { name: "Ravi", email: "ravi@shop.test", company: "Ravi Shop", phone: "+91 98765 43210", topic: "sales", message: "Do you have a plan for 20 email IDs?" }));
+    assert.match(ok, /Message sent/);
+    assert.deepEqual(await q("select name, email, topic from contact_messages"), [{ name: "Ravi", email: "ravi@shop.test", topic: "sales" }]);
+    const notice = await t.waitMail("owner@acme.test", "New message from Ravi");
+    assert.match(notice.text, /Do you have a plan for 20 email IDs\?/);
+    const bot = clean(await new t.Browser().submit("/contact", { name: "Bot", email: "bot@spam.test", message: "Buy cheap things now!!!", website: "http://spam.test" }));
+    assert.match(bot, /Message sent/, "bots see success");
+    assert.equal((await q("select count(*)::int n from contact_messages"))[0].n, 1, "but nothing is stored");
+  });
+
+  test("admin messages: list and mark handled", async () => {
+    const a = await admin();
+    assert.match(clean(await a.b.go("/admin")), /1 website message is waiting/);
+    const page = clean(await a.b.go("/admin/messages"));
+    assert.match(page, /Ravi[\s\S]*Plans and pricing[\s\S]*Do you have a plan/);
+    assert.match(done(await a.b.submit("/admin/messages", {}, { pick: ">Mark handled<" })), /Marked handled/);
+    assert.match(clean(await a.b.go("/admin/messages?show=handled")), new RegExp(`Handled by ${a.email.replace(".", "\\.")}`));
+    const outsider = await user("Outsider");
+    assert.doesNotMatch(clean(await outsider.b.go("/admin/messages")), /Ravi/);
+  });
+
+  test("a user's page: reset link, confirm email, log out, notes", async () => {
+    const a = await admin();
+    const o = await user("Olive");
+    const page = `/admin/users/${o.id}`;
+    const p = clean(await a.b.go(page));
+    for (const m of [/Olive/, /Last login/, /Logged in now<\/dt><dd>Yes/, /Workspaces/]) assert.match(p, m);
+
+    assert.match(done(await a.b.submit(page, {}, { pick: ">Email a password reset link<" })), /reset link was emailed/);
+    const mail = await t.waitMail(o.email, "Reset your password");
+    assert.match(mail.text, /MailVanta support sent you this link/);
+    assert.match(done(await a.b.submit(page, {}, { pick: ">Log out everywhere<" })), /logged out on every device/);
+    assert.equal(await t.isLoggedIn(o.b), false);
+    assert.match(done(await a.b.submit(page, { note: "Called on 22 Dec, wants Business plan." }, { pick: 'name="note"' })), /Note saved/);
+    assert.match(clean(await a.b.go(page)), /Called on 22 Dec, wants Business plan\./);
+    for (const action of ["send password reset", "log out everywhere"]) assert.match(clean(await a.b.go(page)), new RegExp(action));
+
+    // Someone who never got the confirmation email.
+    const b = new t.Browser(), email = `stuck${Date.now()}@example.com`;
+    await b.submit("/register", { name: "Stuck", email, password: PASSWORD });
+    const [{ id }] = await q("select id from users where email = $1", [email]);
+    assert.match(done(await a.b.submit(`/admin/users/${id}`, {}, { pick: ">Confirm their email<" })), /is confirmed/);
+    assert.equal((await b.submit("/login", { email, password: PASSWORD })).location, "/dashboard");
+  });
+
+  test("users list: filters and CSV export", async () => {
+    const a = await admin();
+    const evil = await user("=HYPERLINK(\"http://x\")");
+    await q("update users set disabled_at = now() where id = $1", [evil.id]);
+    assert.match(clean(await a.b.go("/admin/users?f=blocked")), new RegExp(evil.email.replace(".", "\\.")));
+    assert.doesNotMatch(clean(await a.b.go("/admin/users?f=blocked")), new RegExp(a.email.replace(".", "\\.")));
+    const csv = await a.b.go(`/api/admin/users.csv?q=${encodeURIComponent(evil.email)}`);
+    assert.match(csv.text, /^\uFEFF?Name,Email,Status/);
+    assert.match(csv.text, /"'=HYPERLINK\(""http:\/\/x""\)"/, "formulas are neutralised for Excel");
+    assert.match(csv.text, /Blocked/);
+    const outsider = await user("Nosy");
+    assert.equal((await outsider.b.go("/api/admin/users.csv")).status, 404);
+  });
+
+  test("ownership, email ID pause, deleting users and workspaces", async () => {
+    const a = await admin();
+    const owner = await user("Owner O");
+    const mate = await user("Mate M");
+    await q("insert into members (workspace_id, user_id, role) values ($1, $2, 'member')", [owner.ws, mate.id]);
+    const wsPage = `/admin/workspaces/${owner.ws}`;
+
+    // An owner of a shared workspace can't be deleted until it has a new owner.
+    assert.match(done(await a.b.submit(`/admin/users/${owner.id}`, { confirm: owner.email }, { pick: 'name="confirm"' })), /Transfer ownership first/);
+    assert.match(done(await a.b.submit(`/admin/users/${owner.id}`, { confirm: "wrong@x.test" }, { pick: 'name="confirm"' })), /to confirm/);
+    assert.match(done(await a.b.submit(wsPage, { userId: mate.id }, { pick: 'name="userId"' })), /now owns the workspace/);
+    const roles = Object.fromEntries((await q("select u.email, m.role from members m join users u on u.id = m.user_id where m.workspace_id = $1", [owner.ws])).map((r) => [r.email, r.role]));
+    assert.deepEqual(roles, { [owner.email]: "admin", [mate.email]: "owner" });
+    assert.match(done(await a.b.submit(`/admin/users/${owner.id}`, { confirm: owner.email }, { pick: 'name="confirm"' })), /was deleted/);
+    assert.equal((await q("select count(*)::int n from users where id = $1", [owner.id]))[0].n, 0);
+    assert.equal((await q("select count(*)::int n from workspaces where id = $1", [owner.ws]))[0].n, 1, "the shared workspace stays");
+
+    // Pause one email ID.
+    await q("insert into sending_accounts (workspace_id, from_name, email, provider, username, password_enc, smtp_host, smtp_port, smtp_security, daily_limit) values ($1, 'M', 'spammy@acme.test', 'custom', 'x', 'v1:x:x:x', 'localhost', 1036, 'none', 50)", [owner.ws]);
+    assert.match(done(await a.b.submit(wsPage, {}, { pick: [">Pause<", 'name="accountId"'] })), /is paused and won’t send/);
+    assert.deepEqual(await q("select status from sending_accounts where email = 'spammy@acme.test'"), [{ status: "paused" }]);
+
+    // Delete the workspace: its name must be typed; its only member goes with it.
+    assert.match(done(await a.b.submit(wsPage, { confirm: "nope" }, { pick: [">Delete for good<", 'name="confirm"'] })), /Type the workspace name/);
+    const [{ name }] = await q("select name from workspaces where id = $1", [owner.ws]);
+    assert.match(done(await a.b.submit(wsPage, { confirm: name }, { pick: [">Delete for good<", 'name="confirm"'] })), /was deleted/);
+    assert.equal((await q("select count(*)::int n from workspaces where id = $1", [owner.ws]))[0].n, 0);
+    assert.equal((await q("select count(*)::int n from users where id = $1", [mate.id]))[0].n, 1, "Mate still has their own workspace");
+    assert.match(clean(await a.b.go("/admin/audit")), /transfer ownership[\s\S]*|delete workspace/);
+  });
+});

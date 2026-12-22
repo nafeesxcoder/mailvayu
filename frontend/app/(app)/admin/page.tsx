@@ -18,6 +18,7 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
       <PageHead title="Admin" text="Everything happening on MailVanta." />
       <AdminNav current="/admin" />
       <Done text={done} />
+      {o.messagesWaiting > 0 && <p className="notice"><Link href="/admin/messages">{o.messagesWaiting} website {o.messagesWaiting === 1 ? "message is" : "messages are"} waiting for a reply.</Link></p>}
       {!workerOk && <p className="notice bad">The sending worker hasn’t run {o.workerAt ? `since ${dateTime(o.workerAt)}` : "yet"}. Campaigns and inbox reading are stopped until it runs (npm run worker).</p>}
       <h2 className="section-title">Business</h2>
       <Stats items={[["Monthly revenue (paying)", inr(o.mrr)], ["Paying workspaces", num(o.workspaces.active)], ["In trial", num(o.workspaces.trialing)], ["Payment failed", num(o.workspaces.pastDue)]]} />

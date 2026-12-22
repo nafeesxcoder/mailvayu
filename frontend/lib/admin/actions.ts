@@ -42,3 +42,29 @@ export async function makeAdmin(form: FormData) {
 export async function stopCampaign(form: FormData) {
   await act(form, (v) => admin.stopCampaign(v, form.get("id")));
 }
+
+export async function sendReset(form: FormData) { await act(form, (v) => admin.sendPasswordReset(v, form.get("id"))); }
+export async function confirmUserEmail(form: FormData) { await act(form, (v) => admin.confirmEmail(v, form.get("id"))); }
+export async function logoutUser(form: FormData) { await act(form, (v) => admin.logOutEverywhere(v, form.get("id"))); }
+export async function transferOwner(form: FormData) { await act(form, (v) => admin.transferOwnership(v, form.get("id"), form.get("userId"))); }
+export async function pauseEmailId(form: FormData) { await act(form, (v) => admin.setAccountPaused(v, form.get("accountId"), form.get("paused") === "true")); }
+export async function addNote(form: FormData) { await act(form, (v) => admin.addNote(v, form.get("targetType"), form.get("targetId"), form.get("note"))); }
+export async function markMessage(form: FormData) { await act(form, (v) => admin.setMessageHandled(v, form.get("id"), form.get("handled") === "true")); }
+
+/** Deleting returns to the list, since the page it came from no longer exists. */
+export async function deleteUser(form: FormData) {
+  form.set("back", "/admin/users");
+  await act(form, async (v) => {
+    const r = await admin.deleteUser(v, form.get("id"), form.get("confirm"));
+    if (r.error) form.set("back", `/admin/users/${form.get("id")}`);
+    return r;
+  });
+}
+export async function deleteWs(form: FormData) {
+  form.set("back", "/admin/workspaces");
+  await act(form, async (v) => {
+    const r = await admin.deleteWorkspace(v, form.get("id"), form.get("confirm"));
+    if (r.error) form.set("back", `/admin/workspaces/${form.get("id")}`);
+    return r;
+  });
+}

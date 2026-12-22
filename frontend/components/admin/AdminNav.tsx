@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-const tabs = [["/admin", "Overview"], ["/admin/workspaces", "Workspaces"], ["/admin/users", "Users"], ["/admin/campaigns", "Live campaigns"], ["/admin/audit", "Audit log"]] as const;
+const tabs = [["/admin", "Overview"], ["/admin/workspaces", "Workspaces"], ["/admin/users", "Users"], ["/admin/campaigns", "Live campaigns"], ["/admin/messages", "Messages"], ["/admin/audit", "Audit log"]] as const;
 
 export function AdminNav({ current }: { current: (typeof tabs)[number][0] }) {
   return <nav className="tabs" aria-label="Admin">{tabs.map(([href, label]) => <Link key={href} href={href} aria-current={href === current ? "page" : undefined}>{label}</Link>)}</nav>;

@@ -15,6 +15,7 @@ export async function createSession(userId: string) {
   await db.transaction(async (tx) => {
     await tx.delete(sessions).where(eq(sessions.userId, userId));
     await tx.insert(sessions).values({ tokenHash: sha256(token), userId, workspaceId: membership.workspaceId, expiresAt });
+    await tx.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, userId));
   });
   return { token, expiresAt };
 }
