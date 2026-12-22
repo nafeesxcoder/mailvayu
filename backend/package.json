@@ -23,6 +23,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
     "admin": "node --env-file-if-exists=.env scripts/admin.mjs",
+    "mail:test": "node --env-file-if-exists=.env scripts/mail-test.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --env-file=.env --test --test-concurrency=3 tests/*.test.mjs",
     "worker": "node scripts/worker.mjs"

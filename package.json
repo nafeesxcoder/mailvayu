@@ -17,6 +17,7 @@
     "db:generate": "npm run db:generate -w backend",
     "db:migrate": "npm run db:migrate -w backend",
     "admin": "npm run admin -w backend --",
+    "mail:test": "npm run mail:test -w backend --",
     "brand": "npm run brand -w frontend",
     "worker": "npm run worker -w backend"
   }

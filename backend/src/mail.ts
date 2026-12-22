@@ -25,7 +25,6 @@ type Message = { from: string; to: string; subject: string; text: string; html: 
 
 /** Resend's HTTP API (https://resend.com/docs/api-reference/emails/send-email). Works on hosts that block SMTP ports. */
 async function sendWithResend(key: string, m: Message) {
-  if (process.env.ALLOW_REAL_EMAIL !== "true") throw new Error("Real email is off. Set ALLOW_REAL_EMAIL=true to send account emails through Resend.");
   const res = await fetch(`${process.env.RESEND_API_URL ?? "https://api.resend.com"}/emails`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -38,9 +37,10 @@ async function sendWithResend(key: string, m: Message) {
   }
 }
 
+/** Resend is only used with ALLOW_REAL_EMAIL=true, so a computer with the key but real email off keeps using the test inbox. */
 async function deliver(m: Message) {
   const key = process.env.RESEND_API_KEY;
-  if (key) return sendWithResend(key, m);
+  if (key && process.env.ALLOW_REAL_EMAIL === "true") return sendWithResend(key, m);
   await transport().sendMail({ ...m, to: { name: "", address: m.to } });
 }
 

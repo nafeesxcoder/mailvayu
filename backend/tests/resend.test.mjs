@@ -20,9 +20,9 @@ const mail = { to: "new@example.com", subject: "Confirm your email", text: "Hi",
 
 test.after(() => api.close());
 
-test("with real email off, Resend is refused and nothing is sent", async () => {
+test("with real email off, Resend gets nothing and the SMTP test inbox is used", async () => {
   process.env.ALLOW_REAL_EMAIL = "false";
-  await assert.rejects(sendAccountMail(mail), /ALLOW_REAL_EMAIL/);
+  await assert.rejects(sendAccountMail(mail), /SMTP_HOST is not set/);
   assert.equal(seen.length, 0);
 });
 
