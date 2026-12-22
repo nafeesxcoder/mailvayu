@@ -111,6 +111,8 @@ export async function saveDraft(workspaceId: string, id: string | null, input: u
   const parsed = draftSchema.safeParse(input);
   if (!parsed.success) return { fields: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
   const draft = parsed.data;
+  // "www.site.com" or "site.com/page" are meant as web links, so add the https:// people often leave out.
+  if (draft.buttonUrl && !/^[a-z][a-z0-9+.-]*:/i.test(draft.buttonUrl) && /^[\w-]+(\.[\w-]+)+([/?#]\S*)?$/.test(draft.buttonUrl)) draft.buttonUrl = `https://${draft.buttonUrl}`;
   if (draft.buttonUrl && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(draft.buttonUrl)) return { fields: { buttonUrl: "Enter a full link starting with https://" } };
   const { listId, accountIds } = await ownedIds(workspaceId, draft);
   const values = { name: draft.name, listId, subject: draft.subject, heading: draft.heading, body: draft.body, buttonText: draft.buttonText, buttonUrl: draft.buttonUrl, trackOpens: draft.trackOpens, trackClicks: draft.trackClicks, updatedAt: new Date() };

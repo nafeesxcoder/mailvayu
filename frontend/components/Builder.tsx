@@ -72,7 +72,6 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, post
         <div className="row"><span className="fine" role="status">{pending ? "Saving…" : result.done === "Draft saved." ? "Draft saved" : ""}</span>
           <button className="btn outline" onClick={save} disabled={pending}>Save draft</button></div></div>
       {status === "scheduled" && scheduledAt && <p className="notice">Scheduled for {new Date(scheduledAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}. Changes you save here are used when it sends.</p>}
-      {result.error && <p className="notice bad" role="alert">{result.error}</p>}
       <ol className="stepper">{steps.map((s, i) => <li key={s}><button aria-current={i === step ? "step" : undefined} onClick={() => setStep(i)}><span>{i + 1}</span>{s}</button></li>)}</ol>
       <div className="builder">
         <section className="panel form">
@@ -97,7 +96,6 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, post
             <label>Heading<input value={draft.heading} onChange={text("heading")} maxLength={200} /></label>
             <label>Message<textarea rows={8} value={draft.body} onChange={text("body")} /><small>Personalise with {TOKENS.join(", ")}. The text after | is used when the contact has no first name.</small></label>
             <div className="pair"><label>Button text<input value={draft.buttonText} onChange={text("buttonText")} maxLength={60} /></label><label>Button link<input type="url" placeholder="https://" value={draft.buttonUrl} onChange={text("buttonUrl")} /></label></div>
-            {result.fields && <p className="notice bad">{Object.values(result.fields).join(" ")}</p>}
           </>}
           {step === 2 && <>
             <dl className="review">{([["Name", draft.name], ["To", list ? `${list.name}, ${list.size.toLocaleString("en-US")} contacts` : ""], ["From", chosen.map((s) => s.email).join(", ")], ["Subject", draft.subject]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || "Not set"}</dd></div>)}</dl>
@@ -114,6 +112,14 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, post
               {mode === "later" && <input className="when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Date and time" />}
             </fieldset>}
           </>}
+          {/* Problems show right above the buttons, where the person just clicked. */}
+          {(result.error || result.fields) && (
+            <div className="notice bad" role="alert">
+              {result.error && <p>{result.error}</p>}
+              {result.fields && <p>{Object.values(result.fields).join(" ")}{step !== 1 && (result.fields.buttonUrl || result.fields.subject || result.fields.body) && <> <button type="button" className="inline-link" onClick={() => setStep(1)}>Fix it in Message</button></>}</p>}
+            </div>
+          )}
+          {pending && <p className="notice" role="status">{step === 2 ? "Working on it…" : "Saving…"}</p>}
           <div className="between">
             <button className="btn outline" disabled={step === 0} onClick={() => setStep(step - 1)}>Back</button>
             {step < 2 ? <button className="btn" onClick={() => setStep(step + 1)}>Continue to {steps[step + 1].toLowerCase()}</button>
