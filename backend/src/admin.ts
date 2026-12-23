@@ -6,6 +6,7 @@ import { db } from "./db/index.ts";
 import { adminNotes, auditLog, campaignRecipients, campaigns, contactMessages, emailTokens, heartbeats, members, sendingAccounts, sessions, users, workspaces } from "./db/schema.ts";
 import { sendResetCode } from "./auth/index.ts";
 import { PLANS, SALE_PLAN_IDS, type PlanId } from "./plans.ts";
+import { subscriptionStatus } from "./billing/index.ts";
 
 export type Viewer = { id: string; email: string; isPlatformAdmin: boolean };
 export type Result = { error?: string; done?: string };
@@ -124,8 +125,13 @@ export async function giveFreePlan(viewer: Viewer, id: unknown, plan: unknown): 
   if (!ok(id) || !p.success) return { error: "Choose a plan." };
   const [w] = await db.select({ status: workspaces.billingStatus, sub: workspaces.subscriptionId }).from(workspaces).where(eq(workspaces.id, id));
   if (!w) return { error: "No such workspace." };
-  if (w.sub && PAYING.includes(w.status)) return { error: "This workspace pays through Razorpay. Cancel that subscription first (their Billing page, or the Razorpay dashboard), then give the free plan." };
-  await db.update(workspaces).set({ plan: p.data, billingStatus: "manual", pendingPlan: null, cancelAtPeriodEnd: false }).where(eq(workspaces.id, id));
+  if (w.sub && PAYING.includes(w.status)) {
+    // Allowed when Razorpay no longer has a live subscription for it (for example one bought in test mode).
+    const status = await subscriptionStatus(w.sub);
+    if (status === null) return { error: "Razorpay isn’t answering, so we can’t check this workspace’s paid plan. Try again in a few minutes." };
+    if (!["missing", "cancelled", "completed", "expired"].includes(status)) return { error: "This workspace pays through Razorpay. Cancel that subscription first (their Billing page, or the Razorpay dashboard), then give the free plan." };
+  }
+  await db.update(workspaces).set({ plan: p.data, billingStatus: "manual", pendingPlan: null, cancelAtPeriodEnd: false, subscriptionId: null }).where(eq(workspaces.id, id));
   await audit(viewer, "give free plan", "workspace", id, PLANS[p.data].name);
   return { done: `${PLANS[p.data].name} is now free for this workspace. It will never be billed.` };
 }

@@ -15,7 +15,7 @@ const day = (d: Date | null) => (d ? new Intl.DateTimeFormat("en-GB", { dateStyl
 
 export default async function Billing({ searchParams }: PageProps<"/billing">) {
   const user = await requireUser();
-  const [s, { done }] = await Promise.all([summary(user.workspace.id), searchParams]);
+  const [s, { done, problem }] = await Promise.all([summary(user.workspace.id), searchParams]);
   const canManage = user.role !== "member";
   const current = PLANS[s.plan as PlanId];
   const live = s.status === "active" || s.status === "trialing";
@@ -33,6 +33,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
     <div className="narrow wide-ish">
       <PageHead art="pricing" title="Billing" text="Your plan and payments. Prices are per month." />
       <Done text={done} />
+      {typeof problem === "string" && problem.length < 300 && <p className="notice bad" role="alert">{problem}</p>}
       {!s.configured && <p className="notice">Online payments aren’t switched on yet. MailVayu support can set up your plan.</p>}
       <section className="panel plan-now">
         <div className="between"><h2>{s.status === "none" ? "No plan yet" : `${current.name} plan`}</h2><Badge>{status.badge}</Badge></div>
@@ -57,7 +58,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
             <section key={p.id} className={mine ? "plan featured" : "plan"}>
               <h3>{p.name}</h3>
               <p className="price"><b>{inr(p.monthly)}</b> per month</p>
-              <ul>{[`${p.maxAccounts} email IDs`, "Unlimited contacts and emails", "Inbox for all email IDs"].map((i) => <li key={i}><Icon name="check" size={18} />{i}</li>)}</ul>
+              <ul>{[`${p.maxAccounts.toLocaleString("en-IN")} email IDs`, "Unlimited contacts and emails", "Inbox for all email IDs"].map((i) => <li key={i}><Icon name="check" size={18} />{i}</li>)}</ul>
               {!canManage ? null : mine ? <p className="fine">Your plan</p>
                 : s.status === "active" && s.configured ? <form action={changePlan}><input type="hidden" name="plan" value={p.id} /><button className="btn outline">Switch to {p.name}</button></form>
                 : s.status !== "manual" && s.status !== "trialing" ? <Checkout plan={p.id} trial={false} label={`Choose ${p.name}`} className="btn outline" enabled={s.configured} /> : null}

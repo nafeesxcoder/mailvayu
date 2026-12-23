@@ -31,8 +31,24 @@ async function razorpay(method: "GET" | "POST" | "PATCH", path: string, body?: u
     headers: { "Content-Type": "application/json", Authorization: `Basic ${Buffer.from(`${c.keyId}:${c.keySecret}`).toString("base64")}` },
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown> & { error?: { description?: string } };
-  if (!res.ok) throw Object.assign(new Error(data.error?.description ?? `Razorpay ${res.status}`), { code: "RAZORPAY" });
+  if (!res.ok) {
+    const message = res.status >= 500 ? `Razorpay isn’t responding right now (${res.status}). Please try again in a few minutes.` : data.error?.description ?? `Razorpay ${res.status}`;
+    throw Object.assign(new Error(message), { code: "RAZORPAY", status: res.status });
+  }
   return data;
+}
+
+/**
+ * What Razorpay knows about a subscription with the current keys: its status, "missing" when these keys don't know it
+ * (for example one made in test mode before going live), or null when Razorpay can't be reached.
+ */
+export async function subscriptionStatus(id: string): Promise<string | null> {
+  try {
+    return String((await razorpay("GET", `/subscriptions/${id}`)).status ?? "unknown");
+  } catch (e) {
+    const status = (e as { status?: number }).status ?? 0;
+    return status >= 400 && status < 500 ? "missing" : null;
+  }
 }
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -97,7 +113,14 @@ export async function cancel(workspaceId: string): Promise<Result> {
   if (!s.subscriptionId || !["trialing", "active", "past_due"].includes(s.status)) return { error: "There’s no subscription to cancel." };
   // During the trial nothing has been billed for the plan yet, so it ends now; otherwise at the end of the paid month.
   const now = s.status !== "active";
-  await razorpay("POST", `/subscriptions/${s.subscriptionId}/cancel`, { cancel_at_cycle_end: now ? 0 : 1 });
+  try {
+    await razorpay("POST", `/subscriptions/${s.subscriptionId}/cancel`, { cancel_at_cycle_end: now ? 0 : 1 });
+  } catch (e) {
+    if ((await subscriptionStatus(s.subscriptionId)) !== "missing") throw e;
+    // Razorpay has no such subscription with these keys, so nothing can be charged: end it here.
+    await db.update(workspaces).set({ billingStatus: "cancelled", cancelAtPeriodEnd: false, subscriptionId: null }).where(eq(workspaces.id, workspaceId));
+    return { done: "This plan isn’t in Razorpay any more (it may have been bought in test mode), so it’s cancelled here. Nothing more will be charged." };
+  }
   await db.update(workspaces).set(now ? { billingStatus: "cancelled", cancelAtPeriodEnd: false } : { cancelAtPeriodEnd: true }).where(eq(workspaces.id, workspaceId));
   return { done: now ? "Cancelled. You won’t be charged." : "Your plan stays active until the end of this month, then stops. You won’t be charged again." };
 }

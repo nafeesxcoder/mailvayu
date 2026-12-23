@@ -125,6 +125,15 @@ describe("billing", { concurrency: 1 }, () => {
     assert.match((await B.startCheckout(u.ws, "pro", true)).error, /already used its trial/);
   });
 
+  test("a plan Razorpay no longer knows (say, bought in test mode) can still be cancelled", async () => {
+    const u = await freshUser();
+    await q("update workspaces set billing_status = 'active', plan = 'starter', subscription_id = 'sub_999' where id = $1", [u.ws]);
+    assert.match((await B.cancel(u.ws)).done, /isn’t in Razorpay any more/);
+    const w = await workspace(u.ws);
+    assert.deepEqual([w.billing_status, w.subscription_id], ["cancelled", null]);
+    assert.equal((await B.subscriptionStatus("sub_999")), "missing");
+  });
+
   test("cancelling during the trial ends it at once", async () => {
     const u = await freshUser();
     const s = await B.startCheckout(u.ws, "pro", true);

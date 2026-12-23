@@ -39,17 +39,20 @@ export async function confirmCheckout(input: { paymentId: string; subscriptionId
   }
 }
 
+/** Runs a billing change and shows its result on the Billing page: green when it worked, red when it didn't. */
 async function act(work: (workspaceId: string) => Promise<billing.Result>) {
-  let text: string;
+  let text: string, problem = false;
   try {
     const user = await manager();
     const r = await work(user.workspace.id);
     text = r.error ?? r.done ?? "";
+    problem = Boolean(r.error);
   } catch (e) {
     text = failure(e);
+    problem = true;
   }
   revalidatePath("/", "layout");
-  redirect(`/billing?done=${encodeURIComponent(text)}`);
+  redirect(`/billing?${problem ? "problem" : "done"}=${encodeURIComponent(text)}`);
 }
 
 export async function cancelPlan() {
