@@ -1,4 +1,4 @@
-// The inbox: mail read over IMAP from every email ID that has IMAP set up, replies sent from MailVanta,
+// The inbox: mail read over IMAP from every email ID that has IMAP set up, replies sent from MailVayu,
 // and lead status. Every workspace function takes the caller's workspace id and stays inside it.
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { ImapFlow } from "imapflow";
@@ -37,7 +37,7 @@ async function connect(account: Account) {
   return client;
 }
 
-/** The server's names for the folders MailVanta reads. Spam is found by its special-use flag, or by name. */
+/** The server's names for the folders MailVayu reads. Spam is found by its special-use flag, or by name. */
 async function folderPaths(client: ImapFlow) {
   const list = await client.list();
   const spam = list.find((m) => m.specialUse === "\\Junk") ?? list.find((m) => /^(spam|junk|junk e-?mail|bulk mail)$/i.test(m.name));
@@ -247,7 +247,7 @@ export async function sendReply(workspaceId: string, key: string, body: unknown)
   if (!canSendThrough(account.smtpHost)) return { error: "Sending through real mail servers is switched off on this computer, so the reply wasn’t sent. Set ALLOW_REAL_EMAIL=true in backend/.env to send for real." };
   const subject = /^re:/i.test(last.subject) ? last.subject : `Re: ${last.subject}`;
   const references = [last.refs, last.messageId].filter(Boolean).join(" ") || undefined;
-  const domain = account.email.split("@")[1] ?? "mailvanta.local";
+  const domain = account.email.split("@")[1] ?? "mailvayu.local";
   const messageId = `<reply-${crypto.randomUUID()}@${domain}>`;
   const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
   if (server.error) return { error: `SMTP: ${server.error}` };
@@ -328,7 +328,7 @@ export async function sendNew(workspaceId: string, input: Record<string, unknown
   if (blocked && blocked.reason !== "manual") return { fields: { to: "This address unsubscribed or bounced, so it can’t be emailed." } };
   if (blocked) return { fields: { to: "You blocked this address. Allow it again on the Contacts page first." } };
   if (!canSendThrough(account.smtpHost)) return { error: "Sending through real mail servers is switched off on this computer, so nothing was sent. Set ALLOW_REAL_EMAIL=true in backend/.env to send for real." };
-  const domain = account.email.split("@")[1] ?? "mailvanta.local";
+  const domain = account.email.split("@")[1] ?? "mailvayu.local";
   const messageId = `<new-${crypto.randomUUID()}@${domain}>`;
   const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
   if (server.error) return { error: `SMTP: ${server.error}` };
@@ -392,7 +392,7 @@ export async function markReadOnServer(workspaceId: string, key: string) {
       try { await client.messageFlagsAdd(uids.join(","), ["\\Seen"], { uid: true }); } finally { lock.release(); }
     }
   } catch {
-    // Reading still works in MailVanta; the mail app just keeps them unread.
+    // Reading still works in MailVayu; the mail app just keeps them unread.
   } finally {
     await client?.logout().catch(() => client?.close());
   }

@@ -53,7 +53,7 @@ export function AccountForm({ presets, account, dailyCap }: { presets: Record<Pr
           <button type="button" aria-label={shown ? "Hide password" : "Show password"} onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</button>
         </div>
         <Problem state={state} name="password" />
-        <small>Stored encrypted. MailVanta never shows it again.</small>
+        <small>Stored encrypted. MailVayu never shows it again.</small>
       </div>}
       <label>Daily sending limit
         <input name="dailyLimit" type="number" min={1} max={max} required defaultValue={v("dailyLimit") ?? account?.dailyLimit ?? Math.min(preset.daily, max)} key={provider} {...invalid(state, "dailyLimit")} />
@@ -76,7 +76,7 @@ export function AccountForm({ presets, account, dailyCap }: { presets: Record<Pr
               <label>Port<input name="imapPort" inputMode="numeric" maxLength={5} placeholder="993" defaultValue={v("imapPort") ?? account?.imapPort ?? ""} {...invalid(state, "imapPort")} /><Problem state={state} name="imapPort" /></label>
               <label>Security<select name="imapSecurity" defaultValue={v("imapSecurity") ?? account?.imapSecurity ?? "ssl"}><option value="ssl">SSL</option><option value="starttls">STARTTLS</option><option value="none">None</option></select></label>
             </div>
-            <small className="fine">IMAP lets MailVanta show replies in your inbox. Leave it empty to only send.</small>
+            <small className="fine">IMAP lets MailVayu show replies in your inbox. Leave it empty to only send.</small>
           </>}
         </div>
       </details>

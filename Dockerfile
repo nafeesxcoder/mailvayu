@@ -1,4 +1,4 @@
-# MailVanta: one image for the web app and the sending worker.
+# MailVayu: one image for the web app and the sending worker.
 #   docker compose up -d        (see docker-compose.yml)
 # The backend is TypeScript run directly by Node (type stripping), so only the web app needs a build step.
 

@@ -1,4 +1,4 @@
-// MailVanta plans. The one place prices and limits live: the pricing page and the account limits both read it.
+// MailVayu plans. The one place prices and limits live: the pricing page and the account limits both read it.
 // Prices are in rupees per month, before GST.
 
 export type PlanId = "trial" | "starter" | "pro" | "business";

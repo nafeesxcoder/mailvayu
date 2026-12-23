@@ -262,8 +262,8 @@ export async function sendTestEmail(workspaceId: string, id: unknown, to: unknow
   try {
     await (await smtpTransport(found.settings, server.address!)).sendMail({
       from: { name: found.settings.fromName, address: found.settings.email }, to: address.data,
-      subject: "MailVanta test email",
-      text: `This is a test from MailVanta.\n\nIt was sent through ${found.settings.email}, so this email ID can send campaigns.`,
+      subject: "MailVayu test email",
+      text: `This is a test from MailVayu.\n\nIt was sent through ${found.settings.email}, so this email ID can send campaigns.`,
     });
   } catch (e) {
     const problem = explain("SMTP", found.settings.smtpHost, found.settings.smtpPort, e, found.row.provider);

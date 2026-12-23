@@ -12,6 +12,6 @@ export async function GET(request: Request) {
   const lines = [["Name", "Email", "Status", "Platform admin", "Workspace", "Workspaces", "Joined", "Last login"],
     ...rows.map((u) => [u.name, u.email, u.disabledAt ? "Blocked" : u.confirmed ? "Active" : "Unconfirmed", u.isPlatformAdmin ? "Yes" : "No", u.workspace ?? "", u.workspaces, u.createdAt, u.lastSeen ?? ""])];
   return new Response("\uFEFF" + lines.map((l) => l.map(cell).join(",")).join("\r\n"), {
-    headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="mailvanta-users-${new Date().toISOString().slice(0, 10)}.csv"`, "Cache-Control": "no-store" },
+    headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="mailvayu-users-${new Date().toISOString().slice(0, 10)}.csv"`, "Cache-Control": "no-store" },
   });
 }

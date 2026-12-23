@@ -2,7 +2,8 @@
 .wrap { width: min(1216px, 88%); margin-inline: auto; }
 .site-head, .site-foot .wrap, .site nav, .site-actions { display: flex; align-items: center; }
 .site-head, .site-foot .wrap { justify-content: space-between; gap: 24px; }
-.site-head { min-height: 82px; font-size: 15px; font-weight: 650; }
+.site-head > a, .site-foot .wrap > a { flex: none; }
+.site-head { min-height: 82px; font-size: 15px; font-weight: 650; white-space: nowrap; }
 .site nav { gap: clamp(22px, 3vw, 42px); }
 .site-actions { gap: 26px; }
 .site-head a:not(.btn):hover, .site-foot a:hover { color: var(--blue); }
@@ -113,6 +114,11 @@
   .feature-grid { grid-template-columns: repeat(2, 1fr); gap: 32px; }
   .how .wrap { gap: 5%; }
 }
+@media (min-width: 821px) and (max-width: 940px) {
+  .site-head { font-size: 14px; }
+  .site-head, .site-head nav, .site-actions { gap: 16px; }
+  .site-head .brand-logo { width: 160px; }
+}
 @media (max-width: 820px) {
   .site-head { min-height: 72px; }
   .site-head nav { margin-left: auto; font-size: 14px; }
@@ -141,7 +147,7 @@
 @media (max-width: 560px) {
   .site-head { gap: 10px; min-height: 66px; }
   .site-head nav { font-size: 13px; margin-right: 4px; }
-  .site-head img { max-width: 35vw; object-fit: contain; }
+  .site-head .brand-logo { max-width: 35vw; }
   .site-actions { gap: 14px; font-size: 13px; }
   .site-head .btn { min-height: 38px; padding-inline: 12px; font-size: 13px; }
   .site-head .icon { display: none; }

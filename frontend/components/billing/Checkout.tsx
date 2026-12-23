@@ -32,9 +32,10 @@ export function Checkout({ plan, trial, label, className = "btn", enabled = true
     if (!("subscriptionId" in r) || !r.subscriptionId) return;
     try { await loadScript(); } catch (e) { return setMessage({ text: (e as Error).message }); }
     const checkout = new window.Razorpay!({
-      key: r.keyId, subscription_id: r.subscriptionId, name: "MailVanta",
+      key: r.keyId, subscription_id: r.subscriptionId, name: "MailVayu",
+      image: new URL("/brand/icon-app-192.png", window.location.origin).href,
       description: trial ? "7-day trial for ₹1, then Pro monthly" : `${plan[0].toUpperCase()}${plan.slice(1)} plan, monthly`,
-      prefill: { email: r.email, name: r.name }, theme: { color: "#2563eb" },
+      prefill: { email: r.email, name: r.name }, theme: { color: "#0859EC" },
       handler: (res: RazorpayResponse) => start(async () => {
         const done = await confirmCheckout({ paymentId: res.razorpay_payment_id, subscriptionId: res.razorpay_subscription_id, signature: res.razorpay_signature });
         setMessage(done.error ? { text: done.error } : { ok: true, text: done.done ?? "Done." });

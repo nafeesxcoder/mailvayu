@@ -52,7 +52,7 @@ describe("admin panel", { concurrency: 1 }, () => {
     assert.match(done(await a.b.submit(page, { reason: "" }, { pick: 'name="reason"' })), /Write a reason/);
     assert.match(done(await a.b.submit(page, { reason: "Too many bounces" }, { pick: 'name="reason"' })), /Workspace paused/);
     assert.deepEqual(await q("select status, paused_reason from workspaces where id = $1", [o.ws]), [{ status: "paused", paused_reason: "Too many bounces" }]);
-    assert.match(clean(await o.b.go("/dashboard")), /MailVanta has paused this workspace[\s\S]*Too many bounces/);
+    assert.match(clean(await o.b.go("/dashboard")), /MailVayu has paused this workspace[\s\S]*Too many bounces/);
     assert.match(done(await a.b.submit(page, {}, { pick: ">Resume workspace<" })), /Workspace resumed/);
 
     assert.match(done(await a.b.submit(page, { plan: "business" }, { pick: 'name="plan"' })), /Plan set to Business/);

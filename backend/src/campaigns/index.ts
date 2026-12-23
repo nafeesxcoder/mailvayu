@@ -152,7 +152,7 @@ export async function launchProblems(workspaceId: string, id: string) {
   if (!usable.length) problems.push("Choose at least one connected email ID to send from.");
   const [ws] = await db.select({ postalAddress: workspaces.postalAddress, status: workspaces.status }).from(workspaces).where(eq(workspaces.id, workspaceId));
   if (!ws.postalAddress.trim()) problems.push("Add your company’s postal address in Settings. The law requires it in every marketing email.");
-  if (ws.status === "paused") problems.push("This workspace is paused by MailVanta. Contact support.");
+  if (ws.status === "paused") problems.push("This workspace is paused by MailVayu. Contact support.");
   if (!(await canSend(workspaceId))) problems.push(NEEDS_PLAN);
   return problems;
 }
@@ -280,7 +280,7 @@ export async function recordOpen(token: string) {
   await db.insert(events).values({ workspaceId: r.workspaceId, campaignId: r.campaignId, recipientId: r.id, type: "open" });
 }
 
-/** Returns where to send the person, or null when the link isn't one MailVanta signed. */
+/** Returns where to send the person, or null when the link isn't one MailVayu signed. */
 export async function recordClick(token: string, url: string, mac: string) {
   if (!checkClick(token, url, mac)) return null;
   const r = await recipientFor(token);

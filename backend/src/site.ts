@@ -39,7 +39,7 @@ export async function submitContact(input: Record<string, unknown>, ip: string):
 export function company() {
   const e = process.env;
   return {
-    legalName: e.SITE_LEGAL_NAME || "MailVanta",
+    legalName: e.SITE_LEGAL_NAME || "MailVayu",
     address: e.SITE_ADDRESS || "",
     email: e.SITE_SUPPORT_EMAIL || "",
     phone: e.SITE_PHONE || "",

@@ -19,7 +19,7 @@ export default async function Users({ searchParams }: PageProps<"/admin/users">)
   const back = `/admin/users?${new URLSearchParams({ ...(q && { q }), page: String(page) })}`;
   return (
     <>
-      <PageHead title="Admin" text="Everyone with a MailVanta account." />
+      <PageHead title="Admin" text="Everyone with a MailVayu account." />
       <AdminNav current="/admin/users" />
       <Done text={sp.done} />
       <div className="between">

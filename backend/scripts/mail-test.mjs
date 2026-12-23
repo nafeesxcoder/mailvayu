@@ -14,9 +14,9 @@ const { sendAccountMail, appUrl } = await import("../src/mail.ts");
 try {
   await sendAccountMail({
     to,
-    subject: "Your MailVanta email setup works",
-    text: "This is a test from MailVanta. Sign-up, password reset and team invite emails will be sent the same way.",
-    button: "Open MailVanta",
+    subject: "Your MailVayu email setup works",
+    text: "This is a test from MailVayu. Sign-up, password reset and team invite emails will be sent the same way.",
+    button: "Open MailVayu",
     url: appUrl("/"),
     after: "You can ignore this email.",
   });

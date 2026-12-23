@@ -14,7 +14,7 @@ const api = createServer((req, res) => {
   });
 });
 await new Promise((r) => api.listen(0, "127.0.0.1", r));
-Object.assign(process.env, { RESEND_API_URL: `http://127.0.0.1:${api.address().port}`, RESEND_API_KEY: "re_test", MAIL_FROM: "MailVanta <no-reply@example.com>", SMTP_HOST: "" });
+Object.assign(process.env, { RESEND_API_URL: `http://127.0.0.1:${api.address().port}`, RESEND_API_KEY: "re_test", MAIL_FROM: "MailVayu <no-reply@example.com>", SMTP_HOST: "", APP_URL: "http://localhost:3000" });
 const { sendAccountMail } = await import("../src/mail.ts");
 const mail = { to: "new@example.com", subject: "Confirm your email", text: "Hi", button: "Confirm", url: "http://localhost:3000/verify?t=1", after: "Ignore if not you." };
 
@@ -33,10 +33,12 @@ test("account emails go to Resend with the key, sender and link", async () => {
   assert.equal(call.method, "POST");
   assert.equal(call.url, "/emails");
   assert.equal(call.auth, "Bearer re_test");
-  assert.equal(call.body.from, "MailVanta <no-reply@example.com>");
+  assert.equal(call.body.from, "MailVayu <no-reply@example.com>");
   assert.deepEqual(call.body.to, ["new@example.com"]);
   assert.equal(call.body.subject, "Confirm your email");
   assert.ok(call.body.text.includes(mail.url) && call.body.html.includes(mail.url));
+  assert.ok(call.body.html.includes('src="http://localhost:3000/brand/logo-email.png" alt="MailVayu"'));
+  assert.ok(call.body.text.endsWith("MailVayu"));
 });
 
 test("a Resend error is reported with its message", async () => {

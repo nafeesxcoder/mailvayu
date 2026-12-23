@@ -15,7 +15,7 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
   const workerOk = o.workerAt && Date.now() - new Date(o.workerAt).getTime() < 5 * 60_000;
   return (
     <>
-      <PageHead title="Admin" text="Everything happening on MailVanta." />
+      <PageHead title="Admin" text="Everything happening on MailVayu." />
       <AdminNav current="/admin" />
       <Done text={done} />
       {o.messagesWaiting > 0 && <p className="notice"><Link href="/admin/messages">{o.messagesWaiting} website {o.messagesWaiting === 1 ? "message is" : "messages are"} waiting for a reply.</Link></p>}

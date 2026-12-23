@@ -1,4 +1,4 @@
-# MailVanta on one server: database, migrations, web app and sending worker.
+# MailVayu on one server: database, migrations, web app and sending worker.
 #   1. Copy backend/.env.example to backend/.env and fill it in (APP_URL, secrets, SMTP, Razorpay, OAuth).
 #   2. docker compose up -d
 #   3. Put HTTPS in front of port 3000 (Caddy, Nginx or your host's load balancer).

@@ -22,6 +22,25 @@ async function user(name) {
 async function admin() { const u = await user("Admin Person"); await run("grant", u.email); return u; }
 
 describe("website and admin user tools", { concurrency: 1 }, () => {
+  test("MailVayu logos and home screen icons are available before login", async () => {
+    const home = clean(await new t.Browser().go("/"));
+    assert.match(home, /<title>[^<]*MailVayu/);
+    assert.match(home, /<img [^>]*alt="MailVayu"/);
+    for (const asset of ["/favicon.ico", "/icon.svg", "/apple-icon.png", "/manifest.webmanifest"]) {
+      assert.ok(home.includes(`href="${asset}`), asset);
+      assert.equal((await fetch(t.BASE + asset)).status, 200, asset);
+    }
+    const manifest = await (await fetch(t.BASE + "/manifest.webmanifest")).json();
+    assert.equal(manifest.name, "MailVayu");
+    assert.deepEqual(new Set(manifest.icons.map((i) => i.sizes)), new Set(["192x192", "512x512"]));
+    for (const icon of manifest.icons) {
+      const image = await fetch(t.BASE + icon.src);
+      assert.equal(image.status, 200, icon.src);
+      const png = Buffer.from(await image.arrayBuffer());
+      assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, icon.sizes);
+    }
+  });
+
   test("public pages show real details", async () => {
     const b = new t.Browser();
     for (const [path, text] of [["/features", /Many email IDs, one campaign/], ["/faq", /How does the ₹1 trial work\?/], ["/about", /Acme Digital Pvt Ltd/], ["/contact", /help@acme\.test/], ["/terms", /Terms of service[\s\S]*Acme Digital Pvt Ltd/], ["/privacy", /Digital Personal Data Protection Act/], ["/refund", /Refund and cancellation policy/]]) {
@@ -67,7 +86,7 @@ describe("website and admin user tools", { concurrency: 1 }, () => {
 
     assert.match(done(await a.b.submit(page, {}, { pick: ">Email a password reset link<" })), /reset link was emailed/);
     const mail = await t.waitMail(o.email, "Reset your password");
-    assert.match(mail.text, /MailVanta support sent you this link/);
+    assert.match(mail.text, /MailVayu support sent you this link/);
     assert.match(done(await a.b.submit(page, {}, { pick: ">Log out everywhere<" })), /logged out on every device/);
     assert.equal(await t.isLoggedIn(o.b), false);
     assert.match(done(await a.b.submit(page, { note: "Called on 22 Dec, wants Business plan." }, { pick: 'name="note"' })), /Note saved/);

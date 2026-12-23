@@ -6,8 +6,8 @@ import { Providers } from "@/components/Providers";
 const features = [
   { icon: "account", title: "Multiple senders", text: "Send one campaign from multiple email accounts. Set a daily limit for each address." },
   { icon: "inbox", title: "One shared inbox", text: "See replies alongside the campaigns that started them. Respond and mark interested leads." },
-  { icon: "contacts", title: "Clean contact lists", text: "Import a CSV from Excel or Google Sheets. MailVanta skips duplicates, invalid addresses and unsubscribed contacts." },
-  { icon: "clock", title: "Paced delivery", text: "MailVanta spaces emails throughout the day, retries temporary failures and stops sending to bounced addresses." },
+  { icon: "contacts", title: "Clean contact lists", text: "Import a CSV from Excel or Google Sheets. MailVayu skips duplicates, invalid addresses and unsubscribed contacts." },
+  { icon: "clock", title: "Paced delivery", text: "MailVayu spaces emails throughout the day, retries temporary failures and stops sending to bounced addresses." },
 ] as const;
 
 const steps = [
@@ -85,7 +85,7 @@ export default function Home() {
 
       <section className="closing">
         <div className="wrap">
-          <h2>Send your first campaign with MailVanta</h2>
+          <h2>Send your first campaign with MailVayu</h2>
           <Link className="btn" href="/register">Start for ₹1 <Icon name="arrow" size={18} /></Link>
         </div>
       </section>

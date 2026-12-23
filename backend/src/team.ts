@@ -42,9 +42,9 @@ export async function invite(actor: Actor, input: Record<string, unknown>): Prom
   await db.insert(invites).values({ workspaceId: actor.workspace.id, email, role, tokenHash: sha256(token), invitedBy: actor.id, expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000) })
     .onConflictDoUpdate({ target: [invites.workspaceId, invites.email], set: { role, tokenHash: sha256(token), invitedBy: actor.id, expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000), createdAt: new Date() } });
   await sendAccountMail({
-    to: email, subject: `${actor.name} invited you to ${actor.workspace.name} on MailVanta`, button: "Join the workspace", url: appUrl(`/invite?token=${token}`),
-    text: `${actor.name} (${actor.email}) invited you to work together in ${actor.workspace.name} on MailVanta.`,
-    after: `The link works for ${INVITE_DAYS} days. Log in or create a MailVanta account with ${email} to join. If you weren’t expecting this, ignore this email.`,
+    to: email, subject: `${actor.name} invited you to ${actor.workspace.name} on MailVayu`, button: "Join the workspace", url: appUrl(`/invite?token=${token}`),
+    text: `${actor.name} (${actor.email}) invited you to work together in ${actor.workspace.name} on MailVayu.`,
+    after: `The link works for ${INVITE_DAYS} days. Log in or create a MailVayu account with ${email} to join. If you weren’t expecting this, ignore this email.`,
   });
   return { done: `Invitation sent to ${email}.` };
 }
@@ -79,7 +79,7 @@ export async function removeMember(actor: Actor, userId: unknown): Promise<Resul
 
 /** Leaves the current workspace. The owner can't leave, and nobody can leave their only workspace. */
 export async function leave(actor: Actor): Promise<Result> {
-  if (actor.role === "owner") return { error: "The owner can’t leave. Ask MailVanta support to transfer ownership." };
+  if (actor.role === "owner") return { error: "The owner can’t leave. Ask MailVayu support to transfer ownership." };
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(members).where(eq(members.userId, actor.id));
   if (n < 2) return { error: "This is your only workspace, so you can’t leave it." };
   await db.delete(members).where(and(eq(members.workspaceId, actor.workspace.id), eq(members.userId, actor.id)));

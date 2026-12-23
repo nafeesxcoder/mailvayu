@@ -26,7 +26,7 @@ export default async function Messages({ searchParams }: PageProps<"/admin/messa
       {rows.length === 0 ? <section className="panel empty"><h2>{show === "waiting" ? "Nothing waiting" : "Nothing handled yet"}</h2><p>New messages from the Contact page appear here.</p></section> : rows.map((m) => (
         <section className="panel message-card" key={m.id}>
           <div className="between"><h2>{m.name}{m.company && <small className="fine"> · {m.company}</small>}</h2><Badge>{TOPICS[m.topic as keyof typeof TOPICS] ?? "General question"}</Badge></div>
-          <p className="fine"><a className="link" href={`mailto:${m.email}?subject=${encodeURIComponent("Re: your message to MailVanta")}`}>{m.email}</a>{m.phone && <> · <a className="link" href={`tel:${m.phone.replace(/[^+\d]/g, "")}`}>{m.phone}</a></>} · {dateTime(m.createdAt)}</p>
+          <p className="fine"><a className="link" href={`mailto:${m.email}?subject=${encodeURIComponent("Re: your message to MailVayu")}`}>{m.email}</a>{m.phone && <> · <a className="link" href={`tel:${m.phone.replace(/[^+\d]/g, "")}`}>{m.phone}</a></>} · {dateTime(m.createdAt)}</p>
           <p className="mail-text">{m.message}</p>
           <form action={markMessage} className="row"><input type="hidden" name="id" value={m.id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="handled" value={m.handledAt ? "false" : "true"} />
             <button className="btn outline small">{m.handledAt ? "Move back to waiting" : "Mark handled"}</button>

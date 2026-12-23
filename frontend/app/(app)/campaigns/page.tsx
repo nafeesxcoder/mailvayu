@@ -20,7 +20,7 @@ export default async function Campaigns({ searchParams }: PageProps<"/campaigns"
         <section className="panel empty">
           <EmptyArt name="campaign" />
           <h2>No campaigns yet</h2>
-          <p>Write an email, choose a list and the email IDs to send from. MailVanta shares the sending between them.</p>
+          <p>Write an email, choose a list and the email IDs to send from. MailVayu shares the sending between them.</p>
           <Link className="btn" href="/campaigns/new"><Icon name="plus" />New campaign</Link>
         </section>
       ) : <section className="panel flush"><CampaignTable rows={rows.map(toRow)} /></section>}

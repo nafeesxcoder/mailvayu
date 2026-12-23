@@ -240,7 +240,7 @@ export async function sendPasswordReset(viewer: Viewer, id: unknown): Promise<Re
   const token = await issueToken(id, "reset_password");
   await sendAccountMail({
     to: u.email, subject: "Reset your password", button: "Choose a new password", url: appUrl(`/reset-password?token=${token}`),
-    text: "MailVanta support sent you this link so you can choose a new password.", after: "The link works once and expires in 1 hour. If you didn’t ask for this, ignore this email and your password stays the same.",
+    text: "MailVayu support sent you this link so you can choose a new password.", after: "The link works once and expires in 1 hour. If you didn’t ask for this, ignore this email and your password stays the same.",
   });
   await audit(viewer, "send password reset", "user", id, u.email);
   return { done: `A password reset link was emailed to ${u.email}.` };
@@ -329,7 +329,7 @@ export async function deleteWorkspace(viewer: Viewer, id: unknown, confirmName: 
 export async function setAccountPaused(viewer: Viewer, accountId: unknown, paused: boolean): Promise<Result> {
   guard(viewer);
   if (!ok(accountId)) return { error: "No such email ID." };
-  const [a] = await db.update(sendingAccounts).set({ status: paused ? "paused" : "active", lastError: paused ? "Paused by MailVanta support." : null })
+  const [a] = await db.update(sendingAccounts).set({ status: paused ? "paused" : "active", lastError: paused ? "Paused by MailVayu support." : null })
     .where(eq(sendingAccounts.id, accountId)).returning({ email: sendingAccounts.email, workspaceId: sendingAccounts.workspaceId });
   if (!a) return { error: "No such email ID." };
   await audit(viewer, paused ? "pause email ID" : "resume email ID", "workspace", a.workspaceId, a.email);

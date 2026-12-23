@@ -15,14 +15,14 @@ export default async function NewAccount({ searchParams }: PageProps<"/accounts/
   return (
     <div className="narrow">
       <header className="page-head"><div><Link className="link back" href="/accounts"><Icon name="back" size={16} />Email accounts</Link><h1>Connect email ID</h1>
-        <p>MailVanta checks the login before saving. Nothing is sent.</p></div></header>
+        <p>MailVayu checks the login before saving. Nothing is sent.</p></div></header>
       {usage.left === 0
         ? <section className="panel empty"><h2>Plan limit reached</h2><p>The {usage.plan.name} plan allows {usage.plan.maxAccounts} email IDs. Upgrade your plan to connect more.</p><Link className="btn outline" href="/accounts">Back to email accounts</Link></section>
         : <>
           {typeof sp.error === "string" && <p className="notice bad" role="alert">{sp.error.slice(0, 300)}</p>}
           {(google || microsoft) && <section className="panel oauth">
             <h2>Sign in instead of a password</h2>
-            <p className="fine">Quickest and safest for Gmail, Google Workspace and Microsoft 365. MailVanta gets permission to send and read mail for that address only, and you can remove it any time from your Google or Microsoft account.</p>
+            <p className="fine">Quickest and safest for Gmail, Google Workspace and Microsoft 365. MailVayu gets permission to send and read mail for that address only, and you can remove it any time from your Google or Microsoft account.</p>
             <div className="row">
               {google && <a className="btn outline" href="/api/oauth/google/start">Sign in with Google</a>}
               {microsoft && <a className="btn outline" href="/api/oauth/microsoft/start">Sign in with Microsoft</a>}

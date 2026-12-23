@@ -67,7 +67,7 @@ describe("email accounts", { concurrency: 4 }, () => {
     const sent = await b.submit(`/accounts/${id}`, { to: "me@acme.test" });
     assert.match(sent.text, /Test email sent to me@acme\.test/);
     const mail = await t.until(() => t.inbox().messages.find((m) => m.to === "me@acme.test"), "test email");
-    assert.equal(mail.subject, "MailVanta test email");
+    assert.equal(mail.subject, "MailVayu test email");
     assert.equal(mail.fromHeader, "Rahul from Acme");
 
     assert.match((await b.submit(`/accounts/${id}`, {}, { pick: ">Check connection<" })).text, /is working/);

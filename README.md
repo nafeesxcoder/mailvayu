@@ -1,4 +1,4 @@
-# MailVanta
+# MailVayu
 
 Premium email campaign management. Next.js, TypeScript, PostgreSQL, Drizzle ORM.
 
@@ -41,7 +41,7 @@ Run every command from this folder.
 3. `npm run services` and leave it running. It starts PostgreSQL, applies migrations, opens a test inbox at http://localhost:8025 and runs the sending worker.
 4. In a second terminal: `npm run dev`, then open http://localhost:3000.
 
-Account emails go to the test inbox only. Real mail servers are refused unless `ALLOW_REAL_EMAIL=true`. Connecting a real email ID still works: MailVanta only logs in to check it, and sends nothing until real email is switched on.
+Account emails go to the test inbox only. Real mail servers are refused unless `ALLOW_REAL_EMAIL=true`. Connecting a real email ID still works: MailVayu only logs in to check it, and sends nothing until real email is switched on.
 
 ## Sending
 
@@ -49,7 +49,7 @@ Campaigns are sent by a background worker, never by the web app itself. Locally 
 
 ## Inbox
 
-For every email ID with IMAP set up, the worker reads INBOX and the spam folder every few minutes (the first read goes back 14 days). Replies are linked to the campaign email they answer, bounce reports put the address on the unsubscribe list, and replies sent from MailVanta stay in the same thread.
+For every email ID with IMAP set up, the worker reads INBOX and the spam folder every few minutes (the first read goes back 14 days). Replies are linked to the campaign email they answer, bounce reports put the address on the unsubscribe list, and replies sent from MailVayu stay in the same thread.
 
 ## Billing (Razorpay)
 
@@ -101,4 +101,4 @@ Then put HTTPS in front of port 3000 and set `APP_URL` to that address.
 | `npm run admin -- plan you@example.com pro` | Puts that owner's workspace on a plan (`trial`, `starter`, `pro`, `business`) until billing exists |
 | `npm run typecheck` | Checks types in both folders |
 | `npm run build`, then `npm test` | Runs the end-to-end auth tests (needs `npm run services`) |
-| `npm run brand` | Regenerates the logo files |
+| `npm run brand` | Rebuilds the MailVayu logos, loader, favicons, app icons and sharing image from `frontend/scripts/build-brand.mjs` |

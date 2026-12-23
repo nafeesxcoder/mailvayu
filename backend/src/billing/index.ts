@@ -59,7 +59,7 @@ export async function summary(workspaceId: string) {
 /** Creates a Razorpay subscription for the checkout. With trial: ₹1 now, the plan charges after TRIAL_DAYS. */
 export async function startCheckout(workspaceId: string, plan: unknown, trial: boolean) {
   const c = config();
-  if (!c.configured) return { error: "Online payments aren’t switched on yet. Ask MailVanta support to set your plan." };
+  if (!c.configured) return { error: "Online payments aren’t switched on yet. Ask MailVayu support to set your plan." };
   const p = z.enum(["starter", "pro", "business"]).safeParse(plan);
   if (!p.success) return { error: "Choose a plan." };
   const s = await summary(workspaceId);

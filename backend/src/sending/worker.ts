@@ -131,7 +131,7 @@ async function deliver({ recipient: r, account }: Claimed) {
   const [ws] = await db.select({ postalAddress: workspaces.postalAddress }).from(workspaces).where(eq(workspaces.id, r.workspaceId));
   const settings = { ...account, password: decrypt(account.passwordEnc) } as Settings;
   const mail = renderEmail(c, r, { postalAddress: ws.postalAddress, fromName: account.fromName });
-  const domain = account.email.split("@")[1] ?? "mailvanta.local";
+  const domain = account.email.split("@")[1] ?? "mailvayu.local";
   const messageId = `<${r.id}@${domain}>`;
 
   try {

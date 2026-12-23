@@ -87,7 +87,7 @@
 .empty .row { justify-content: center; }
 .empty > :is(.row, .btn) { margin-top: 10px; }
 .empty-art { width: min(164px, 100%); height: auto; }
-.empty:not(:has(.empty-art))::before { content: ""; height: 56px; width: 56px; background: url("/brand/icon.svg") center / contain no-repeat; margin-bottom: 4px; }
+.empty:not(:has(.empty-art))::before { content: ""; height: 48px; width: 72px; background: url("/brand/icon.svg") center / 100% auto no-repeat; margin-bottom: 4px; }
 
 /* Reporting */
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: var(--gap); }
@@ -323,7 +323,7 @@ progress::-moz-progress-bar { background: var(--blue); }
 }
 @media (max-width: 600px) {
   .sidebar { padding-inline: 16px; }
-  .sidebar-head img { max-width: 136px; object-fit: contain; }
+  .sidebar-head .brand-logo { max-width: 136px; }
   .sidebar nav a { gap: 8px; padding-inline: 8px; font-size: 13px; }
   .content { --pad: 17px; --gap: 14px; padding: 21px 16px 42px; }
   .page-head { margin-bottom: 20px; }

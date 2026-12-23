@@ -4,7 +4,7 @@ import { PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
 import { Icon, type IconName } from "@/components/Icon";
 import "../pages.css";
 
-export const metadata: Metadata = { title: "Features", description: "Everything MailVanta does: many email IDs per campaign, one inbox for replies, clean contact lists, paced sending, reports, teams and billing in rupees." };
+export const metadata: Metadata = { title: "Features", description: "Everything MailVayu does: many email IDs per campaign, one inbox for replies, clean contact lists, paced sending, reports, teams and billing in rupees." };
 
 const sections: { icon: IconName; title: string; points: string[] }[] = [
   { icon: "account", title: "Many email IDs, one campaign", points: [
@@ -29,7 +29,7 @@ const sections: { icon: IconName; title: string; points: string[] }[] = [
   { icon: "inbox", title: "One inbox for every reply", points: [
     "Replies from all your email IDs in one place, read from each mailbox over IMAP.",
     "The campaign email sits above the reply, like a thread in Gmail.",
-    "Reply from MailVanta in the same thread, write new emails and download attachments.",
+    "Reply from MailVayu in the same thread, write new emails and download attachments.",
     "Mark people as Interested, Meeting booked, Not now or Not interested, and filter by it.",
     "See the spam folder too, and move real mail back to the inbox.",
   ] },
@@ -62,7 +62,7 @@ export default function Features() {
       <section className="wrap page-hero">
         <p className="kicker">Features</p>
         <h1>Everything you need to reach more customers by email</h1>
-        <p>MailVanta handles the careful parts of email outreach, from sharing sends across your email IDs to keeping every reply in one inbox.</p>
+        <p>MailVayu handles the careful parts of email outreach, from sharing sends across your email IDs to keeping every reply in one inbox.</p>
       </section>
       <section className="wrap detail-grid">
         {sections.map((s) => (

@@ -35,7 +35,7 @@ export const workspaces = pgTable("workspaces", {
   trialEndsAt: at("trial_ends_at"),
   currentPeriodEnd: at("current_period_end"),
   cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
-  /** Why MailVanta paused this workspace, shown to its members. */
+  /** Why MailVayu paused this workspace, shown to its members. */
   pausedReason: text("paused_reason"),
   /** Printed in every campaign email, as US and Indian rules expect. */
   postalAddress: text("postal_address").notNull().default(""),
@@ -256,7 +256,7 @@ export const inboxMessages = pgTable("inbox_messages", {
   workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   accountId: uuid("account_id").notNull().references(() => sendingAccounts.id, { onDelete: "cascade" }),
   folder: mailFolder("folder").notNull(),
-  /** IMAP UID in its folder; null for replies sent from MailVanta. */
+  /** IMAP UID in its folder; null for replies sent from MailVayu. */
   uid: integer("uid"),
   messageId: text("message_id"),
   inReplyTo: text("in_reply_to"),

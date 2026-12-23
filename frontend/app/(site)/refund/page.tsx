@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
 import "../pages.css";
 
-export const metadata: Metadata = { title: "Refund and cancellation policy", description: "How cancelling and refunds work for MailVanta plans and the ₹1 trial." };
+export const metadata: Metadata = { title: "Refund and cancellation policy", description: "How cancelling and refunds work for MailVayu plans and the ₹1 trial." };
 
 export default async function Refund() {
   await connection();
@@ -37,7 +37,7 @@ export default async function Refund() {
         <p>Approved refunds go back to the original card or UPI account through Razorpay within 5 to 7 working days. Your bank may take a few more days to show it.</p>
 
         <h2>Delivery of the service</h2>
-        <p>MailVanta is an online service. There is nothing to ship: your plan is active as soon as the payment succeeds, and the {PLANS.trial.name.toLowerCase()} starts as soon as the ₹1 payment is confirmed.</p>
+        <p>MailVayu is an online service. There is nothing to ship: your plan is active as soon as the payment succeeds, and the {PLANS.trial.name.toLowerCase()} starts as soon as the ₹1 payment is confirmed.</p>
 
         <h2>Ask for a refund</h2>
         <p>Write to {contact} with your account email and the payment date. We reply within 2 working days.</p>

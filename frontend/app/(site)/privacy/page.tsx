@@ -4,7 +4,7 @@ import { company } from "@mailvanta/backend/site";
 import { connection } from "next/server";
 import "../pages.css";
 
-export const metadata: Metadata = { title: "Privacy policy", description: "What personal data MailVanta collects, why, and your rights." };
+export const metadata: Metadata = { title: "Privacy policy", description: "What personal data MailVayu collects, why, and your rights." };
 
 export default async function Privacy() {
   await connection();
@@ -15,12 +15,12 @@ export default async function Privacy() {
       <section className="wrap page-hero"><p className="kicker">Legal</p><h1>Privacy policy</h1></section>
       <section className="wrap doc">
         <p className="fine">Last updated {c.updated}</p>
-        <p>This policy explains how {c.legalName} (“MailVanta”, “we”) handles personal data. It follows India’s Digital Personal Data Protection Act, 2023 and the Information Technology Act, 2000.</p>
+        <p>This policy explains how {c.legalName} (“MailVayu”, “we”) handles personal data. It follows India’s Digital Personal Data Protection Act, 2023 and the Information Technology Act, 2000.</p>
 
         <h2>Two kinds of data</h2>
         <ul>
           <li><b>Your account data:</b> your name, email, password (stored only as a one-way hash), workspace details, billing status and how you use the app. We decide how this is used.</li>
-          <li><b>Data you put into MailVanta:</b> your contacts, campaigns, connected email IDs and mail. You decide how it is used; we process it only to run the service for you.</li>
+          <li><b>Data you put into MailVayu:</b> your contacts, campaigns, connected email IDs and mail. You decide how it is used; we process it only to run the service for you.</li>
         </ul>
 
         <h2>What we collect and why</h2>
@@ -34,7 +34,7 @@ export default async function Privacy() {
         </ul>
 
         <h2>Who we share it with</h2>
-        <p>We do not sell personal data. We share it only with service providers that help us run MailVanta (hosting, database, payment processing by Razorpay, and email delivery through the providers you connect), under agreements that protect it, or when the law requires.</p>
+        <p>We do not sell personal data. We share it only with service providers that help us run MailVayu (hosting, database, payment processing by Razorpay, and email delivery through the providers you connect), under agreements that protect it, or when the law requires.</p>
 
         <h2>How long we keep it</h2>
         <p>While your account is open. After it is closed, we delete your data within 30 days, except billing records we must keep by law. People who unsubscribe stay on your unsubscribe list so they are never emailed again.</p>

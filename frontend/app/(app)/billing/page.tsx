@@ -26,14 +26,14 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
     active: { badge: "Active", text: s.cancelAtPeriodEnd ? `Cancelled. Your plan works until ${day(s.currentPeriodEnd)} and won’t renew.` : `Renews on ${day(s.currentPeriodEnd)} at ${inr(current.monthly)} plus GST.` },
     past_due: { badge: "Payment failed", text: "The last payment didn’t go through, so sending is stopped. Razorpay retries automatically; update your payment method from the link in their email." },
     cancelled: { badge: "Paused", text: "Your subscription has ended. Choose a plan to send again." },
-    manual: { badge: "Active", text: `Your ${current.name} plan was set up by MailVanta.` },
+    manual: { badge: "Active", text: `Your ${current.name} plan was set up by MailVayu.` },
   }[s.status];
 
   return (
     <div className="narrow wide-ish">
       <PageHead title="Billing" text="Your plan and payments. Prices are per month, plus 18% GST." />
       <Done text={done} />
-      {!s.configured && <p className="notice">Online payments aren’t switched on for this MailVanta yet, so plans are set by MailVanta for now.</p>}
+      {!s.configured && <p className="notice">Online payments aren’t switched on yet. MailVayu support can set up your plan.</p>}
       <section className="panel plan-now">
         <div className="between"><h2>{s.status === "none" ? "No plan yet" : `${current.name} plan`}</h2><Badge>{status.badge}</Badge></div>
         <p>{status.text}</p>
@@ -66,7 +66,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
         })}
       </div>
       {!canManage && <p className="fine">Only the workspace owner or an admin can change the plan.</p>}
-      <p className="fine">Payments are handled by Razorpay. MailVanta never sees your card or UPI details. GST invoices come from Razorpay by email.</p>
+      <p className="fine">Payments are handled by Razorpay. MailVayu never sees your card or UPI details. GST invoices come from Razorpay by email.</p>
     </div>
   );
 }

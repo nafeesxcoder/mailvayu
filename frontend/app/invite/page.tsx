@@ -33,7 +33,7 @@ export default async function Invite({ searchParams }: PageProps<"/invite">) {
             <Link className="btn outline" href="/register">Create an account</Link>
           </div>
         )}
-        {!user && <p className="fine">New to MailVanta? Create an account with {info.email}, confirm it, then open this link again.</p>}
+        {!user && <p className="fine">New to MailVayu? Create an account with {info.email}, confirm it, then open this link again.</p>}
       </>}
     </main>
   );

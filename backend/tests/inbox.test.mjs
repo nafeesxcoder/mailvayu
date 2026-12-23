@@ -1,5 +1,5 @@
 // End-to-end tests for the inbox. A Hoodiecrow IMAP server plays the mailbox (with a Spam folder like Gmail's),
-// and the local test SMTP server receives what MailVanta sends.
+// and the local test SMTP server receives what MailVayu sends.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { after, before, describe, test } from "node:test";

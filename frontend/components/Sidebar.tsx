@@ -47,7 +47,7 @@ export function Sidebar({ name, workspace, isAdmin, unread = 0, workspaces = [],
   return (
     <aside className="sidebar" onKeyDown={(e) => { if (open && e.key === "Escape") { setOpen(false); menuButton.current?.focus(); } }}>
       <div className="sidebar-head">
-        <Link href="/dashboard" onClick={() => setOpen(false)}><Logo height={35} /></Link>
+        <Link href="/dashboard" onClick={() => setOpen(false)}><Logo variant="sidebar" /></Link>
         <button ref={menuButton} className="nav-toggle" aria-expanded={open} aria-controls="workspace-menu" aria-label={open ? "Close menu" : "Open menu"} onClick={() => setOpen(!open)}>
           <Icon name={open ? "close" : "menu"} size={23} />
         </button>

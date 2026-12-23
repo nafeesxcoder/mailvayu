@@ -17,7 +17,7 @@ export default async function Accounts({ searchParams }: PageProps<"/accounts">)
 
   return (
     <>
-      <PageHead title="Email accounts" text="The email IDs MailVanta sends from. Campaigns are shared between the connected ones."
+      <PageHead title="Email accounts" text="The email IDs MailVayu sends from. Campaigns are shared between the connected ones."
         action={full ? <span className="fine">Plan limit reached</span> : accounts.length > 0 && <Link className="btn" href="/accounts/new"><Icon name="plus" />Connect email ID</Link>} />
       <Done text={done} />
       <section className="panel usage">

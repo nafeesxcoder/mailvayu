@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { ContactForm } from "@/components/ContactForm";
 import "../pages.css";
 
-export const metadata: Metadata = { title: "Contact us", description: "Questions about MailVanta, help setting up, or plans for your agency. We reply within one working day." };
+export const metadata: Metadata = { title: "Contact us", description: "Questions about MailVayu, help setting up, or plans for your agency. We reply within one working day." };
 
 export default async function Contact() {
   await connection();
