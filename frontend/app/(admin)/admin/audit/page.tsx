@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { auditEntries } from "@mailvanta/backend/admin";
-import { AdminNav, dateTime } from "@/components/admin/AdminNav";
+import { dateTime } from "@/components/admin/AdminNav";
 import { PageHead } from "@/components/ui";
 import { adminTitle } from "@/lib/admin/title";
 import { requirePlatformAdmin } from "@/lib/auth/session";
@@ -13,7 +13,6 @@ export default async function Audit() {
   return (
     <>
       <PageHead title="Admin" text="Every change made by a platform admin, newest first." />
-      <AdminNav current="/admin/audit" />
       <section className="panel flush">
         {rows.length === 0 ? <div className="empty"><h2>No admin changes yet</h2></div> : (
           <div className="table-wrap" tabIndex={0} role="region" aria-label="Audit log"><table className="records">

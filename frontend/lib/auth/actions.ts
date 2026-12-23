@@ -52,8 +52,8 @@ export async function register(_: FormState, form: FormData) {
 
 /** Opens the dashboard if the backend started a session, otherwise shows its message on the form. */
 /** Only paths inside the app, never another site ("//evil.example" or "https://..."). */
-function safeNext(value: unknown) {
-  return typeof value === "string" && /^\/(invite|dashboard|inbox|campaigns|contacts|accounts|billing|settings|team|admin)([/?]|$)/.test(value) && !value.startsWith("//") ? value : "/dashboard";
+function safeNext(value: unknown, fallback: string) {
+  return typeof value === "string" && /^\/(invite|dashboard|inbox|campaigns|contacts|accounts|billing|settings|team|admin)([/?]|$)/.test(value) && !value.startsWith("//") ? value : fallback;
 }
 
 async function enter({ session, ...result }: Awaited<ReturnType<typeof auth.login>>, next?: unknown) {
@@ -61,7 +61,9 @@ async function enter({ session, ...result }: Awaited<ReturnType<typeof auth.logi
   if (!session) return result;
   await startSession(session);
   after(() => auth.deleteExpired().catch((e) => logFailure("Cleanup", e)));
-  redirect(safeNext(next));
+  // The owner lands on the admin panel; everyone else on their workspace.
+  const user = await auth.userForSession(session.token);
+  redirect(safeNext(next, user?.isPlatformAdmin ? "/admin" : "/dashboard"));
 }
 
 export async function login(_: FormState, form: FormData) {

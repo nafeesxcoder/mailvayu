@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { overview } from "@mailvanta/backend/admin";
-import { AdminNav, dateTime } from "@/components/admin/AdminNav";
+import { dateTime } from "@/components/admin/AdminNav";
 import { Done } from "@/components/contacts/ContactsNav";
 import { Badge, num, PageHead, pct, Stats } from "@/components/ui";
 import { adminTitle } from "@/lib/admin/title";
@@ -16,7 +16,6 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
   return (
     <>
       <PageHead title="Admin" text="Everything happening on MailVayu." />
-      <AdminNav current="/admin" />
       <Done text={done} />
       {o.messagesWaiting > 0 && <p className="notice"><Link href="/admin/messages">{o.messagesWaiting} website {o.messagesWaiting === 1 ? "message is" : "messages are"} waiting for a reply.</Link></p>}
       {!workerOk && <p className="notice bad">The sending worker hasn’t run {o.workerAt ? `since ${dateTime(o.workerAt)}` : "yet"}. Campaigns and inbox reading are stopped until it runs (npm run worker).</p>}

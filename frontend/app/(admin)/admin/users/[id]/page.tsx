@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { userDetail } from "@mailvanta/backend/admin";
-import { AdminNav, billingLabel, dateOnly, dateTime } from "@/components/admin/AdminNav";
+import { billingLabel, dateOnly, dateTime } from "@/components/admin/AdminNav";
 import { ConfirmButton } from "@/components/contacts/forms";
 import { Done } from "@/components/contacts/ContactsNav";
 import { Icon } from "@/components/Icon";
@@ -26,7 +26,6 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
     <>
       <header className="page-head"><div><Link className="link back" href="/admin/users"><Icon name="back" size={16} />Users</Link><h1>{u.name}</h1>
         <p><span className="fine">{u.email}</span> {u.disabledAt ? <Badge>Blocked</Badge> : u.confirmed ? <Badge>Active</Badge> : <Badge>Unconfirmed</Badge>} {u.isPlatformAdmin && <Badge>Admin</Badge>}</p></div></header>
-      <AdminNav current="/admin/users" />
       <Done text={done} />
 
       <div className="cols">

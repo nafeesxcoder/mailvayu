@@ -1,0 +1,56 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useRef, useState } from "react";
+import { logout } from "@/lib/auth/actions";
+import { Icon, type IconName } from "../Icon";
+import { Logo } from "../Logo";
+
+const items: { href: string; label: string; icon: IconName }[] = [
+  { href: "/admin", label: "Overview", icon: "dashboard" },
+  { href: "/admin/workspaces", label: "Workspaces", icon: "workspace" },
+  { href: "/admin/users", label: "Users", icon: "team" },
+  { href: "/admin/campaigns", label: "Live campaigns", icon: "megaphone" },
+  { href: "/admin/messages", label: "Messages", icon: "inbox" },
+  { href: "/admin/audit", label: "Audit log", icon: "clock" },
+];
+
+/** The owner's menu: only admin sections, no workspace pages. Uses the same look as the app sidebar. */
+export function AdminSidebar({ name, waiting = 0 }: { name: string; waiting?: number }) {
+  const path = usePathname();
+  const [open, setOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+  const current = (href: string) => (href === "/admin" ? path === "/admin" : path.startsWith(href));
+
+  return (
+    <aside className="sidebar" onKeyDown={(e) => { if (open && e.key === "Escape") { setOpen(false); menuButton.current?.focus(); } }}>
+      <div className="sidebar-head">
+        <Link href="/admin" onClick={() => setOpen(false)}><Logo variant="sidebar" /></Link>
+        <button ref={menuButton} className="nav-toggle" aria-expanded={open} aria-controls="admin-menu" aria-label={open ? "Close menu" : "Open menu"} onClick={() => setOpen(!open)}>
+          <Icon name={open ? "close" : "menu"} size={23} />
+        </button>
+      </div>
+      <div id="admin-menu" className={open ? "sidebar-body expanded" : "sidebar-body"}>
+        <div className="workspace">
+          <span><Icon name="admin" size={19} /></span>
+          <b>Owner admin</b>
+        </div>
+        <nav aria-label="Admin">
+          <h2>Admin</h2>
+          {items.map((item) => (
+            <Link key={item.href} href={item.href} aria-current={current(item.href) ? "page" : undefined} onClick={() => setOpen(false)}>
+              <Icon name={item.icon} /><span>{item.label}</span>
+              {item.href === "/admin/messages" && waiting > 0 && <span className="count" aria-label={`${waiting} waiting`}>{waiting > 99 ? "99+" : waiting}</span>}
+            </Link>
+          ))}
+        </nav>
+        <div className="sidebar-user">
+          <span className="avatar" aria-hidden="true">{initials}</span>
+          <b title={name}>{name}</b>
+          <form action={logout}><button aria-label="Log out" title="Log out"><Icon name="exit" size={19} /></button></form>
+        </div>
+      </div>
+    </aside>
+  );
+}

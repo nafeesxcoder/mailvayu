@@ -355,6 +355,13 @@ export async function addNote(viewer: Viewer, targetType: unknown, targetId: unk
 
 /* ---------- website messages ---------- */
 
+/** For the admin menu badge: website messages nobody has handled yet. */
+export async function messagesWaiting(viewer: Viewer) {
+  guard(viewer);
+  const [{ waiting }] = await db.select({ waiting: count() }).from(contactMessages).where(sql`${contactMessages.handledAt} is null`);
+  return waiting;
+}
+
 export async function contactInbox(viewer: Viewer, opts: { show?: string }) {
   guard(viewer);
   const open = opts.show !== "handled";

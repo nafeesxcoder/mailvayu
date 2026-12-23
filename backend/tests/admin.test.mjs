@@ -23,6 +23,18 @@ async function admin() {
 }
 
 describe("admin panel", { concurrency: 1 }, () => {
+  test("the owner logs in to the admin panel, which shows only admin sections", async () => {
+    const a = await admin();
+    const b = new t.Browser();
+    assert.equal((await b.submit("/login", { email: a.email, password: PASSWORD })).location, "/admin");
+    const again = await b.go("/login");
+    assert.match(again.location ?? again.text, /^\/admin$|NEXT_REDIRECT;replace;\/admin;/, "logged-in owner skips the login page");
+    const page = clean(await b.go("/admin"));
+    for (const href of ["/admin/workspaces", "/admin/users", "/admin/campaigns", "/admin/messages", "/admin/audit"]) assert.match(page, new RegExp(`href="${href}"`));
+    for (const href of ["/dashboard", "/inbox", "/campaigns", "/contacts", "/billing"]) assert.doesNotMatch(page, new RegExp(`href="${href}"`), `admin panel links to ${href}`);
+    assert.doesNotMatch(page, /Start your 7-day trial/);
+  });
+
   test("only platform admins can open any admin page", async () => {
     const u = await user();
     for (const path of ["/admin", "/admin/workspaces", "/admin/users", "/admin/campaigns", "/admin/audit", `/admin/workspaces/${u.ws}`]) {

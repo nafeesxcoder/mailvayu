@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { listUsers } from "@mailvanta/backend/admin";
-import { AdminNav, dateOnly, dateTime } from "@/components/admin/AdminNav";
+import { dateOnly, dateTime } from "@/components/admin/AdminNav";
 import { ConfirmButton } from "@/components/contacts/forms";
 import { Done } from "@/components/contacts/ContactsNav";
 import { Badge, PageHead } from "@/components/ui";
@@ -20,7 +20,6 @@ export default async function Users({ searchParams }: PageProps<"/admin/users">)
   return (
     <>
       <PageHead title="Admin" text="Everyone with a MailVayu account." />
-      <AdminNav current="/admin/users" />
       <Done text={sp.done} />
       <div className="between">
         <nav className="chips" aria-label="Filter">{([["", "All"], ["new", "New this week"], ["unconfirmed", "Unconfirmed"], ["blocked", "Blocked"], ["admins", "Admins"]] as const).map(([f, label]) => <Link key={f} href={`/admin/users${f ? `?f=${f}` : ""}`} aria-current={f === filter ? "page" : undefined}>{label}</Link>)}</nav>

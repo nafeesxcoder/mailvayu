@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { contactInbox } from "@mailvanta/backend/admin";
 import { TOPICS } from "@mailvanta/backend/site";
-import { AdminNav, dateTime } from "@/components/admin/AdminNav";
+import { dateTime } from "@/components/admin/AdminNav";
 import { Done } from "@/components/contacts/ContactsNav";
 import { Badge, PageHead } from "@/components/ui";
 import { adminTitle } from "@/lib/admin/title";
@@ -20,7 +20,6 @@ export default async function Messages({ searchParams }: PageProps<"/admin/messa
   return (
     <>
       <PageHead title="Admin" text="Messages from the website’s contact form. Reply by email, then mark them handled." />
-      <AdminNav current="/admin/messages" />
       <Done text={sp.done} />
       <nav className="chips" aria-label="Show"><Link href="/admin/messages" aria-current={show === "waiting" ? "page" : undefined}>Waiting ({waiting})</Link><Link href="/admin/messages?show=handled" aria-current={show === "handled" ? "page" : undefined}>Handled</Link></nav>
       {rows.length === 0 ? <section className="panel empty"><h2>{show === "waiting" ? "Nothing waiting" : "Nothing handled yet"}</h2><p>New messages from the Contact page appear here.</p></section> : rows.map((m) => (

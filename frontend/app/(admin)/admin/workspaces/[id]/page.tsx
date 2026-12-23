@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { notesFor, workspaceDetail } from "@mailvanta/backend/admin";
-import { AdminNav, billingLabel, dateOnly, dateTime } from "@/components/admin/AdminNav";
+import { billingLabel, dateOnly, dateTime } from "@/components/admin/AdminNav";
 import { statusLabel } from "@/components/accounts/labels";
 import { ConfirmButton } from "@/components/contacts/forms";
 import { Done } from "@/components/contacts/ContactsNav";
@@ -27,7 +27,6 @@ export default async function WorkspaceAdmin({ params, searchParams }: PageProps
     <>
       <header className="page-head"><div><Link className="link back" href="/admin/workspaces"><Icon name="back" size={16} />Workspaces</Link><h1>{ws.name}</h1>
         <p><Badge>{ws.status === "paused" ? "Paused" : "Active"}</Badge> <span className="fine">{ws.plan[0].toUpperCase() + ws.plan.slice(1)} plan · {billingLabel[ws.billingStatus]} · created {dateOnly(ws.createdAt)}</span></p></div></header>
-      <AdminNav current="/admin/workspaces" />
       <Done text={done} />
       {ws.status === "paused" && <p className="notice bad">Paused: {ws.pausedReason}</p>}
       <Stats items={[["Sent, 30 days", num(s.sent)], ["Bounced", pct(s.bounced, s.sent)], ["Unsubscribed", pct(s.unsubscribed, s.sent)], ["Replied", pct(s.replied, s.sent)]]} />

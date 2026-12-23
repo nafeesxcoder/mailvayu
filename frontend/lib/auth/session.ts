@@ -24,6 +24,9 @@ export const currentUser = cache(async () => {
   return token ? auth.userForSession(token) : null;
 });
 
+/** Where a logged-in person starts: the admin panel for the owner, their workspace for everyone else. */
+export const homeFor = (user: { isPlatformAdmin: boolean }) => (user.isPlatformAdmin ? "/admin" : "/dashboard");
+
 /** Call this in every app page and action. Layouts don't re-run on navigation, so a check there isn't enough. */
 export async function requireUser() {
   const user = await currentUser();

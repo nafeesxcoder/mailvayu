@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { listWorkspaces } from "@mailvanta/backend/admin";
-import { AdminNav, billingLabel, dateOnly } from "@/components/admin/AdminNav";
+import { billingLabel, dateOnly } from "@/components/admin/AdminNav";
 import { Badge, num, PageHead, pct } from "@/components/ui";
 import { adminTitle } from "@/lib/admin/title";
 import { requirePlatformAdmin } from "@/lib/auth/session";
@@ -18,7 +18,6 @@ export default async function Workspaces({ searchParams }: PageProps<"/admin/wor
   return (
     <>
       <PageHead title="Admin" text="Every workspace on MailVayu." />
-      <AdminNav current="/admin/workspaces" />
       <nav className="chips" aria-label="Filter">{FILTERS.map(([f, label]) => <Link key={f} href={`/admin/workspaces${f ? `?f=${f}` : ""}`} aria-current={f === filter ? "page" : undefined}>{label}</Link>)}</nav>
       <form className="toolbar" role="search">
         {filter && <input type="hidden" name="f" value={filter} />}
