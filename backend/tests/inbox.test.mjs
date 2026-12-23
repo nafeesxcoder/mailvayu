@@ -45,7 +45,7 @@ async function setup(people) {
   const [{ id: listId }] = await q("select id from lists where workspace_id = $1", [ws]);
   const email = `sales${++n}@acme.test`;
   const box = await mailbox(email);
-  const res = await u.b.submit("/accounts/new", { provider: "custom", email, fromName: "Rahul", password: "pw", dailyLimit: "50", smtpHost: "localhost", smtpPort: String(SMTP), smtpSecurity: "none", imapHost: "localhost", imapPort: String(box.port), imapSecurity: "none" });
+  const res = await u.b.submit("/accounts/new", { provider: "custom", inUse: "yes", email, fromName: "Rahul", password: "pw", dailyLimit: "50", smtpHost: "localhost", smtpPort: String(SMTP), smtpSecurity: "none", imapHost: "localhost", imapPort: String(box.port), imapSecurity: "none" });
   assert.equal(res.status, 303, "connected with IMAP: " + clean(res).match(/notice bad[^>]*>([^<]*)/)?.[1]);
   const [account] = await q("select * from sending_accounts where workspace_id = $1", [ws]);
   return { ...u, ws, listId, email, box, accountId: account.id };

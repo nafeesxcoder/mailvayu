@@ -2,9 +2,9 @@
 import pg from "pg";
 
 const [action, email, plan] = process.argv.slice(2);
-const PLANS = ["trial", "starter", "pro", "business"];
+const PLANS = ["trial", "starter", "growth", "pro", "max"];
 if (!["grant", "revoke", "plan"].includes(action) || !email || (action === "plan" && !PLANS.includes(plan))) {
-  console.error("Usage: npm run admin -- grant|revoke <email>\n       npm run admin -- plan <owner email> trial|starter|pro|business");
+  console.error("Usage: npm run admin -- grant|revoke <email>\n       npm run admin -- plan <owner email> trial|starter|growth|pro|max");
   process.exit(1);
 }
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });

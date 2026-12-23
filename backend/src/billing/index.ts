@@ -11,14 +11,14 @@ import { and, eq, sql } from "drizzle-orm";
 import * as z from "zod";
 import { db } from "../db/index.ts";
 import { billingEvents, workspaces } from "../db/schema.ts";
-import { PLANS, TRIAL_DAYS, type PlanId } from "../plans.ts";
+import { PLANS, SALE_PLAN_IDS, TRIAL_DAYS, TRIAL_PLAN, type SalePlanId } from "../plans.ts";
 
 export type Result = { error?: string; done?: string };
-type Paid = Exclude<PlanId, "trial">;
+type Paid = SalePlanId;
 
 export function config() {
   const env = process.env;
-  const planIds: Record<Paid, string> = { starter: env.RAZORPAY_PLAN_STARTER ?? "", pro: env.RAZORPAY_PLAN_PRO ?? "", business: env.RAZORPAY_PLAN_BUSINESS ?? "" };
+  const planIds: Record<Paid, string> = { starter: env.RAZORPAY_PLAN_STARTER ?? "", growth: env.RAZORPAY_PLAN_GROWTH ?? "", pro: env.RAZORPAY_PLAN_PRO ?? "", max: env.RAZORPAY_PLAN_MAX ?? "" };
   const keyId = env.RAZORPAY_KEY_ID ?? "", keySecret = env.RAZORPAY_KEY_SECRET ?? "", webhookSecret = env.RAZORPAY_WEBHOOK_SECRET ?? "";
   return { keyId, keySecret, webhookSecret, planIds, api: (env.RAZORPAY_API_BASE ?? "https://api.razorpay.com/v1").replace(/\/$/, ""), configured: Boolean(keyId && keySecret && webhookSecret && Object.values(planIds).every(Boolean)) };
 }
@@ -60,7 +60,8 @@ export async function summary(workspaceId: string) {
 export async function startCheckout(workspaceId: string, plan: unknown, trial: boolean) {
   const c = config();
   if (!c.configured) return { error: "Online payments aren’t switched on yet. Ask MailVayu support to set your plan." };
-  const p = z.enum(["starter", "pro", "business"]).safeParse(plan);
+  // A trial always turns into the trial plan, whatever was clicked.
+  const p = z.enum(SALE_PLAN_IDS).safeParse(trial ? TRIAL_PLAN : plan);
   if (!p.success) return { error: "Choose a plan." };
   const s = await summary(workspaceId);
   if (s.status === "active" || (s.status === "trialing" && s.subscriptionId)) return { error: "You already have a plan. Change it below instead." };
@@ -87,7 +88,7 @@ export async function confirmCheckout(workspaceId: string, input: { paymentId?: 
   const trial = (sub.notes as Record<string, string> | undefined)?.trial === "yes";
   await db.update(workspaces).set(trial
     ? { billingStatus: "trialing", plan: "trial", trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 86_400_000) }
-    : { billingStatus: "active", plan: w.pendingPlan ?? "pro", pendingPlan: null, currentPeriodEnd: sub.current_end ? new Date(Number(sub.current_end) * 1000) : null }).where(eq(workspaces.id, workspaceId));
+    : { billingStatus: "active", plan: w.pendingPlan ?? TRIAL_PLAN, pendingPlan: null, currentPeriodEnd: sub.current_end ? new Date(Number(sub.current_end) * 1000) : null }).where(eq(workspaces.id, workspaceId));
   return { done: trial ? `Your ${TRIAL_DAYS}-day trial has started.` : "Payment received. Your plan is active." };
 }
 
@@ -102,7 +103,7 @@ export async function cancel(workspaceId: string): Promise<Result> {
 }
 
 export async function changePlan(workspaceId: string, plan: unknown): Promise<Result> {
-  const p = z.enum(["starter", "pro", "business"]).safeParse(plan);
+  const p = z.enum(SALE_PLAN_IDS).safeParse(plan);
   if (!p.success) return { error: "Choose a plan." };
   const s = await summary(workspaceId);
   if (!s.subscriptionId || s.status !== "active") return { error: "You can change plans once your subscription is active." };

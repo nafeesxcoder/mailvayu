@@ -32,7 +32,7 @@ async function setup({ people, limits = [50], postal = true }) {
   await u.b.submit("/contacts/import", { file: new File([csv], "p.csv", { type: "text/csv" }), consentSource: "Existing customer", newList: "Leads" });
   const [{ id: listId }] = await q("select id from lists where workspace_id = $1 and name = 'Leads'", [ws]);
   for (const limit of limits) {
-    const res = await u.b.submit("/accounts/new", { provider: "custom", email: `id${++n}@acme.test`, fromName: "Rahul", password: "pw", dailyLimit: String(limit), smtpHost: "localhost", smtpPort: String(SMTP), smtpSecurity: "none", imapHost: "", imapPort: "", imapSecurity: "ssl" });
+    const res = await u.b.submit("/accounts/new", { provider: "custom", inUse: "yes", email: `id${++n}@acme.test`, fromName: "Rahul", password: "pw", dailyLimit: String(limit), smtpHost: "localhost", smtpPort: String(SMTP), smtpSecurity: "none", imapHost: "", imapPort: "", imapSecurity: "ssl" });
     assert.equal(res.status, 303, "email ID connected");
   }
   const accounts = (await q("select id, email from sending_accounts where workspace_id = $1 order by created_at", [ws]));

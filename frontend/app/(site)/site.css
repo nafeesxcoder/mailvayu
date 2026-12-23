@@ -122,7 +122,8 @@
 .sample-sheet h3 { margin: 24px 0 18px; font-size: 22px; }
 .sample-sheet p { color: var(--muted); margin-bottom: 8px; }
 .sample-sheet b { background: var(--blue); color: white; padding: 10px 14px; border-radius: 8px; margin-top: 14px; }
-.mini-plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin: 40px 0 20px; }
+.mini-plans { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin: 40px 0 20px; }
+@media (max-width: 1080px) { .mini-plans { grid-template-columns: repeat(2, 1fr); } }
 .mini-plan { display: grid; text-align: left; gap: 10px; padding: 28px; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
 .mini-plan:hover { border-color: var(--blue); }
 .mini-plan .icon { color: var(--blue); }

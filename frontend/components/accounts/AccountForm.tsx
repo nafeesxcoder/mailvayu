@@ -3,11 +3,11 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { recheckAccount, saveAccount, sendTestEmail, type ActionState } from "@/lib/accounts/actions";
 
-type Provider = "gmail" | "google_workspace" | "microsoft" | "zoho" | "custom";
+type Provider = "gmail" | "outlook" | "yahoo" | "google_workspace" | "microsoft" | "zoho" | "custom";
 type Preset = { label: string; daily: number; maxDaily: number; help: string };
 type Account = {
   id: string; fromName: string; email: string; provider: Provider; username: string;
-  smtpHost: string; smtpPort: number; smtpSecurity: string; imapHost: string | null; imapPort: number | null; imapSecurity: string | null; dailyLimit: number;
+  smtpHost: string; smtpPort: number; smtpSecurity: string; imapHost: string | null; imapPort: number | null; imapSecurity: string | null; dailyLimit: number; warmupStartedAt?: Date | string | null;
   authType?: "password" | "oauth";
 };
 
@@ -47,7 +47,7 @@ export function AccountForm({ presets, account, dailyCap }: { presets: Record<Pr
         <label>Sender name<input name="fromName" required maxLength={80} placeholder="Rahul from Acme" defaultValue={v("fromName") ?? account?.fromName} {...invalid(state, "fromName")} /><Problem state={state} name="fromName" /><small>What people see in their inbox</small></label>
       </div>
       {account?.authType === "oauth" ? <p className="notice">Connected by signing in with {account.provider === "microsoft" ? "Microsoft" : "Google"}. <a className="link" href={`/api/oauth/${account.provider === "microsoft" ? "microsoft" : "google"}/start?hint=${encodeURIComponent(account.email)}`}>Sign in again</a> if it stops working.</p> : <div className="field">
-        <label htmlFor="password">{provider === "gmail" || provider === "google_workspace" ? "App Password" : "Password or App Password"}</label>
+        <label htmlFor="password">{provider === "gmail" || provider === "google_workspace" || provider === "yahoo" ? "App Password" : "Password or App Password"}</label>
         <div className="password">
           <input id="password" name="password" type={shown ? "text" : "password"} maxLength={500} autoComplete="new-password" required={!account} placeholder={account ? "Leave empty to keep the saved password" : undefined} {...invalid(state, "password")} />
           <button type="button" aria-label={shown ? "Hide password" : "Show password"} onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</button>
@@ -58,8 +58,18 @@ export function AccountForm({ presets, account, dailyCap }: { presets: Record<Pr
       <label>Daily sending limit
         <input name="dailyLimit" type="number" min={1} max={max} required defaultValue={v("dailyLimit") ?? account?.dailyLimit ?? Math.min(preset.daily, max)} key={provider} {...invalid(state, "dailyLimit")} />
         <Problem state={state} name="dailyLimit" />
-        <small>Up to {max.toLocaleString("en-US")} a day. Start a new email ID low, around {Math.min(preset.daily, max)}, and raise it slowly over 2–4 weeks so mail doesn’t land in spam.</small>
+        <small>Up to {max.toLocaleString("en-US")} a day for {preset.label}. This keeps the ID out of spam.</small>
       </label>
+
+      <fieldset className="checks">
+        <legend>Is this email ID already in regular use?</legend>
+        <label><input type="radio" name="inUse" value="yes" required defaultChecked={(v("inUse") ?? (account ? (account.warmupStartedAt ? "no" : "yes") : undefined)) === "yes"} />
+          Yes, it has been in use for a month or more. Start at the full daily limit.</label>
+        <label><input type="radio" name="inUse" value="no" defaultChecked={(v("inUse") ?? (account ? (account.warmupStartedAt ? "no" : "yes") : undefined)) === "no"} />
+          No, it’s new. Warm it up safely: 40% of the limit in week one, 70% in week two, then all of it.</label>
+        <Problem state={state} name="inUse" />
+        <small>New email IDs that send their full limit from day one often get blocked by Gmail, Outlook and Yahoo.</small>
+      </fieldset>
 
       <details className="advanced" open={custom || undefined}>
         <summary>{custom ? "Server settings" : "Advanced settings"}</summary>

@@ -67,11 +67,22 @@ describe("admin panel", { concurrency: 1 }, () => {
     assert.match(clean(await o.b.go("/dashboard")), /MailVayu has paused this workspace[\s\S]*Too many bounces/);
     assert.match(done(await a.b.submit(page, {}, { pick: ">Resume workspace<" })), /Workspace resumed/);
 
-    assert.match(done(await a.b.submit(page, { plan: "business" }, { pick: 'name="plan"' })), /Plan set to Business/);
-    assert.deepEqual(await q("select plan, billing_status from workspaces where id = $1", [o.ws]), [{ plan: "business", billing_status: "manual" }]);
+    assert.match(done(await a.b.submit(page, { plan: "max" }, { pick: 'name="plan"' })), /Max is now free for this workspace/);
+    assert.deepEqual(await q("select plan, billing_status from workspaces where id = $1", [o.ws]), [{ plan: "max", billing_status: "manual" }]);
+    assert.match(clean(await o.b.go("/billing")), /Your Max plan is free, given by MailVayu/);
     const log = clean(await a.b.go("/admin/audit"));
-    for (const m of [/pause workspace/, /resume workspace/, /set plan/, /Too many bounces/]) assert.match(log, m);
-    assert.match(clean(await a.b.go(page)), /Admin history[\s\S]*set plan/);
+    for (const m of [/pause workspace/, /resume workspace/, /give free plan/, /Too many bounces/]) assert.match(log, m);
+    assert.match(clean(await a.b.go(page)), /Admin history[\s\S]*give free plan/);
+
+    // From the person's own page: give a free plan to their workspace, then take it away.
+    const family = await user();
+    const userPage = `/admin/users/${family.id}`;
+    assert.match(clean(await a.b.go(userPage)), /Free plan[\s\S]*Give free plan/);
+    assert.match(done(await a.b.submit(userPage, { plan: "growth" }, { pick: 'name="workspaceId"' })), /Growth is now free/);
+    assert.deepEqual(await q("select plan, billing_status from workspaces where id = $1", [family.ws]), [{ plan: "growth", billing_status: "manual" }]);
+    assert.match(clean(await a.b.go(userPage)), /Free Growth/);
+    assert.match(done(await a.b.submit(userPage, {}, { pick: ">Remove free plan<" })), /Free plan removed/);
+    assert.deepEqual(await q("select plan, billing_status from workspaces where id = $1", [family.ws]), [{ plan: "trial", billing_status: "none" }]);
   });
 
   test("block and unblock a user, and manage admins", async () => {

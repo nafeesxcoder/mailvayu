@@ -8,7 +8,7 @@ import { stack } from "./helpers.mjs";
 const RZP_PORT = 3195;
 const RZP = {
   RAZORPAY_KEY_ID: "rzp_test_key", RAZORPAY_KEY_SECRET: "test_secret_123", RAZORPAY_WEBHOOK_SECRET: "webhook_secret_456",
-  RAZORPAY_PLAN_STARTER: "plan_starter", RAZORPAY_PLAN_PRO: "plan_pro", RAZORPAY_PLAN_BUSINESS: "plan_business",
+  RAZORPAY_PLAN_STARTER: "plan_starter", RAZORPAY_PLAN_GROWTH: "plan_growth", RAZORPAY_PLAN_PRO: "plan_pro", RAZORPAY_PLAN_MAX: "plan_max",
   RAZORPAY_API_BASE: `http://127.0.0.1:${RZP_PORT}/v1`,
 };
 const t = stack({ name: "mailvanta_test_billing", port: 3105, smtpPort: 1032, webPort: 8032, env: RZP });
@@ -60,22 +60,22 @@ describe("billing", { concurrency: 1 }, () => {
     const page = clean(await u.b.go("/billing"));
     assert.match(page, /Start trial for ₹1/);
     assert.match(clean(await u.b.go("/dashboard")), /Start your 7-day trial for ₹1/);
-    const res = await u.b.submit("/accounts/new", { provider: "custom", email: "a@acme.test", fromName: "A", password: "pw", dailyLimit: "10", smtpHost: "localhost", smtpPort: "1032", smtpSecurity: "none", imapHost: "", imapPort: "", imapSecurity: "ssl" });
+    const res = await u.b.submit("/accounts/new", { provider: "custom", inUse: "yes", email: "a@acme.test", fromName: "A", password: "pw", dailyLimit: "10", smtpHost: "localhost", smtpPort: "1032", smtpSecurity: "none", imapHost: "", imapPort: "", imapSecurity: "ssl" });
     assert.match(clean(res), /Start your ₹1 trial or choose a plan/);
     const draft = await C.saveDraft(u.ws, null, { name: "x", subject: "x", body: "x" });
     assert.match((await C.launchProblems(u.ws, draft.id)).join(" "), /Start your ₹1 trial/);
   });
 
-  test("₹1 trial, then Pro: checkout, webhooks, plan change and cancel", async () => {
+  test("₹1 trial, then Starter: checkout, webhooks, plan change and cancel", async () => {
     const u = await freshUser();
     calls.length = 0;
     const started = await B.startCheckout(u.ws, "pro", true);
     assert.equal(started.subscriptionId, "sub_1");
     assert.equal(started.amount, 100);
     const sent = calls.find((c) => c.url === "/v1/subscriptions").body;
-    assert.equal(sent.plan_id, "plan_pro");
+    assert.equal(sent.plan_id, "plan_starter", "a trial always turns into Starter");
     assert.deepEqual(sent.addons, [{ item: { name: "7-day trial", amount: 100, currency: "INR" } }], "₹1 now");
-    assert.ok(Math.abs(sent.start_at - (Date.now() / 1000 + 7 * 86400)) < 120, "Pro starts charging in 7 days");
+    assert.ok(Math.abs(sent.start_at - (Date.now() / 1000 + 7 * 86400)) < 120, "Starter starts charging in 7 days");
     assert.equal(sent.notes.workspace_id, u.ws);
 
     assert.match((await B.confirmCheckout(u.ws, { paymentId: "pay_1", subscriptionId: "sub_1", signature: "forged" })).error, /couldn’t verify/);
@@ -105,15 +105,15 @@ describe("billing", { concurrency: 1 }, () => {
     await q("update workspaces set plan = 'pro' where id = $1", [u.ws]);
 
     calls.length = 0;
-    assert.match((await B.changePlan(u.ws, "business")).done, /Switched to Business/);
-    assert.deepEqual(calls.at(-1), { method: "PATCH", url: "/v1/subscriptions/sub_1", body: { plan_id: "plan_business", schedule_change_at: "now", customer_notify: 1 }, auth: calls.at(-1).auth });
-    assert.equal((await workspace(u.ws)).plan, "business");
+    assert.match((await B.changePlan(u.ws, "max")).done, /Switched to Max/);
+    assert.deepEqual(calls.at(-1), { method: "PATCH", url: "/v1/subscriptions/sub_1", body: { plan_id: "plan_max", schedule_change_at: "now", customer_notify: 1 }, auth: calls.at(-1).auth });
+    assert.equal((await workspace(u.ws)).plan, "max");
 
-    await hook("subscription.halted", { ...entity, plan_id: "plan_business", status: "halted" });
+    await hook("subscription.halted", { ...entity, plan_id: "plan_max", status: "halted" });
     assert.equal((await workspace(u.ws)).billing_status, "past_due");
     assert.equal(await B.canSend(u.ws), false, "sending stops when payment fails");
     assert.match(clean(await u.b.go("/dashboard")), /last payment didn’t go through/);
-    await hook("subscription.charged", { ...entity, plan_id: "plan_business" });
+    await hook("subscription.charged", { ...entity, plan_id: "plan_max" });
     assert.equal((await workspace(u.ws)).billing_status, "active");
 
     calls.length = 0;

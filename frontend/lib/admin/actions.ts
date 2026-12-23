@@ -27,8 +27,11 @@ async function act(form: FormData, work: (viewer: admin.Viewer) => Promise<admin
 export async function pauseWorkspace(form: FormData) {
   await act(form, (v) => admin.setWorkspacePaused(v, form.get("id"), form.get("paused") === "true", form.get("reason")));
 }
-export async function setPlan(form: FormData) {
-  await act(form, (v) => admin.setWorkspacePlan(v, form.get("id"), form.get("plan")));
+export async function giveFreePlan(form: FormData) {
+  await act(form, (v) => admin.giveFreePlan(v, form.get("workspaceId") ?? form.get("id"), form.get("plan")));
+}
+export async function removeFreePlan(form: FormData) {
+  await act(form, (v) => admin.removeFreePlan(v, form.get("workspaceId") ?? form.get("id")));
 }
 export async function extendTrial(form: FormData) {
   await act(form, (v) => admin.extendTrial(v, form.get("id"), form.get("days")));

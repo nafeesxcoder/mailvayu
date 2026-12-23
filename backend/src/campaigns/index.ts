@@ -2,7 +2,7 @@
 // Every workspace function takes the caller's workspace id and only touches that workspace's rows.
 import { and, asc, count, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import * as z from "zod";
-import { canSendThrough, smtpTransport, explain, type Settings } from "../accounts/index.ts";
+import { canSendThrough, smtpTransport, explain, warmupLimit, type Settings } from "../accounts/index.ts";
 import { checkMailServer } from "../accounts/network.ts";
 import { allow } from "../auth/rate-limit.ts";
 import { db } from "../db/index.ts";
@@ -84,7 +84,7 @@ export async function campaignProblems(workspaceId: string, id: string) {
 /** Why a sending campaign might be waiting, in words. */
 export async function waitingReason(workspaceId: string, id: string) {
   const rows = await db.execute<{ email: string; status: string; daily_limit: number; sent: number; smtp_host: string }>(sql`
-    select a.email, a.status, a.daily_limit, coalesce(d.sent, 0) as sent, a.smtp_host
+    select a.email, a.status, ${warmupLimit("a")} as daily_limit, coalesce(d.sent, 0) as sent, a.smtp_host
     from campaign_accounts ca join sending_accounts a on a.id = ca.account_id and a.workspace_id = ${workspaceId}
     left join account_daily d on d.account_id = a.id and d.day = (now() at time zone ${process.env.SEND_TIMEZONE || "Asia/Kolkata"})::date
     where ca.campaign_id = ${id}`);

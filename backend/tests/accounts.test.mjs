@@ -14,7 +14,7 @@ const q = async (sql, args) => (await t.db.query(sql, args)).rows;
 const done = (res) => decodeURIComponent(new URL(res.location ?? "/", t.BASE).searchParams.get("done") ?? "");
 const clean = (res) => res.text.replace(/<!-- -->/g, "");
 const local = (email, extra = {}) => ({
-  provider: "custom", email, fromName: "Rahul from Acme", password: SECRET, dailyLimit: "40",
+  provider: "custom", email, fromName: "Rahul from Acme", password: SECRET, dailyLimit: "40", inUse: "yes",
   smtpHost: "localhost", smtpPort: String(SMTP), smtpSecurity: "none", imapHost: "", imapPort: "", imapSecurity: "ssl", ...extra,
 });
 const accountId = async (email) => (await q("select id from sending_accounts where email = $1", [email]))[0]?.id;
@@ -37,7 +37,7 @@ describe("email accounts", { concurrency: 4 }, () => {
     const b = await user();
     const page = clean(await b.go("/accounts"));
     assert.match(page, /No email IDs yet/);
-    assert.match(page, /0 of 3<\/b> email IDs on the Trial plan/);
+    assert.match(page, /0 of 10<\/b> email IDs on the Trial plan/);
     assert.match(clean(await b.go("/dashboard")), /No email IDs connected yet/);
   });
 
@@ -49,7 +49,7 @@ describe("email accounts", { concurrency: 4 }, () => {
     const list = clean(await b.go("/accounts"));
     assert.match(list, new RegExp(email.replace(".", "\\.")));
     assert.match(list, /Connected/);
-    assert.match(list, /1 of 3<\/b>/);
+    assert.match(list, /1 of 10<\/b>/);
     assert.match(list, /40<\/b> emails a day/);
 
     // The password is encrypted and never sent back to the browser.
@@ -63,6 +63,18 @@ describe("email accounts", { concurrency: 4 }, () => {
     // Editing with the password left empty keeps the saved one.
     assert.equal(done(await b.submit(`/accounts/${id}`, { ...local(email), password: "", dailyLimit: "30" })), `${email} is saved and working.`);
     assert.equal((await q("select daily_limit from sending_accounts where id = $1", [id]))[0].daily_limit, 30);
+
+    // A new email ID warms up: 40% of its limit in week one, 70% in week two, then all of it.
+    const today = async () => Number(clean(await b.go("/accounts")).match(/Warming up: (\d+) a day now/)?.[1] ?? clean(await b.go("/accounts")).match(/Up to (\d+) a day/)?.[1]);
+    assert.equal(done(await b.submit(`/accounts/${id}`, { ...local(email), password: "", dailyLimit: "30", inUse: "no" })), `${email} is saved and working.`);
+    assert.ok((await q("select warmup_started_at from sending_accounts where id = $1", [id]))[0].warmup_started_at, "a new ID starts warming up");
+    assert.equal(await today(), 12);
+    await q("update sending_accounts set warmup_started_at = now() - interval '8 days' where id = $1", [id]);
+    assert.equal(await today(), 21);
+    await q("update sending_accounts set warmup_started_at = now() - interval '15 days' where id = $1", [id]);
+    assert.equal(await today(), 30);
+    await b.submit(`/accounts/${id}`, { ...local(email), password: "", dailyLimit: "30", inUse: "yes" });
+    assert.equal((await q("select warmup_started_at from sending_accounts where id = $1", [id]))[0].warmup_started_at, null, "an ID in regular use sends its full limit");
 
     const sent = await b.submit(`/accounts/${id}`, { to: "me@acme.test" });
     assert.match(sent.text, /Test email sent to me@acme\.test/);
@@ -94,10 +106,11 @@ describe("email accounts", { concurrency: 4 }, () => {
 
   test("checks the form and the daily limit", async () => {
     const b = await user();
-    const bad = await b.submit("/accounts/new", local("nope", { fromName: "", dailyLimit: "0" }));
+    const bad = await b.submit("/accounts/new", local("nope", { fromName: "", dailyLimit: "0", inUse: "" }));
     assert.match(bad.text, /Enter a valid email address/);
     assert.match(bad.text, /Enter the name people will see/);
     assert.match(bad.text, /Use at least 1/);
+    assert.match(bad.text, /Tell us whether this email ID is new/);
     assert.ok(!bad.text.includes(SECRET), "the password isn't echoed back");
     assert.match((await b.submit("/accounts/new", local(address(), { dailyLimit: "51" }))).text, /The Trial plan allows up to 50 a day per email ID/);
     const email = address();
@@ -107,18 +120,19 @@ describe("email accounts", { concurrency: 4 }, () => {
 
   test("the plan limits how many email IDs can be connected", async () => {
     const b = await user();
-    for (let i = 0; i < 3; i++) assert.match(done(await b.submit("/accounts/new", local(address()))), /connected and working/);
+    for (let i = 0; i < 10; i++) assert.match(done(await b.submit("/accounts/new", local(address()))), /connected and working/);
     assert.match((await b.go("/accounts/new")).text, /Plan limit reached/);
-    assert.match(clean(await b.go("/accounts")), /3 of 3<\/b>/);
+    assert.match(clean(await b.go("/accounts")), /10 of 10<\/b>/);
     // Posting the save form with no id would create a new one; the server still refuses.
     const fourth = address();
     const [{ id: some }] = await q("select s.id from sending_accounts s join members m on m.workspace_id = s.workspace_id join users u on u.id = m.user_id where u.email = $1 limit 1", [b.email]);
-    assert.match((await b.submit(`/accounts/${some}`, { ...local(fourth), id: "" })).text, /The Trial plan allows 3 email IDs/);
+    assert.match((await b.submit(`/accounts/${some}`, { ...local(fourth), id: "" })).text, /The Trial plan allows 10 email IDs/);
     assert.equal(await accountId(fourth), undefined);
 
     await setPlan(b.email, "pro");
-    assert.match(clean(await b.go("/accounts")), /3 of 100<\/b> email IDs on the Pro plan/);
-    assert.match(done(await b.submit("/accounts/new", local(fourth, { dailyLimit: "900" }))), /connected and working/);
+    assert.match(clean(await b.go("/accounts")), /10 of 600<\/b> email IDs on the Pro plan/);
+    assert.match((await b.submit("/accounts/new", local(fourth, { dailyLimit: "900" }))).text, /allows about 200 a day/, "safe daily limits apply on every plan");
+    assert.match(done(await b.submit("/accounts/new", local(fourth, { dailyLimit: "200" }))), /connected and working/);
   });
 
   test("one workspace can never see or use another's email IDs", async () => {
@@ -141,6 +155,7 @@ describe("email accounts", { concurrency: 4 }, () => {
 
   test("pricing page shows the rupee plans", async () => {
     const page = clean(await new Browser().go("/pricing"));
-    for (const m of [/₹499/, /₹1,499/, /₹2,499/, /10 email IDs/, /100 email IDs/, /200 email IDs/, /18% GST/, /7 days for ₹1/]) assert.match(page, m);
+    for (const m of [/₹299/, /₹699/, /₹1,199/, /₹1,999/, /100 email IDs/, /300 email IDs/, /600 email IDs/, /1,000 email IDs/, /About 9,000 emails a day/, /7 days for ₹1/, /Starter renews at ₹299/]) assert.match(page, m);
+    assert.doesNotMatch(page, /GST|yearly/i, "no GST is charged and there are no yearly plans");
   });
 });

@@ -6,7 +6,8 @@ const createdAt = () => at("created_at").notNull().defaultNow();
 
 export const memberRole = pgEnum("member_role", ["owner", "admin", "member"]);
 export const workspaceStatus = pgEnum("workspace_status", ["active", "paused"]);
-export const planId = pgEnum("plan_id", ["trial", "starter", "pro", "business"]);
+// "business" is the old name of Max, kept so existing rows stay valid.
+export const planId = pgEnum("plan_id", ["trial", "starter", "pro", "business", "growth", "max"]);
 export const billingStatus = pgEnum("billing_status", ["none", "trialing", "active", "past_due", "cancelled", "manual"]);
 export const tokenPurpose = pgEnum("token_purpose", ["verify_email", "reset_password"]);
 
@@ -129,7 +130,7 @@ export const suppressions = pgTable("suppressions", {
 
 /* Plans and sending accounts */
 
-export const accountProvider = pgEnum("account_provider", ["gmail", "google_workspace", "microsoft", "zoho", "custom"]);
+export const accountProvider = pgEnum("account_provider", ["gmail", "google_workspace", "microsoft", "zoho", "custom", "outlook", "yahoo"]);
 export const accountStatus = pgEnum("account_status", ["active", "paused", "error"]);
 export const authType = pgEnum("auth_type", ["password", "oauth"]);
 export const connectionSecurity = pgEnum("connection_security", ["ssl", "starttls", "none"]);
@@ -152,6 +153,8 @@ export const sendingAccounts = pgTable("sending_accounts", {
   imapPort: integer("imap_port"),
   imapSecurity: connectionSecurity("imap_security"),
   dailyLimit: integer("daily_limit").notNull(),
+  /** Set for a new email ID: it sends 40%, then 70%, then all of its daily limit over two weeks. Null for IDs already in use. */
+  warmupStartedAt: at("warmup_started_at"),
   status: accountStatus("status").notNull().default("active"),
   lastError: text("last_error"),
   checkedAt: at("checked_at"),

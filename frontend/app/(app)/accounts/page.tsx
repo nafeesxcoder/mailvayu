@@ -13,7 +13,7 @@ export default async function Accounts({ searchParams }: PageProps<"/accounts">)
   const { workspace } = await requireUser();
   const [accounts, usage, { done }] = await Promise.all([listAccounts(workspace.id), planUsage(workspace.id), searchParams]);
   const full = usage.left === 0;
-  const totalDaily = accounts.filter((a) => a.status === "active").reduce((t, a) => t + a.dailyLimit, 0);
+  const totalDaily = accounts.filter((a) => a.status === "active").reduce((t, a) => t + a.todayLimit, 0);
 
   return (
     <>
@@ -41,8 +41,8 @@ export default async function Accounts({ searchParams }: PageProps<"/accounts">)
             <section className="panel" key={a.id}>
               <div className="between"><h2><Icon name="account" size={20} /> <Link className="row-link" href={`/accounts/${a.id}`}>{a.email}</Link></h2><Badge>{statusLabel[a.status]}</Badge></div>
               <p>{a.fromName} · {PRESETS[a.provider].label}</p>
-              <progress value={0} max={a.dailyLimit} aria-label={`Daily limit used by ${a.email}`} />
-              <p className="fine">{a.status === "error" ? a.lastError : `Up to ${a.dailyLimit.toLocaleString("en-US")} a day${a.imapHost ? " · replies on" : " · sending only"}`}</p>
+              <progress value={0} max={a.todayLimit} aria-label={`Daily limit used by ${a.email}`} />
+              <p className="fine">{a.status === "error" ? a.lastError : `${a.todayLimit < a.dailyLimit ? `Warming up: ${a.todayLimit.toLocaleString("en-US")} a day now, ${a.dailyLimit.toLocaleString("en-US")} after two weeks` : `Up to ${a.dailyLimit.toLocaleString("en-US")} a day`}${a.imapHost ? " · replies on" : " · sending only"}`}</p>
               <Link className="link" href={`/accounts/${a.id}`}>Manage <Icon name="arrow" size={16} /></Link>
             </section>
           ))}

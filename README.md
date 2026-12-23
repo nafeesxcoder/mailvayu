@@ -53,11 +53,13 @@ For every email ID with IMAP set up, the worker reads INBOX and the spam folder 
 
 ## Billing (Razorpay)
 
-1. Create a Razorpay account and, under Subscriptions, three monthly plans: ₹499, ₹1,499 and ₹2,499.
-2. Put the API keys, the three plan ids and a webhook secret in `backend/.env` (see `.env.example`).
+1. Create a Razorpay account and, under Subscriptions, four monthly plans: Starter ₹299 (100 email IDs), Growth ₹699 (300), Pro ₹1,199 (600) and Max ₹1,999 (1,000). No GST is added.
+2. Put the API keys, the four plan ids and a webhook secret in `backend/.env` (see `.env.example`).
 3. Add a webhook to `https://<your domain>/api/billing/webhook` with the `subscription.*` events.
 
-New workspaces start without a plan. The ₹1 trial gives 3 email IDs at up to 50 emails a day each for 7 days, then Pro renews monthly. Until Razorpay is set up, plans are set with `npm run admin -- plan <owner email> pro` or from the admin panel.
+New workspaces start without a plan. The ₹1 trial gives 10 email IDs at up to 50 emails a day each for 7 days, then Starter renews monthly. Admins can give any workspace a free plan (Admin → Users → the person → Free plan); it is never billed. From the command line: `npm run admin -- plan <owner email> growth`.
+
+Every email ID has a safe daily limit so it stays out of spam: Gmail 100, Outlook.com and Yahoo 80, business email (Google Workspace, Microsoft 365) 300, Zoho and other SMTP 200. A new email ID warms up over two weeks (40%, then 70%, then 100% of its limit).
 
 ## Team
 

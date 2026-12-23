@@ -10,7 +10,7 @@ import { Icon } from "@/components/Icon";
 import { Badge, num, pct, Stats } from "@/components/ui";
 import { adminTitle } from "@/lib/admin/title";
 import { requirePlatformAdmin } from "@/lib/auth/session";
-import { addNote, blockUser, deleteWs, extendTrial, pauseEmailId, pauseWorkspace, setPlan, transferOwner } from "@/lib/admin/actions";
+import { addNote, blockUser, deleteWs, extendTrial, pauseEmailId, pauseWorkspace, giveFreePlan, removeFreePlan, transferOwner } from "@/lib/admin/actions";
 import { campaignStatusLabel } from "@/lib/campaigns/format";
 
 export const generateMetadata = () => adminTitle("Workspace · Admin");
@@ -40,10 +40,12 @@ export default async function WorkspaceAdmin({ params, searchParams }: PageProps
             : <form action={pauseWorkspace} className="inline-form">{hidden}<input type="hidden" name="paused" value="true" />
                 <label>Reason for pausing<input name="reason" required maxLength={300} placeholder="High bounce rate. Contact support." /></label>
                 <ConfirmButton message={`Pause ${ws.name}? Its campaigns stop sending at once.`}>Pause workspace</ConfirmButton></form>}
-          <form action={setPlan} className="inline-form">{hidden}
-            <label>Plan<select name="plan" defaultValue={ws.plan}><option value="trial">Trial</option><option value="starter">Starter</option><option value="pro">Pro</option><option value="business">Business</option></select></label>
-            <button className="btn outline">Set plan without billing</button>
+          <form action={giveFreePlan} className="inline-form">{hidden}
+            <label>Free plan<select name="plan" defaultValue={ws.plan === "trial" ? "max" : ws.plan === "business" ? "max" : ws.plan}><option value="starter">Starter</option><option value="growth">Growth</option><option value="pro">Pro</option><option value="max">Max</option></select></label>
+            <button className="btn outline">{ws.billingStatus === "manual" ? "Change free plan" : "Give free plan"}</button>
+            <small className="fine">Never billed, no end date. For family, friends or partners.</small>
           </form>
+          {ws.billingStatus === "manual" && <form action={removeFreePlan}>{hidden}<ConfirmButton className="btn outline danger small" message={`Remove the free plan from ${ws.name}? They will need to pay to send again.`}>Remove free plan</ConfirmButton></form>}
           {ws.billingStatus === "trialing" && <form action={extendTrial} className="inline-form">{hidden}
             <label>Extend trial by (days)<input name="days" type="number" min={1} max={60} defaultValue={7} /></label>
             <button className="btn outline">Extend trial</button>

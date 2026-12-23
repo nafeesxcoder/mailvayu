@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PAID_PLANS, PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
+import { FEATURED_PLAN, PAID_PLANS, PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
 import { Icon } from "@/components/Icon";
 import { Providers } from "@/components/Providers";
 import { HomeAbout, HomeContact, HomeFaq, MoreLink } from "./HomeSections";
@@ -76,14 +76,14 @@ export default function Home() {
         <p>Every plan includes unlimited contacts and emails.</p>
         <div className="mini-plans">
           {PAID_PLANS.map((p) => (
-            <Link key={p.id} href="/pricing" className={p.id === "pro" ? "mini-plan featured" : "mini-plan"}>
+            <Link key={p.id} href="/pricing" className={p.id === FEATURED_PLAN ? "mini-plan featured" : "mini-plan"}>
               <div className="between"><h3>{p.name}</h3><Icon name="arrow" /></div>
               <p className="price"><b>₹{p.monthly.toLocaleString("en-IN")}</b> / month</p>
               <p>{p.maxAccounts} email IDs</p>
             </Link>
           ))}
         </div>
-        <p className="fine">Prices plus 18% GST. Start with a {TRIAL_DAYS}-day trial for ₹1 with {PLANS.trial.maxAccounts} email IDs.</p>
+        <p className="fine">Monthly prices, no hidden charges. Start with a {TRIAL_DAYS}-day trial for ₹1 with {PLANS.trial.maxAccounts} email IDs.</p>
         <MoreLink href="/pricing">Compare plans</MoreLink>
       </section>
 

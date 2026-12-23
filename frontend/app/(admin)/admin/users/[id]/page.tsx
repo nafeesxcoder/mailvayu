@@ -9,7 +9,7 @@ import { Icon } from "@/components/Icon";
 import { Badge, num } from "@/components/ui";
 import { adminTitle } from "@/lib/admin/title";
 import { requirePlatformAdmin } from "@/lib/auth/session";
-import { addNote, blockUser, confirmUserEmail, deleteUser, logoutUser, makeAdmin, sendReset } from "@/lib/admin/actions";
+import { addNote, blockUser, confirmUserEmail, deleteUser, giveFreePlan, logoutUser, makeAdmin, removeFreePlan, sendReset } from "@/lib/admin/actions";
 
 export const generateMetadata = () => adminTitle("User · Admin");
 
@@ -56,6 +56,26 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
           </div>}
         </section>
       </div>
+
+      <section className="panel admin-actions">
+        <h2>Free plan</h2>
+        <p className="fine">Give this person a paid plan for free, for family, friends or partners. It is never billed and has no end date.</p>
+        {d.memberships.filter((w) => w.role === "owner").map((w) => (
+          <div className="row" key={w.id}>
+            <form action={giveFreePlan} className="inline-form">
+              <input type="hidden" name="workspaceId" value={w.id} /><input type="hidden" name="back" value={back} />
+              <label>{w.name}<select name="plan" defaultValue={w.plan === "trial" ? "max" : w.plan === "business" ? "max" : w.plan}><option value="starter">Starter</option><option value="growth">Growth</option><option value="pro">Pro</option><option value="max">Max</option></select></label>
+              <button className="btn small">{w.billing === "manual" ? "Change free plan" : "Give free plan"}</button>
+            </form>
+            {w.billing === "manual" && <>
+              <Badge>{`Free ${w.plan[0].toUpperCase() + w.plan.slice(1)}`}</Badge>
+              <form action={removeFreePlan}><input type="hidden" name="workspaceId" value={w.id} /><input type="hidden" name="back" value={back} />
+                <ConfirmButton className="btn outline danger small" message={`Remove the free plan from ${w.name}?`}>Remove free plan</ConfirmButton></form>
+            </>}
+          </div>
+        ))}
+        {!d.memberships.some((w) => w.role === "owner") && <p className="fine">They don’t own a workspace. Give the free plan to the owner of their workspace instead.</p>}
+      </section>
 
       <section className="panel flush"><h2>Workspaces</h2>
         <div className="table-wrap"><table className="records">

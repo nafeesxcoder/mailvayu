@@ -8,7 +8,7 @@
 // - Suppressed addresses are checked again right before sending.
 // - A person keeps getting mail from the same ID they got it from before, when that ID has room.
 import { and, eq, lt, sql } from "drizzle-orm";
-import { smtpTransport, explain, canSendThrough, type Settings } from "../accounts/index.ts";
+import { smtpTransport, explain, canSendThrough, warmupLimit, type Settings } from "../accounts/index.ts";
 import { checkMailServer } from "../accounts/network.ts";
 import { db } from "../db/index.ts";
 import { campaignRecipients, campaigns, events, heartbeats, sendingAccounts, suppressions, workspaces } from "../db/schema.ts";
@@ -92,7 +92,7 @@ async function claim(): Promise<Claimed | null | "idle"> {
         left join account_daily d on d.account_id = a.id and d.day = ${today}
         where ca.campaign_id = ${r.campaign_id} and a.status = 'active'
           and (a.next_send_at is null or a.next_send_at <= now())
-          and coalesce(d.sent, 0) < a.daily_limit
+          and coalesce(d.sent, 0) < ${warmupLimit("a")}
         order by (a.id = (
             select r2.account_id from campaign_recipients r2
             where r2.workspace_id = ${r.workspace_id} and r2.email = ${r.email} and r2.status = 'sent'
@@ -106,7 +106,7 @@ async function claim(): Promise<Claimed | null | "idle"> {
       const reserved = await tx.execute(sql`
         insert into account_daily (account_id, day, sent) values (${usable.id}, ${today}, 1)
         on conflict (account_id, day) do update set sent = account_daily.sent + 1
-        where account_daily.sent < (select daily_limit from sending_accounts where id = ${usable.id})
+        where account_daily.sent < (select ${warmupLimit("s")} from sending_accounts s where s.id = ${usable.id})
         returning sent`);
       if (!reserved.rows.length) continue;
       await tx.update(sendingAccounts).set({ nextSendAt: sql`now() + make_interval(secs => ${INTERVAL()})` }).where(eq(sendingAccounts.id, usable.id));

@@ -5,7 +5,7 @@ import * as z from "zod";
 import { db } from "./db/index.ts";
 import { adminNotes, auditLog, campaignRecipients, campaigns, contactMessages, emailTokens, heartbeats, members, sendingAccounts, sessions, users, workspaces } from "./db/schema.ts";
 import { sendResetCode } from "./auth/index.ts";
-import { PLANS, type PlanId } from "./plans.ts";
+import { PLANS, SALE_PLAN_IDS, type PlanId } from "./plans.ts";
 
 export type Viewer = { id: string; email: string; isPlatformAdmin: boolean };
 export type Result = { error?: string; done?: string };
@@ -115,14 +115,30 @@ export async function setWorkspacePaused(viewer: Viewer, id: unknown, paused: bo
   return { done: paused ? "Workspace paused. Its campaigns stop sending." : "Workspace resumed." };
 }
 
-export async function setWorkspacePlan(viewer: Viewer, id: unknown, plan: unknown): Promise<Result> {
+const PAYING = ["active", "trialing", "past_due"];
+
+/** Gives a workspace a paid plan for free (family, friends, partners). It is never billed and has no end date. */
+export async function giveFreePlan(viewer: Viewer, id: unknown, plan: unknown): Promise<Result> {
   guard(viewer);
-  const p = z.enum(["trial", "starter", "pro", "business"]).safeParse(plan);
+  const p = z.enum(SALE_PLAN_IDS).safeParse(plan);
   if (!ok(id) || !p.success) return { error: "Choose a plan." };
-  const [row] = await db.update(workspaces).set({ plan: p.data, billingStatus: "manual" }).where(eq(workspaces.id, id)).returning({ id: workspaces.id });
-  if (!row) return { error: "No such workspace." };
-  await audit(viewer, "set plan", "workspace", id, `${p.data} (set by hand, not billed)`);
-  return { done: `Plan set to ${PLANS[p.data].name}. It isn’t billed through Razorpay.` };
+  const [w] = await db.select({ status: workspaces.billingStatus, sub: workspaces.subscriptionId }).from(workspaces).where(eq(workspaces.id, id));
+  if (!w) return { error: "No such workspace." };
+  if (w.sub && PAYING.includes(w.status)) return { error: "This workspace pays through Razorpay. Cancel that subscription first (their Billing page, or the Razorpay dashboard), then give the free plan." };
+  await db.update(workspaces).set({ plan: p.data, billingStatus: "manual", pendingPlan: null, cancelAtPeriodEnd: false }).where(eq(workspaces.id, id));
+  await audit(viewer, "give free plan", "workspace", id, PLANS[p.data].name);
+  return { done: `${PLANS[p.data].name} is now free for this workspace. It will never be billed.` };
+}
+
+/** Takes a free plan away. The workspace then needs a paid plan (or the ₹1 trial) to send again. */
+export async function removeFreePlan(viewer: Viewer, id: unknown): Promise<Result> {
+  guard(viewer);
+  if (!ok(id)) return { error: "No such workspace." };
+  const [row] = await db.update(workspaces).set({ plan: "trial", billingStatus: "none" })
+    .where(and(eq(workspaces.id, id), eq(workspaces.billingStatus, "manual"))).returning({ id: workspaces.id });
+  if (!row) return { error: "This workspace doesn’t have a free plan." };
+  await audit(viewer, "remove free plan", "workspace", id);
+  return { done: "Free plan removed. They need to choose a plan to send again." };
 }
 
 export async function extendTrial(viewer: Viewer, id: unknown, days: unknown): Promise<Result> {

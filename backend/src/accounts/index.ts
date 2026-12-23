@@ -13,7 +13,7 @@ import { canSend, NEEDS_PLAN } from "../billing/index.ts";
 import { checkMailServer, type Security } from "./network.ts";
 import { accessToken, type OAuthProvider } from "./oauth.ts";
 
-export type Provider = "gmail" | "google_workspace" | "microsoft" | "zoho" | "custom";
+export type Provider = "gmail" | "outlook" | "yahoo" | "google_workspace" | "microsoft" | "zoho" | "custom";
 export type Result = { error?: string; fields?: Record<string, string>; done?: string; id?: string };
 type Form = Record<string, unknown>;
 
@@ -26,13 +26,28 @@ type Preset = {
   help: string;
 };
 
+/**
+ * Daily limits are kept low on purpose, so email IDs stay out of spam: about 100 a day for Gmail, 80 for Outlook.com and
+ * Yahoo, 300 for business email. New IDs also warm up over two weeks (see warmupLimit). The default is the full limit.
+ */
 export const PRESETS: Record<Provider, Preset> = {
-  gmail: { label: "Gmail", smtpHost: "smtp.gmail.com", smtpPort: 465, smtpSecurity: "ssl", imapHost: "imap.gmail.com", imapPort: 993, imapSecurity: "ssl", daily: 50, maxDaily: 500, help: "Turn on 2-Step Verification in your Google account, then create an App Password and paste it here. Your normal Gmail password won’t work." },
-  google_workspace: { label: "Google Workspace", smtpHost: "smtp.gmail.com", smtpPort: 465, smtpSecurity: "ssl", imapHost: "imap.gmail.com", imapPort: 993, imapSecurity: "ssl", daily: 100, maxDaily: 2000, help: "Use an App Password. Your admin may need to allow App Passwords and IMAP in the Google Admin console." },
-  microsoft: { label: "Microsoft 365 / Outlook", smtpHost: "smtp.office365.com", smtpPort: 587, smtpSecurity: "starttls", imapHost: "outlook.office365.com", imapPort: 993, imapSecurity: "ssl", daily: 100, maxDaily: 10000, help: "Your admin must turn on “Authenticated SMTP” for this mailbox. If you use 2-step sign-in, create an App Password." },
-  zoho: { label: "Zoho Mail", smtpHost: "smtp.zoho.in", smtpPort: 465, smtpSecurity: "ssl", imapHost: "imap.zoho.in", imapPort: 993, imapSecurity: "ssl", daily: 50, maxDaily: 500, help: "Turn on IMAP in Zoho Mail settings. Accounts outside India use smtp.zoho.com and imap.zoho.com. With 2-step sign-in, use an App Password." },
-  custom: { label: "Other mail server (SMTP)", smtpHost: "", smtpPort: 587, smtpSecurity: "starttls", imapHost: "", imapPort: 993, imapSecurity: "ssl", daily: 100, maxDaily: 10000, help: "Your email host lists these settings, usually under “SMTP” or “Email client setup”." },
+  gmail: { label: "Gmail", smtpHost: "smtp.gmail.com", smtpPort: 465, smtpSecurity: "ssl", imapHost: "imap.gmail.com", imapPort: 993, imapSecurity: "ssl", daily: 100, maxDaily: 100, help: "Turn on 2-Step Verification in your Google account, then create an App Password and paste it here. Your normal Gmail password won’t work." },
+  outlook: { label: "Outlook.com / Hotmail", smtpHost: "smtp-mail.outlook.com", smtpPort: 587, smtpSecurity: "starttls", imapHost: "outlook.office365.com", imapPort: 993, imapSecurity: "ssl", daily: 80, maxDaily: 80, help: "If a Microsoft sign-in button is shown above, use it. Otherwise turn on two-step verification in your Microsoft account and create an App Password. Microsoft may refuse passwords for some personal accounts." },
+  yahoo: { label: "Yahoo Mail", smtpHost: "smtp.mail.yahoo.com", smtpPort: 465, smtpSecurity: "ssl", imapHost: "imap.mail.yahoo.com", imapPort: 993, imapSecurity: "ssl", daily: 80, maxDaily: 80, help: "In your Yahoo account go to Account security → Generate app password, and paste that password here. Your normal Yahoo password won’t work." },
+  google_workspace: { label: "Google Workspace (business Gmail)", smtpHost: "smtp.gmail.com", smtpPort: 465, smtpSecurity: "ssl", imapHost: "imap.gmail.com", imapPort: 993, imapSecurity: "ssl", daily: 300, maxDaily: 300, help: "Use an App Password. Your admin may need to allow App Passwords and IMAP in the Google Admin console." },
+  microsoft: { label: "Microsoft 365 (business Outlook)", smtpHost: "smtp.office365.com", smtpPort: 587, smtpSecurity: "starttls", imapHost: "outlook.office365.com", imapPort: 993, imapSecurity: "ssl", daily: 300, maxDaily: 300, help: "Your admin must turn on “Authenticated SMTP” for this mailbox. If you use 2-step sign-in, create an App Password." },
+  zoho: { label: "Zoho Mail", smtpHost: "smtp.zoho.in", smtpPort: 465, smtpSecurity: "ssl", imapHost: "imap.zoho.in", imapPort: 993, imapSecurity: "ssl", daily: 200, maxDaily: 200, help: "Turn on IMAP in Zoho Mail settings. Accounts outside India use smtp.zoho.com and imap.zoho.com. With 2-step sign-in, use an App Password." },
+  custom: { label: "Other mail server (SMTP)", smtpHost: "", smtpPort: 587, smtpSecurity: "starttls", imapHost: "", imapPort: 993, imapSecurity: "ssl", daily: 200, maxDaily: 200, help: "Your email host lists these settings, usually under “SMTP” or “Email client setup”." },
 };
+
+/**
+ * How many emails an email ID may send today, as SQL. A new ID (warmup_started_at set) sends 40% of its limit in its
+ * first week and 70% in its second, then all of it. `a` is the sending_accounts alias in the query.
+ */
+export const warmupLimit = (a: string) => sql.raw(`(case
+  when ${a}.warmup_started_at is null or ${a}.warmup_started_at < now() - interval '14 days' then ${a}.daily_limit
+  when ${a}.warmup_started_at < now() - interval '7 days' then greatest(1, ceil(${a}.daily_limit * 0.7))::int
+  else greatest(1, ceil(${a}.daily_limit * 0.4))::int end)`);
 
 const uuidLike = z.uuid();
 const port = z.coerce.number({ error: "Enter a port number" }).int("Enter a port number").min(1, "Enter a port number").max(65535, "Enter a port number");
@@ -40,7 +55,9 @@ const security = z.enum(["ssl", "starttls", "none"]).catch("ssl");
 const host = z.string().trim().toLowerCase().max(253).regex(/^[a-z0-9.-]+$/, "Enter a server name like smtp.example.com");
 
 const accountSchema = z.object({
-  provider: z.enum(["gmail", "google_workspace", "microsoft", "zoho", "custom"], { error: "Choose where this email is hosted" }),
+  provider: z.enum(["gmail", "outlook", "yahoo", "google_workspace", "microsoft", "zoho", "custom"], { error: "Choose where this email is hosted" }),
+  /** "yes" when the ID has been in regular use for a month or more; "no" warms it up over two weeks. */
+  inUse: z.enum(["yes", "no"], { error: "Tell us whether this email ID is new" }),
   fromName: z.string().trim().min(1, "Enter the name people will see").max(80, "Use 80 characters or fewer"),
   email: z.string().trim().toLowerCase().max(254).pipe(z.email("Enter a valid email address")),
   username: z.string().trim().max(254).catch(""),
@@ -60,7 +77,9 @@ const publicColumns = {
   id: sendingAccounts.id, fromName: sendingAccounts.fromName, email: sendingAccounts.email, provider: sendingAccounts.provider,
   username: sendingAccounts.username, smtpHost: sendingAccounts.smtpHost, smtpPort: sendingAccounts.smtpPort, smtpSecurity: sendingAccounts.smtpSecurity,
   imapHost: sendingAccounts.imapHost, imapPort: sendingAccounts.imapPort, imapSecurity: sendingAccounts.imapSecurity,
-  authType: sendingAccounts.authType, dailyLimit: sendingAccounts.dailyLimit, status: sendingAccounts.status, lastError: sendingAccounts.lastError,
+  authType: sendingAccounts.authType, dailyLimit: sendingAccounts.dailyLimit, warmupStartedAt: sendingAccounts.warmupStartedAt, status: sendingAccounts.status, lastError: sendingAccounts.lastError,
+  /** What the ID may send today: lower than dailyLimit while a new ID warms up. */
+  todayLimit: sql<number>`${warmupLimit("sending_accounts")}`.mapWith(Number),
   checkedAt: sendingAccounts.checkedAt, createdAt: sendingAccounts.createdAt,
   imapError: sendingAccounts.imapError, imapSyncedAt: sendingAccounts.imapSyncedAt,
 };
@@ -162,7 +181,7 @@ export async function saveAccount(workspaceId: string, form: Form): Promise<Resu
   const preset = PRESETS[input.provider];
   const id = typeof form.id === "string" && form.id ? form.id : null;
   if (id && !uuidLike.safeParse(id).success) return { error: "This email ID no longer exists." };
-  const existing = id ? (await db.select({ passwordEnc: sendingAccounts.passwordEnc, authType: sendingAccounts.authType }).from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, id))))[0] : null;
+  const existing = id ? (await db.select({ passwordEnc: sendingAccounts.passwordEnc, authType: sendingAccounts.authType, warmupStartedAt: sendingAccounts.warmupStartedAt }).from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, id))))[0] : null;
   if (id && !existing) return { error: "This email ID no longer exists." };
 
   const custom = input.provider === "custom";
@@ -200,6 +219,8 @@ export async function saveAccount(workspaceId: string, form: Form): Promise<Resu
     smtpHost: settings.smtpHost, smtpPort: settings.smtpPort, smtpSecurity: settings.smtpSecurity,
     imapHost: settings.imapHost, imapPort: settings.imapPort, imapSecurity: settings.imapSecurity,
     dailyLimit: input.dailyLimit, status: "active" as const, lastError: null, checkedAt: new Date(),
+    // Saying "new" starts (or keeps) the two-week warm-up; saying "in use" ends it.
+    warmupStartedAt: input.inUse === "no" ? (existing?.warmupStartedAt ?? new Date()) : null,
     ...(existing?.authType === "oauth" ? { passwordEnc: existing.passwordEnc, provider: undefined, smtpHost: undefined, smtpPort: undefined, smtpSecurity: undefined, imapHost: undefined, imapPort: undefined, imapSecurity: undefined, username: undefined } : {}),
   };
   try {

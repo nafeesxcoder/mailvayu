@@ -9,8 +9,8 @@
   transition: rotate .3s cubic-bezier(.2, .8, .2, 1), translate .3s cubic-bezier(.2, .8, .2, 1);
 }
 .pricing .plan::after { content: ""; position: absolute; inset: 0; border: 1.5px dashed #c6d7f1; pointer-events: none; }
-.pricing .plan:nth-child(1) { rotate: -.6deg; }
-.pricing .plan:nth-child(3) { rotate: .6deg; }
+.pricing .plan:nth-child(odd):not(.featured) { rotate: -.6deg; }
+.pricing .plan:nth-child(even):not(.featured) { rotate: .6deg; }
 .pricing .plan:hover { rotate: 0deg; translate: 0 -6px; }
 .pricing .plan.featured {
   background: linear-gradient(165deg, #f2f7ff, #dfecff) padding-box, #f2f7ff border-box;
@@ -31,10 +31,12 @@
   rotate: 14deg; transition: rotate .4s cubic-bezier(.2, .8, .2, 1);
 }
 .pricing .trial-tag small { font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; opacity: .8; }
-.pricing .plan.featured:hover .trial-tag { rotate: -6deg; }
-.pricing .plan.featured > p:first-of-type { padding-right: 72px; }
+.pricing .plan:hover .trial-tag { rotate: -6deg; }
+.pricing .plan.has-trial > p:first-of-type { padding-right: 72px; }
 
 @media (prefers-reduced-motion: reduce) { .pricing .plan, .pricing .trial-tag { transition: none; } }
 @media (max-width: 900px) {
   .pricing .plan:nth-child(n), .pricing .plan.featured { rotate: none; translate: none; }
 }
+
+.per-id-note { margin: 30px auto 0; max-width: 760px; text-align: center; color: var(--muted); line-height: 1.7; }

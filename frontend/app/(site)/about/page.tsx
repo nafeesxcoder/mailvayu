@@ -24,7 +24,7 @@ const values: { icon: IconName; title: string; text: string }[] = [
   { icon: "contacts", title: "People come first", text: "Email people who want to hear from you, and make it easy for anyone to say no. Every email carries an unsubscribe link and your postal address." },
   { icon: "clock", title: "Protect your email IDs", text: "Good sending is slow and steady. We pace every email, respect each ID’s daily limit and stop at bounces, so your addresses keep their good name." },
   { icon: "admin", title: "Your data is yours", text: "Contacts, campaigns and replies stay inside your workspace. Email passwords are encrypted and never shown again, not even to us." },
-  { icon: "billing", title: "Fair prices in rupees", text: "Plans in rupees with GST shown upfront, UPI AutoPay or card, and no limits on contacts or emails. You pay for how many email IDs you connect." },
+  { icon: "billing", title: "Fair prices in rupees", text: "Simple monthly plans in rupees with no hidden charges, UPI AutoPay or card, and unlimited contacts. You pay for how many email IDs you connect." },
 ];
 
 const audiences: { icon: IconName; title: string; text: string }[] = [

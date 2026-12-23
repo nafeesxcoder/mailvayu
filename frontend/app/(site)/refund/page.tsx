@@ -30,7 +30,7 @@ export default async function Refund() {
           <li>The ₹1 trial payment is not refunded.</li>
           <li>If you were charged for a renewal you didn’t want, tell us within 7 days of the charge and haven’t sent any campaign since it; we will refund it in full.</li>
           <li>If you were charged twice, or charged after cancelling, we refund the extra amount in full.</li>
-          <li>Otherwise, monthly charges aren’t refunded for a part-used month. For yearly plans cancelled within 14 days of payment, we refund the unused months.</li>
+          <li>Otherwise, monthly charges aren’t refunded for a part-used month.</li>
           <li>If we close your account for breaking our <Link className="link" href="/terms">terms</Link>, no refund is due.</li>
         </ul>
 

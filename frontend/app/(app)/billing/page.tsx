@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { summary } from "@mailvanta/backend/billing";
-import { PAID_PLANS, PLANS, TRIAL_DAYS, type PlanId } from "@mailvanta/backend/plans";
+import { PAID_PLANS, PLANS, TRIAL_DAYS, TRIAL_PLAN, type PlanId } from "@mailvanta/backend/plans";
 import { Checkout } from "@/components/billing/Checkout";
 import { ConfirmButton } from "@/components/contacts/forms";
 import { Done } from "@/components/contacts/ContactsNav";
@@ -22,16 +22,16 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
 
   const status = {
     none: { badge: "Needs attention", text: `Start your ${TRIAL_DAYS}-day trial for ₹1 to connect email IDs and send campaigns.` },
-    trialing: { badge: "Trial", text: `Trial until ${day(s.trialEndsAt)}. Then Pro renews at ${inr(PLANS.pro.monthly)} a month plus GST. Razorpay reminds you before each charge.` },
-    active: { badge: "Active", text: s.cancelAtPeriodEnd ? `Cancelled. Your plan works until ${day(s.currentPeriodEnd)} and won’t renew.` : `Renews on ${day(s.currentPeriodEnd)} at ${inr(current.monthly)} plus GST.` },
+    trialing: { badge: "Trial", text: `Trial until ${day(s.trialEndsAt)}. Then ${PLANS[TRIAL_PLAN].name} renews at ${inr(PLANS[TRIAL_PLAN].monthly)} a month. Razorpay reminds you before each charge.` },
+    active: { badge: "Active", text: s.cancelAtPeriodEnd ? `Cancelled. Your plan works until ${day(s.currentPeriodEnd)} and won’t renew.` : `Renews on ${day(s.currentPeriodEnd)} at ${inr(current.monthly)}.` },
     past_due: { badge: "Payment failed", text: "The last payment didn’t go through, so sending is stopped. Razorpay retries automatically; update your payment method from the link in their email." },
     cancelled: { badge: "Paused", text: "Your subscription has ended. Choose a plan to send again." },
-    manual: { badge: "Active", text: `Your ${current.name} plan was set up by MailVayu.` },
+    manual: { badge: "Free", text: `Your ${current.name} plan is free, given by MailVayu. You won’t be charged.` },
   }[s.status];
 
   return (
     <div className="narrow wide-ish">
-      <PageHead art="pricing" title="Billing" text="Your plan and payments. Prices are per month, plus 18% GST." />
+      <PageHead art="pricing" title="Billing" text="Your plan and payments. Prices are per month." />
       <Done text={done} />
       {!s.configured && <p className="notice">Online payments aren’t switched on yet. MailVayu support can set up your plan.</p>}
       <section className="panel plan-now">
@@ -44,9 +44,9 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
 
       {canManage && s.status === "none" && !s.trialUsed && (
         <section className="panel trial-card">
-          <h2>Try Pro for {TRIAL_DAYS} days for ₹1</h2>
-          <p>Connect {PLANS.trial.maxAccounts} email IDs and send up to {PLANS.trial.maxDailyPerAccount} emails a day from each. Pay ₹1 now and set up auto-pay with your card or UPI. After {TRIAL_DAYS} days Pro starts at {inr(PLANS.pro.monthly)} a month plus GST, unless you cancel before then.</p>
-          <Checkout plan="pro" trial label="Start trial for ₹1" enabled={s.configured} />
+          <h2>Try MailVayu for {TRIAL_DAYS} days for ₹1</h2>
+          <p>Connect {PLANS.trial.maxAccounts} email IDs and send up to {PLANS.trial.maxDailyPerAccount} emails a day from each. Pay ₹1 now and set up auto-pay with your card or UPI. After {TRIAL_DAYS} days {PLANS[TRIAL_PLAN].name} starts at {inr(PLANS[TRIAL_PLAN].monthly)} a month, unless you cancel before then.</p>
+          <Checkout plan={TRIAL_PLAN} trial label="Start trial for ₹1" enabled={s.configured} />
         </section>
       )}
 
@@ -66,7 +66,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
         })}
       </div>
       {!canManage && <p className="fine">Only the workspace owner or an admin can change the plan.</p>}
-      <p className="fine">Payments are handled by Razorpay. MailVayu never sees your card or UPI details. GST invoices come from Razorpay by email.</p>
+      <p className="fine">Payments are handled by Razorpay. MailVayu never sees your card or UPI details. Receipts come from Razorpay by email.</p>
     </div>
   );
 }

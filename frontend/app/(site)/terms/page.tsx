@@ -46,7 +46,7 @@ export default async function Terms() {
 
         <h2>5. Plans, trial and payment</h2>
         <ul>
-          <li>Prices are in Indian rupees per month, plus 18% GST, as shown on the <Link className="link" href="/pricing">pricing page</Link>.</li>
+          <li>Prices are in Indian rupees per month, as shown on the <Link className="link" href="/pricing">pricing page</Link>.</li>
           <li>The trial costs ₹1 and lasts {TRIAL_DAYS} days, with {PLANS.trial.maxAccounts} email IDs. When you start it you set up auto-pay. Unless you cancel before it ends, the Pro plan begins and is charged automatically every month.</li>
           <li>Paid plans renew automatically each month (or year) until cancelled. You receive a notice before each automatic charge.</li>
           <li>Payments are processed by Razorpay. We never see or store your card or UPI details.</li>
