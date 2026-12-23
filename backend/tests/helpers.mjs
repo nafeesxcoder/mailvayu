@@ -87,6 +87,8 @@ export function stack({ name, port, smtpPort, webPort, env: extra = {} }) {
   const CODE_MAIL = /^\d{6} is your MailVayu code$/;
   const code = (m) => m.text.match(/Your code: (\d{6})/)[1];
   const codePage = (email) => `/verify-email?email=${encodeURIComponent(email)}`;
+  const RESET_MAIL = /^\d{6} is your MailVayu password reset code$/;
+  const resetPage = (email) => `/reset-password?email=${encodeURIComponent(email)}`;
   const waitMail = (to, subject, count = 1) => until(() => mailTo(to, subject).length >= count && mailTo(to, subject)[0], `mail "${subject}" to ${to}`);
 
   async function registered(name = "Test Person") {
@@ -111,5 +113,5 @@ export function stack({ name, port, smtpPort, webPort, env: extra = {} }) {
   const isLoggedIn = async (b) => { const r = await b.go("/dashboard"); return r.status === 200 && r.text.includes("Emails sent"); };
 
   t.inbox = () => inbox;
-  return Object.assign(t, { Browser, until, newEmail, mailTo, link, CODE_MAIL, code, codePage, waitMail, registered, verified, loggedIn, isLoggedIn });
+  return Object.assign(t, { Browser, until, newEmail, mailTo, link, CODE_MAIL, code, codePage, RESET_MAIL, resetPage, waitMail, registered, verified, loggedIn, isLoggedIn });
 }

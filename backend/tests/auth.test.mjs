@@ -1,12 +1,13 @@
 // End-to-end tests for accounts and login. See helpers.mjs for the set-up.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { describe, test } from "node:test";
 import { promisify } from "node:util";
 import { COOKIE, LOGOUT, PASSWORD, stack } from "./helpers.mjs";
 
 const t = stack({ name: "mailvanta_test_auth", port: 3100, smtpPort: 1026, webPort: 8026 });
-const { Browser, newEmail, mailTo, link, CODE_MAIL, code, codePage, waitMail, registered, verified, loggedIn, isLoggedIn, env } = t;
+const { Browser, newEmail, mailTo, CODE_MAIL, code, codePage, RESET_MAIL, resetPage, waitMail, registered, verified, loggedIn, isLoggedIn, env } = t;
 
 describe("auth", { concurrency: 4 }, () => {
   test("app pages need a login", async () => {
@@ -97,12 +98,15 @@ describe("auth", { concurrency: 4 }, () => {
   test("password reset", async () => {
     const { email, b } = await loggedIn();
     const other = new Browser();
-    assert.match((await other.submit("/forgot-password", { email })).text, /Check your inbox/);
-    const reset = link(await waitMail(email, "Reset your password"));
-    assert.match((await other.submit(reset, { password: "short" })).text, /at least 8 characters/);
-    assert.equal((await other.submit(reset, { password: "brand new pass" })).location, "/dashboard", "a reset also logs in");
+    assert.equal((await other.submit("/forgot-password", { email })).location, resetPage(email));
+    const first = code(await waitMail(email, RESET_MAIL));
+    assert.match((await other.submit(resetPage(email), {}, { pick: ">Send a new code<" })).text, /a new code is on its way/);
+    const c = code(await waitMail(email, RESET_MAIL, 2));
+    if (c !== first) assert.match((await other.submit(resetPage(email), { code: first, password: "brand new pass" })).text, /wrong or has expired/, "a newer code replaces the older one");
+    assert.match((await other.submit(resetPage(email), { code: c, password: "short" })).text, /at least 8 characters/);
+    assert.equal((await other.submit(resetPage(email), { code: c, password: "brand new pass" })).location, "/dashboard", "a reset also logs in");
     assert.equal(await isLoggedIn(other), true);
-    assert.match((await other.submit(reset, { password: "another pass 2" })).text, /expired or was already used/);
+    assert.match((await new Browser().submit(resetPage(email), { code: c, password: "another pass 2" })).text, /wrong or has expired/, "a code works once");
     assert.equal(await isLoggedIn(b), false, "old sessions end");
     assert.match((await new Browser().submit("/login", { email, password: PASSWORD })).text, /don’t match/);
     assert.equal((await new Browser().submit("/login", { email, password: "brand new pass" })).location, "/dashboard");
@@ -110,7 +114,7 @@ describe("auth", { concurrency: 4 }, () => {
 
   test("password reset for an unknown email sends nothing but looks the same", async () => {
     const email = newEmail();
-    assert.match((await new Browser().submit("/forgot-password", { email })).text, /Check your inbox/);
+    assert.equal((await new Browser().submit("/forgot-password", { email })).location, resetPage(email));
     await new Promise((r) => setTimeout(r, 1000));
     assert.equal(mailTo(email).length, 0);
   });
@@ -128,8 +132,18 @@ describe("auth", { concurrency: 4 }, () => {
   });
 
   test("a sign-up code can't be used to reset a password", async () => {
-    const { b, code: c } = await registered();
-    assert.match((await b.submit(`/reset-password?token=${c}`, { password: "sneaky pass 1" })).text, /expired or was already used/);
+    const { email, b, code: c } = await registered();
+    assert.match((await b.submit(resetPage(email), { code: c, password: "sneaky pass 1" })).text, /wrong or has expired/);
+  });
+
+  test("reset code guesses are limited per address", async () => {
+    const { email } = await verified();
+    await new Browser().submit("/forgot-password", { email });
+    const c = code(await waitMail(email, RESET_MAIL));
+    const wrong = c === "000000" ? "111111" : "000000";
+    const tries = await Promise.all(Array.from({ length: 6 }, () => new Browser().submit(resetPage(email), { code: wrong, password: "brand new pass" })));
+    assert.equal(tries.filter((r) => /Too many attempts/.test(r.text)).length, 1);
+    assert.match((await new Browser().submit(resetPage(email), { code: c, password: "brand new pass" })).text, /Too many attempts/);
   });
 
   test("code guesses are limited per address, even from different browsers", async () => {
@@ -138,7 +152,8 @@ describe("auth", { concurrency: 4 }, () => {
     const tries = await Promise.all(Array.from({ length: 6 }, () => new Browser().submit(codePage(email), { code: wrong })));
     assert.equal(tries.filter((r) => /Too many attempts/.test(r.text)).length, 1);
     assert.match((await new Browser().submit(codePage(email), { code: c })).text, /Too many attempts/, "even the right code waits");
-    await t.db.query("delete from rate_limits");
+    // Clear only this address's limit: tests run side by side and others count their own attempts.
+    await t.db.query("delete from rate_limits where key = $1", [`verifyCode:${createHash("sha256").update(email).digest("hex")}`]);
     assert.equal((await new Browser().submit(codePage(email), { code: c })).location, "/dashboard");
   });
 

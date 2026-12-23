@@ -2,6 +2,7 @@ import { messagesWaiting } from "@mailvanta/backend/admin";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import "../(app)/workspace.css";
+import "./admin.css";
 
 /** The owner's admin panel: its own menu, without the workspace pages or billing banners. Others get a 404. */
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {

@@ -4,8 +4,7 @@ import { and, count, desc, eq, gte, ilike, inArray, isNotNull, or, sql } from "d
 import * as z from "zod";
 import { db } from "./db/index.ts";
 import { adminNotes, auditLog, campaignRecipients, campaigns, contactMessages, emailTokens, heartbeats, members, sendingAccounts, sessions, users, workspaces } from "./db/schema.ts";
-import { issueToken } from "./auth/tokens.ts";
-import { appUrl, sendAccountMail } from "./mail.ts";
+import { sendResetCode } from "./auth/index.ts";
 import { PLANS, type PlanId } from "./plans.ts";
 
 export type Viewer = { id: string; email: string; isPlatformAdmin: boolean };
@@ -231,19 +230,15 @@ export async function userDetail(viewer: Viewer, id: string) {
   return { user: u, memberships, sessions: s, history, notes };
 }
 
-/** Emails the user a password reset link, as if they had used "Forgot your password?". */
+/** Emails the user a password reset code, as if they had used "Forgot your password?". */
 export async function sendPasswordReset(viewer: Viewer, id: unknown): Promise<Result> {
   guard(viewer);
   if (!ok(id)) return { error: "No such user." };
   const [u] = await db.select({ email: users.email }).from(users).where(eq(users.id, id));
   if (!u) return { error: "No such user." };
-  const token = await issueToken(id, "reset_password");
-  await sendAccountMail({
-    to: u.email, subject: "Reset your password", button: "Choose a new password", url: appUrl(`/reset-password?token=${token}`),
-    text: "MailVayu support sent you this link so you can choose a new password.", after: "The link works once and expires in 1 hour. If you didn’t ask for this, ignore this email and your password stays the same.",
-  });
+  await sendResetCode(u.email, { fromSupport: true });
   await audit(viewer, "send password reset", "user", id, u.email);
-  return { done: `A password reset link was emailed to ${u.email}.` };
+  return { done: `A password reset code was emailed to ${u.email}.` };
 }
 
 /** Marks the email as confirmed, for someone who can't receive the confirmation email. */

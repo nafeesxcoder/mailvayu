@@ -1,6 +1,6 @@
 // Account rules. Plain functions with no web framework: the frontend passes in form values and the
 // visitor's IP address, and turns the results into pages and cookies.
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as z from "zod";
 import { db } from "../db/index.ts";
 import { emailTokens, members, sessions, users, workspaces } from "../db/schema.ts";
@@ -8,7 +8,7 @@ import { appUrl, sendAccountMail } from "../mail.ts";
 import { hashPassword, verifyPassword } from "./crypto.ts";
 import { allow, clearLimit } from "./rate-limit.ts";
 import { createSession } from "./sessions.ts";
-import { consumeCode, consumeToken, issueCode, issueToken } from "./tokens.ts";
+import { consumeCode, issueCode } from "./tokens.ts";
 
 export { deleteExpired, endSession, userForSession } from "./sessions.ts";
 
@@ -25,11 +25,12 @@ export type Result = {
   notice?: string;
   /** Send the visitor to the code page for this address. */
   verify?: string;
+  /** Send the visitor to the password reset code page for this address. */
+  reset?: string;
 };
 
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email("Enter a valid email address"));
 const password = z.string().min(8, "Use at least 8 characters").max(128, "Use 128 characters or fewer");
-const token = z.string().catch("");
 const registerSchema = z.object({ name: z.string().trim().min(1, "Enter your name").max(80, "Use 80 characters or fewer"), email, password });
 const loginSchema = z.object({ email, password: z.string().min(1, "Enter your password").max(128, "Use 128 characters or fewer") });
 
@@ -139,42 +140,56 @@ export async function sendCode(address: string) {
   await sendVerification(user);
 }
 
-/** When `sendTo` is set, call sendResetLink(sendTo) after replying, so timing doesn't reveal whether the account exists. */
+/**
+ * Step one of a password reset. When `sendTo` is set, call sendResetCode(sendTo) after replying, so neither the
+ * reply nor its timing reveals whether the account exists. Everyone goes on to the code page.
+ */
 export async function forgotPassword(form: Input, ip: string): Promise<Result & { sendTo?: string }> {
   const parsed = z.object({ email }).safeParse(form);
   if (!parsed.success) return invalid(parsed.error);
   if (!(await allow("resetIp", ip))) return TOO_MANY;
-  const address = parsed.data.email;
-  return { sendTo: address, done: { title: "Check your inbox", text: `If ${address} has a MailVayu account, a reset link is on its way.` } };
+  return { sendTo: parsed.data.email, reset: parsed.data.email };
 }
 
-export async function sendResetLink(address: string) {
+/** The "Send a new code" button on the reset page: same as step one, but stays on the page. */
+export async function resendResetCode(form: Input, ip: string): Promise<Result & { sendTo?: string }> {
+  const { reset, ...result } = await forgotPassword(form, ip);
+  return reset ? { ...result, notice: "If this address has a MailVayu account, a new code is on its way. It can take a minute." } : result;
+}
+
+/** Emails a 6-digit reset code. `fromSupport` changes the wording when an admin sent it. */
+export async function sendResetCode(address: string, { fromSupport = false } = {}) {
   const [user] = await db.select({ id: users.id }).from(users).where(eq(users.email, address));
-  if (!user || !(await allow("mailTo", address))) return;
-  const secret = await issueToken(user.id, "reset_password");
+  if (!user || (!fromSupport && !(await allow("mailTo", address)))) return false;
+  const secret = await issueCode(user.id, "reset_password");
   await sendAccountMail({
-    to: address, subject: "Reset your password", button: "Choose a new password", url: appUrl(`/reset-password?token=${secret}`),
-    text: "Use this link to choose a new MailVayu password.", after: "The link works once and expires in 1 hour. If you didn’t ask for this, ignore this email and your password stays the same.",
+    to: address, subject: `${secret} is your MailVayu password reset code`, heading: "Reset your password", code: secret,
+    text: `${fromSupport ? "MailVayu support sent you this code so you can choose a new password." : "Use this code to choose a new MailVayu password."} Enter it at ${appUrl(`/reset-password?email=${encodeURIComponent(address)}`)}`,
+    after: "The code works once and expires in 15 minutes. Never share it with anyone. If you didn’t ask for this, ignore this email and your password stays the same.",
   });
+  return true;
 }
 
-/** Ends every existing session, then starts a new one for the person who just proved they own the inbox. */
+/** Checks the emailed reset code, sets the new password, ends every existing session and logs this browser in. */
 export async function resetPassword(form: Input, ip: string): Promise<SignIn> {
-  const parsed = z.object({ password }).safeParse(form);
+  const parsed = z.object({ email, code, password }).safeParse(form);
   if (!parsed.success) return invalid(parsed.error);
-  if (!(await allow("resetIp", ip))) return TOO_MANY;
-  const passwordHash = await hashPassword(parsed.data.password);
+  const input = parsed.data;
+  if (!(await allow("resetCode", input.email)) || !(await allow("resetIp", ip))) return TOO_MANY;
+  const [found] = await db.select({ id: users.id, disabled: users.disabledAt }).from(users).where(eq(users.email, input.email));
+  const passwordHash = await hashPassword(input.password);
 
-  const user = await db.transaction(async (tx) => {
-    const id = await consumeToken(tx, token.parse(form.token), "reset_password");
-    if (!id) return null;
-    // Opening the emailed link also proves they own the address.
-    const [user] = await tx.update(users).set({ passwordHash, emailVerifiedAt: new Date() }).where(eq(users.id, id)).returning({ id: users.id, email: users.email });
-    await tx.delete(sessions).where(eq(sessions.userId, id));
-    await tx.delete(emailTokens).where(eq(emailTokens.userId, id));
+  const user = found && await db.transaction(async (tx) => {
+    if (!(await consumeCode(tx, found.id, input.code, "reset_password"))) return null;
+    // Getting the emailed code also proves they own the address.
+    const [user] = await tx.update(users).set({ passwordHash, emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())` }).where(eq(users.id, found.id)).returning({ id: users.id, email: users.email });
+    await tx.delete(sessions).where(eq(sessions.userId, found.id));
+    await tx.delete(emailTokens).where(eq(emailTokens.userId, found.id));
     return user;
   });
-  if (!user) return { error: "This link has expired or was already used. Request a new one." };
+  if (!user) return { fields: { code: "That code is wrong or has expired. Check the newest email, or send a new code." } };
+  await clearLimit("resetCode", user.email);
   await clearLimit("loginEmail", user.email);
+  if (found.disabled) return { error: "Your password was changed, but this account has been blocked. Contact MailVayu support." };
   return { session: await createSession(user.id) };
 }

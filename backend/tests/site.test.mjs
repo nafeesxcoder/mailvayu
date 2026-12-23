@@ -84,9 +84,9 @@ describe("website and admin user tools", { concurrency: 1 }, () => {
     const p = clean(await a.b.go(page));
     for (const m of [/Olive/, /Last login/, /Logged in now<\/dt><dd>Yes/, /Workspaces/]) assert.match(p, m);
 
-    assert.match(done(await a.b.submit(page, {}, { pick: ">Email a password reset link<" })), /reset link was emailed/);
-    const mail = await t.waitMail(o.email, "Reset your password");
-    assert.match(mail.text, /MailVayu support sent you this link/);
+    assert.match(done(await a.b.submit(page, {}, { pick: ">Email a password reset code<" })), /reset code was emailed/);
+    const mail = await t.waitMail(o.email, t.RESET_MAIL);
+    assert.match(mail.text, /MailVayu support sent you this code/);
     assert.match(done(await a.b.submit(page, {}, { pick: ">Log out everywhere<" })), /logged out on every device/);
     assert.equal(await t.isLoggedIn(o.b), false);
     assert.match(done(await a.b.submit(page, { note: "Called on 22 Dec, wants Business plan." }, { pick: 'name="note"' })), /Note saved/);

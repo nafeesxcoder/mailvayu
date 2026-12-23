@@ -11,6 +11,7 @@ export const limits = {
   resetIp: { max: 20, seconds: 60 * MINUTE },
   mailTo: { max: 5, seconds: 60 * MINUTE },
   verifyCode: { max: 5, seconds: 15 * MINUTE },
+  resetCode: { max: 5, seconds: 15 * MINUTE },
   accountCheck: { max: 30, seconds: 15 * MINUTE },
   testSend: { max: 20, seconds: 60 * MINUTE },
 };

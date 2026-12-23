@@ -87,10 +87,23 @@ export async function resendCode(_: FormState, form: FormData) {
   });
 }
 
+function sendResetLater(sendTo?: string) {
+  if (sendTo) after(() => auth.sendResetCode(sendTo).catch((e) => logFailure("Password reset email", e)));
+}
+
 export async function forgotPassword(_: FormState, form: FormData) {
   return submit("Forgot password", form, async (input, ip) => {
-    const { sendTo, ...result } = await auth.forgotPassword(input, ip);
-    if (sendTo) after(() => auth.sendResetLink(sendTo).catch((e) => logFailure("Password reset email", e)));
+    const { sendTo, reset, ...result } = await auth.forgotPassword(input, ip);
+    sendResetLater(sendTo);
+    if (reset) redirect(`/reset-password?${new URLSearchParams({ email: reset })}`);
+    return result;
+  });
+}
+
+export async function resendResetCode(_: FormState, form: FormData) {
+  return submit("Resend reset code", form, async (input, ip) => {
+    const { sendTo, ...result } = await auth.resendResetCode(input, ip);
+    sendResetLater(sendTo);
     return result;
   });
 }
