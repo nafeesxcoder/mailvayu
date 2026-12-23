@@ -1,3 +1,4 @@
+import { HeroStamp } from "@/components/HeroStamp";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -21,7 +22,7 @@ export default async function EditAccount({ params }: PageProps<"/accounts/[id]"
   const paused = account.status === "paused";
   return (
     <div className="narrow">
-      <header className="page-head"><div><Link className="link back" href="/accounts"><Icon name="back" size={16} />Email accounts</Link><h1>{account.email}</h1>
+      <header className="page-head"><div><HeroStamp art="contact" /><Link className="link back" href="/accounts"><Icon name="back" size={16} />Email accounts</Link><h1>{account.email}</h1>
         <p><Badge>{statusLabel[account.status]}</Badge> {account.checkedAt && <span className="fine">Last checked {formatDate(account.checkedAt)}</span>}</p></div></header>
       {account.status === "error" && <p className="notice bad">{account.lastError}</p>}
       {paused && <p className="notice">This email ID is paused. Campaigns won’t send from it until you resume it.</p>}

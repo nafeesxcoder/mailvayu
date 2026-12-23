@@ -17,7 +17,7 @@ export default async function Workspaces({ searchParams }: PageProps<"/admin/wor
   const link = (p: number) => `/admin/workspaces?${new URLSearchParams({ ...(q && { q }), ...(filter && { f: filter }), page: String(p) })}`;
   return (
     <>
-      <PageHead title="Admin" text="Every workspace on MailVayu." />
+      <PageHead art="about" title="Admin" text="Every workspace on MailVayu." />
       <nav className="chips" aria-label="Filter">{FILTERS.map(([f, label]) => <Link key={f} href={`/admin/workspaces${f ? `?f=${f}` : ""}`} aria-current={f === filter ? "page" : undefined}>{label}</Link>)}</nav>
       <form className="toolbar" role="search">
         {filter && <input type="hidden" name="f" value={filter} />}

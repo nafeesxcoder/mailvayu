@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
 import { Icon, type IconName } from "@/components/Icon";
-import "../pages.css";
+import { PageHero } from "../PageHero";
+import "./features.css";
 
 export const metadata: Metadata = { title: "Features", description: "Everything MailVayu does: many email IDs per campaign, one inbox for replies, clean contact lists, paced sending, reports, teams and billing in rupees." };
 
@@ -59,20 +60,24 @@ const sections: { icon: IconName; title: string; points: string[] }[] = [
 export default function Features() {
   return (
     <>
-      <section className="wrap page-hero">
-        <p className="kicker">Features</p>
-        <h1>Everything you need to reach more customers by email</h1>
-        <p>MailVayu handles the careful parts of email outreach, from sharing sends across your email IDs to keeping every reply in one inbox.</p>
-      </section>
-      <section className="wrap detail-grid">
+      <PageHero art="features" label="Features" title={<>Everything you need to <span>reach more customers</span> by email</>}>
+        MailVayu handles the careful parts of email outreach, from sharing sends across your email IDs to keeping every reply in one inbox.
+      </PageHero>
+      <section className="wrap envelope-grid">
         {sections.map((s) => (
-          <article className="detail" key={s.title}>
-            <h2><Icon name={s.icon} />{s.title}</h2>
+          <article className="envelope" key={s.title}>
+            <span className="envelope-seal" aria-hidden="true"><Icon name={s.icon} size={22} /></span>
+            <h2>{s.title}</h2>
             <ul>{s.points.map((p) => <li key={p}>{p}</li>)}</ul>
           </article>
         ))}
       </section>
-      <section className="wrap closing"><h2>Start your {TRIAL_DAYS}-day trial for ₹1</h2><Link className="btn light" href="/register">Create an account</Link></section>
+      <section className="closing">
+        <div className="wrap">
+          <h2>Start your {TRIAL_DAYS}-day trial for ₹1</h2>
+          <Link className="btn" href="/register">Create an account <Icon name="sent" size={18} /></Link>
+        </div>
+      </section>
     </>
   );
 }

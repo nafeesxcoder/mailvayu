@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { company } from "@mailvanta/backend/site";
 import { connection } from "next/server";
-import "../pages.css";
+import { PageHero } from "../PageHero";
 
 export const metadata: Metadata = { title: "Privacy policy", description: "What personal data MailVayu collects, why, and your rights." };
 
@@ -12,9 +12,10 @@ export default async function Privacy() {
   const contact = c.email ? <a className="link" href={`mailto:${c.email}`}>{c.email}</a> : <Link className="link" href="/contact">our contact page</Link>;
   return (
     <>
-      <section className="wrap page-hero"><p className="kicker">Legal</p><h1>Privacy policy</h1></section>
+      <PageHero art="privacy" label="Legal" title={<>Privacy <span>policy</span></>}>
+        Last updated {c.updated}
+      </PageHero>
       <section className="wrap doc">
-        <p className="fine">Last updated {c.updated}</p>
         <p>This policy explains how {c.legalName} (“MailVayu”, “we”) handles personal data. It follows India’s Digital Personal Data Protection Act, 2023 and the Information Technology Act, 2000.</p>
 
         <h2>Two kinds of data</h2>

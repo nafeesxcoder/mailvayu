@@ -1,3 +1,4 @@
+import { HeroStamp } from "@/components/HeroStamp";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { userDetail } from "@mailvanta/backend/admin";
@@ -24,7 +25,7 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
   const hidden = <><input type="hidden" name="id" value={u.id} /><input type="hidden" name="back" value={back} /></>;
   return (
     <>
-      <header className="page-head"><div><Link className="link back" href="/admin/users"><Icon name="back" size={16} />Users</Link><h1>{u.name}</h1>
+      <header className="page-head"><div><HeroStamp art="people" /><Link className="link back" href="/admin/users"><Icon name="back" size={16} />Users</Link><h1>{u.name}</h1>
         <p><span className="fine">{u.email}</span> {u.disabledAt ? <Badge>Blocked</Badge> : u.confirmed ? <Badge>Active</Badge> : <Badge>Unconfirmed</Badge>} {u.isPlatformAdmin && <Badge>Admin</Badge>}</p></div></header>
       <Done text={done} />
 
@@ -42,7 +43,7 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
         <section className="panel admin-actions">
           <h2>Help this person</h2>
           <div className="row">
-            <form action={sendReset}>{hidden}<button className="btn outline small">Email a password reset link</button></form>
+            <form action={sendReset}>{hidden}<button className="btn outline small">Email a password reset code</button></form>
             {!u.confirmed && <form action={confirmUserEmail}>{hidden}<button className="btn outline small">Confirm their email</button></form>}
             {d.sessions.n > 0 && <form action={logoutUser}>{hidden}<button className="btn outline small">Log out everywhere</button></form>}
           </div>

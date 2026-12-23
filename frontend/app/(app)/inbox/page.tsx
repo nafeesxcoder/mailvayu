@@ -47,7 +47,7 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
 
   return (
     <>
-      <PageHead title="Inbox" text="Replies and other mail from all your email IDs in one place."
+      <PageHead art="contact" title="Inbox" text="Replies and other mail from all your email IDs in one place."
         action={withImap.length ? <div className="row"><form action={refreshInbox}><input type="hidden" name="back" value={here} /><button className="btn outline"><Icon name="refresh" size={17} />Check for new mail</button></form><Link className="btn" href={params({ new: "1" })}><Icon name="write" size={18} />New email</Link></div> : undefined} />
       <Done text={sp.done} />
       {withImap.some((a) => a.imapError) && <p className="notice bad">Couldn’t read {withImap.filter((a) => a.imapError).map((a) => a.email).join(", ")}. {withImap.find((a) => a.imapError)?.imapError}</p>}

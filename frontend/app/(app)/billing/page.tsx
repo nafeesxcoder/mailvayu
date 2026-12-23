@@ -31,7 +31,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
 
   return (
     <div className="narrow wide-ish">
-      <PageHead title="Billing" text="Your plan and payments. Prices are per month, plus 18% GST." />
+      <PageHead art="pricing" title="Billing" text="Your plan and payments. Prices are per month, plus 18% GST." />
       <Done text={done} />
       {!s.configured && <p className="notice">Online payments aren’t switched on yet. MailVayu support can set up your plan.</p>}
       <section className="panel plan-now">

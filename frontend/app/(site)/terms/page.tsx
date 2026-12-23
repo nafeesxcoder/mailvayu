@@ -3,7 +3,7 @@ import Link from "next/link";
 import { company } from "@mailvanta/backend/site";
 import { connection } from "next/server";
 import { PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
-import "../pages.css";
+import { PageHero } from "../PageHero";
 
 export const metadata: Metadata = { title: "Terms of service", description: "The terms for using MailVayu." };
 
@@ -13,9 +13,10 @@ export default async function Terms() {
   const contact = c.email ? <a className="link" href={`mailto:${c.email}`}>{c.email}</a> : <Link className="link" href="/contact">our contact page</Link>;
   return (
     <>
-      <section className="wrap page-hero"><p className="kicker">Legal</p><h1>Terms of service</h1></section>
+      <PageHero art="terms" label="Legal" title={<>Terms <span>of service</span></>}>
+        Last updated {c.updated}
+      </PageHero>
       <section className="wrap doc">
-        <p className="fine">Last updated {c.updated}</p>
         <p>These terms are an agreement between you and {c.legalName}{c.address ? ` (${c.address})` : ""} (“MailVayu”, “we”) for using the MailVayu website and service. By creating an account you agree to them. If you use MailVayu for a company, you agree for that company.</p>
 
         <h2>1. The service</h2>

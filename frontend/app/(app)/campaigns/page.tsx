@@ -14,7 +14,7 @@ export default async function Campaigns({ searchParams }: PageProps<"/campaigns"
   const [rows, { done }] = await Promise.all([listCampaigns(workspace.id), searchParams]);
   return (
     <>
-      <PageHead title="Campaigns" text="Drafts, scheduled sends and results." action={rows.length > 0 && <Link className="btn" href="/campaigns/new"><Icon name="plus" />New campaign</Link>} />
+      <PageHead art="features" title="Campaigns" text="Drafts, scheduled sends and results." action={rows.length > 0 && <Link className="btn" href="/campaigns/new"><Icon name="plus" />New campaign</Link>} />
       <Done text={done} />
       {rows.length === 0 ? (
         <section className="panel empty">

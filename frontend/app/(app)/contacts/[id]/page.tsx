@@ -1,3 +1,4 @@
+import { HeroStamp } from "@/components/HeroStamp";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -19,7 +20,7 @@ export default async function EditContact({ params }: PageProps<"/contacts/[id]"
   const back = `/contacts/${contact.id}`;
   return (
     <div className="narrow">
-      <header className="page-head"><div><Link className="link back" href="/contacts"><Icon name="back" size={16} />Contacts</Link><h1>{[contact.firstName, contact.lastName].filter(Boolean).join(" ") || contact.email}</h1></div></header>
+      <header className="page-head"><div><HeroStamp art="people" /><Link className="link back" href="/contacts"><Icon name="back" size={16} />Contacts</Link><h1>{[contact.firstName, contact.lastName].filter(Boolean).join(" ") || contact.email}</h1></div></header>
       {contact.suppressed && <p className="notice bad">This contact won’t get any emails. Reason: {reasonLabel(contact.suppressed).toLowerCase()}.</p>}
       <ContactForm contact={contact} lists={lists} />
       <section className="panel danger-zone">

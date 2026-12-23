@@ -1,0 +1,24 @@
+/* Contact: the "other ways to reach us" card is an airmail envelope with striped edges and a stamp. */
+.contact-wrap .contact-card {
+  position: relative; padding: 26px 28px 28px; border-radius: 0; background: #fffefb;
+  border: 9px solid; border-image: repeating-linear-gradient(135deg, #2059e8 0 12px, #fffefb 12px 18px, #e5484d 18px 30px, #fffefb 30px 36px) 9;
+  box-shadow: 0 2px 6px #1028500f, 0 16px 30px #1028500f;
+  transition: rotate .3s cubic-bezier(.2, .8, .2, 1), translate .3s cubic-bezier(.2, .8, .2, 1);
+  rotate: .8deg;
+}
+.contact-wrap .contact-card:hover { rotate: 0deg; translate: 0 -4px; }
+.airmail-head { display: flex; align-items: center; justify-content: space-between; }
+.airmail-head span {
+  padding: 4px 10px; border: 1.5px solid #2059e8; border-radius: 4px; color: #2059e8;
+  font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase;
+}
+.airmail-head i {
+  width: 52px; height: 62px; border: 2px dashed #c3d4f0; border-radius: 3px; rotate: 6deg;
+  background: #eef4ff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%232059e8'%3E%3Cpath d='M2 10 22 2 14 22 10 14 22 2 8.7 12.7 2 10Z'/%3E%3C/svg%3E") center / 24px no-repeat;
+}
+.contact-wrap .contact-card h2 { font-size: 1.3rem; letter-spacing: -.02em; }
+.contact-wrap .contact-card dt { font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #6b7c96; }
+.contact-wrap .contact-card dd { padding-bottom: 10px; margin-bottom: 8px; border-bottom: 1.5px dotted #cfdaea; color: var(--text); }
+.contact-wrap .contact-card dd:last-child { border-bottom: 0; margin-bottom: 0; }
+@media (prefers-reduced-motion: reduce) { .contact-wrap .contact-card { transition: none; } }
+@media (max-width: 900px) { .contact-wrap .contact-card { rotate: none; } }

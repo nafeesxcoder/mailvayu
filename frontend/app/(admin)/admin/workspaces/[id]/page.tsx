@@ -1,3 +1,4 @@
+import { HeroStamp } from "@/components/HeroStamp";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { notesFor, workspaceDetail } from "@mailvanta/backend/admin";
@@ -25,7 +26,7 @@ export default async function WorkspaceAdmin({ params, searchParams }: PageProps
   const hidden = <><input type="hidden" name="id" value={ws.id} /><input type="hidden" name="back" value={back} /></>;
   return (
     <>
-      <header className="page-head"><div><Link className="link back" href="/admin/workspaces"><Icon name="back" size={16} />Workspaces</Link><h1>{ws.name}</h1>
+      <header className="page-head"><div><HeroStamp art="about" /><Link className="link back" href="/admin/workspaces"><Icon name="back" size={16} />Workspaces</Link><h1>{ws.name}</h1>
         <p><Badge>{ws.status === "paused" ? "Paused" : "Active"}</Badge> <span className="fine">{ws.plan[0].toUpperCase() + ws.plan.slice(1)} plan · {billingLabel[ws.billingStatus]} · created {dateOnly(ws.createdAt)}</span></p></div></header>
       <Done text={done} />
       {ws.status === "paused" && <p className="notice bad">Paused: {ws.pausedReason}</p>}

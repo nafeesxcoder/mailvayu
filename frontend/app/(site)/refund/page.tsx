@@ -3,7 +3,7 @@ import Link from "next/link";
 import { company } from "@mailvanta/backend/site";
 import { connection } from "next/server";
 import { PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
-import "../pages.css";
+import { PageHero } from "../PageHero";
 
 export const metadata: Metadata = { title: "Refund and cancellation policy", description: "How cancelling and refunds work for MailVayu plans and the ₹1 trial." };
 
@@ -13,9 +13,10 @@ export default async function Refund() {
   const contact = c.email ? <a className="link" href={`mailto:${c.email}`}>{c.email}</a> : <Link className="link" href="/contact">our contact page</Link>;
   return (
     <>
-      <section className="wrap page-hero"><p className="kicker">Legal</p><h1>Refund and cancellation policy</h1></section>
+      <PageHero art="refund" label="Legal" title={<>Refund and <span>cancellation policy</span></>}>
+        Last updated {c.updated}
+      </PageHero>
       <section className="wrap doc">
-        <p className="fine">Last updated {c.updated}</p>
 
         <h2>Cancelling</h2>
         <ul>

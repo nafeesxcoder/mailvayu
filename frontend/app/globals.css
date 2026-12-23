@@ -31,12 +31,32 @@ button, a, input, select, textarea { transition: color .16s, background-color .1
 .row.end { justify-content: flex-end; flex-wrap: nowrap; }
 .icon { flex: none; vertical-align: middle; }
 .brand-logo { display: block; max-width: 100%; height: auto; }
+.mail-stamp {
+  --pitch: 13px;
+  --edge: transparent 3px, black 3.6px;
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.74;
+  object-fit: cover;
+  border: clamp(10px, 1.1vw, 16px) solid white;
+  /* The four repeating masks cut the perforations into the edges of the stamp. */
+  mask:
+    radial-gradient(circle at top, var(--edge)) 0 0 / var(--pitch) 100% round no-repeat,
+    radial-gradient(circle at bottom, var(--edge)) 0 0 / var(--pitch) 100% round no-repeat,
+    radial-gradient(circle at left, var(--edge)) 0 0 / 100% var(--pitch) no-repeat round,
+    radial-gradient(circle at right, var(--edge)) 0 0 / 100% var(--pitch) no-repeat round;
+  mask-composite: intersect;
+}
 .fine { font-size: 13px; color: var(--muted); }
 .inline-link { border: 0; background: none; padding: 0; color: var(--blue); font-weight: 600; text-decoration: underline; cursor: pointer; }
 .link, .notice a, .alt a { color: var(--blue); font-weight: 650; }
 .link:hover, .notice a:hover, .alt a:hover { text-decoration: underline; text-underline-offset: 4px; }
 
+/* Buttons ("paper plane" style): a glossy blue gradient that lifts on hover, and its icon takes off and lands again. */
 .btn {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -45,23 +65,35 @@ button, a, input, select, textarea { transition: color .16s, background-color .1
   min-height: 43px;
   padding: 9px 17px;
   border: 1px solid transparent;
-  border-radius: 10px;
-  background: var(--blue);
-  box-shadow: 0 2px 4px #1d4cb221, inset 0 1px #ffffff26;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #2a6bff, #1746c4);
+  box-shadow: 0 6px 16px #2059e83d, inset 0 1px 0 #ffffff59;
   color: white;
   text-align: center;
   line-height: 1.45;
   font-size: 14px;
   font-weight: 650;
+  transition: transform .22s, box-shadow .22s, background .22s, color .18s, border-color .18s;
 }
-.btn:hover { background: var(--blue-dark); box-shadow: 0 3px 10px #164ab733; }
-.btn:active { box-shadow: inset 0 2px 4px #09205727; }
-.btn.small { min-height: 36px; padding: 7px 13px; font-size: 13px; }
-.btn.outline { background: white; border-color: var(--input-border); color: #273b59; box-shadow: 0 1px 2px #1224450a; }
-.btn.outline:hover { background: #f8faff; border-color: #9eb8ee; color: var(--blue-dark); }
+.btn:hover { background: linear-gradient(135deg, #3876ff, #1a4fdc); transform: translateY(-2px); box-shadow: 0 12px 26px #2059e852, inset 0 1px 0 #ffffff59; }
+.btn:active { transform: translateY(0); box-shadow: 0 3px 8px #2059e83d, inset 0 2px 4px #0920572e; }
+.btn:not(.outline):not(:disabled):hover > :is(.icon, svg):last-child { animation: btn-launch .9s cubic-bezier(.5, 0, .3, 1); }
+@keyframes btn-launch {
+  0% { transform: none; opacity: 1; }
+  45% { transform: translate(30px, -24px) rotate(-12deg); opacity: 0; }
+  46% { transform: translate(-34px, 18px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+.btn.small { min-height: 36px; padding: 7px 13px; font-size: 13px; border-radius: 10px; }
+.btn.outline { background: #fffffff0; border-color: #c4d5ef; color: #273b59; box-shadow: 0 2px 6px #1028500d; }
+.btn.outline:hover { background: white; border-color: var(--blue); color: var(--blue-dark); transform: none; box-shadow: 0 4px 12px #2059e81f; }
+.btn.outline:active { box-shadow: inset 0 2px 4px #0920571a; }
+.btn.outline > :is(.icon, svg):last-child { transition: transform .2s; }
+.btn.outline:hover > :is(.icon, svg):last-child { transform: translateX(3px); }
 .btn.danger { color: #b92f41; }
-.btn.danger:hover { color: #a7152c; background: #fff5f6; border-color: #f4acb6; }
-.btn:disabled { background: #e8edf4; border-color: transparent; color: #65748a; cursor: not-allowed; box-shadow: none; }
+.btn.danger:hover { color: #a7152c; background: #fff5f6; border-color: #f4acb6; box-shadow: 0 4px 12px #b92f411a; }
+.btn:disabled { background: #e8edf4; border-color: transparent; color: #65748a; cursor: not-allowed; box-shadow: none; transform: none; }
+@media (prefers-reduced-motion: reduce) { .btn, .btn:hover { transition: none; transform: none; } .btn > :is(.icon, svg):last-child { animation: none !important; } }
 
 /* Forms shared by sign-in, workspace settings and the inbox */
 .form { display: grid; gap: 20px; align-content: start; grid-template-columns: minmax(0, 1fr); }
@@ -146,8 +178,9 @@ button, a, input, select, textarea { transition: color .16s, background-color .1
   background: linear-gradient(#d4ecff, transparent 28%), url("/brand/letter.webp") center 24% / cover;
 }
 .missing, .loader { min-height: 100dvh; display: grid; place-content: center; justify-items: center; }
-.missing { background: linear-gradient(white 50%, #ffffff50), url("/brand/flight.webp") left bottom / auto 56% no-repeat, white; gap: 16px; padding: 30px 20px; text-align: center; overflow-wrap: anywhere; }
-.missing h1 { margin-top: 20px; font-size: clamp(28px, 3vw, 42px); }
+.missing { background: #edf7ff url("/brand/heroes/sky.webp") center bottom / cover; gap: 16px; padding: 30px 20px; text-align: center; overflow-wrap: anywhere; }
+.missing .mail-stamp { width: min(240px, 62vw); transform: rotate(4deg); border-width: 10px; margin-block: 20px; }
+.missing h1 { max-width: 26ch; font-size: clamp(28px, 3vw, 42px); }
 .missing > p { max-width: 55ch; }
 .missing > p:not(.notice) { color: var(--muted); }
 .missing .row { justify-content: center; }
@@ -159,8 +192,18 @@ button, a, input, select, textarea { transition: color .16s, background-color .1
 @media (max-width: 920px) {
   .plans { grid-template-columns: minmax(0, 1fr); }
   .plan { padding: 26px; }
-  .auth { display: block; background: linear-gradient(white 65%, #ffffff83), url("/brand/flight.webp") left bottom / auto 46% no-repeat, white; }
-  .auth main { padding: 14px 0; width: min(440px, 100%); margin-inline: auto; min-height: calc(100dvh - 40px); }
+  .auth { display: block; }
+  .auth main { width: min(440px, 100%); margin-inline: auto; min-height: calc(100dvh - 40px); padding: 0; }
+  .auth-brand {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: clamp(102px, 31vw, 146px);
+    padding: 6%;
+    background: #eaf6ff url("/brand/flight.webp") center / cover;
+    border-radius: var(--radius);
+  }
+  .auth-brand a { width: 50%; }
   .auth aside { display: none; }
 }
 @media (max-width: 600px) {

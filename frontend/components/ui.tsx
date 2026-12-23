@@ -1,9 +1,19 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Icon, type IconName } from "./Icon";
+import { HeroStamp, type StampArt } from "./HeroStamp";
 
-export function PageHead({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
-  return <header className="page-head"><div><h1>{title}</h1><p>{text}</p></div>{action}</header>;
+export function PageHead({ title, text, art, action }: { title: string; text: string; art: StampArt; action?: ReactNode }) {
+  return (
+    <header className="page-head">
+      <div>
+        <HeroStamp art={art} />
+        <h1>{title}</h1>
+        <p>{text}</p>
+      </div>
+      {action}
+    </header>
+  );
 }
 
 const tones: Record<string, string> = {

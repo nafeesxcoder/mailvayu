@@ -3,7 +3,8 @@ import Link from "next/link";
 import { company } from "@mailvanta/backend/site";
 import { connection } from "next/server";
 import { ContactForm } from "@/components/ContactForm";
-import "../pages.css";
+import { PageHero } from "../PageHero";
+import "./contact.css";
 
 export const metadata: Metadata = { title: "Contact us", description: "Questions about MailVayu, help setting up, or plans for your agency. We reply within one working day." };
 
@@ -12,10 +13,13 @@ export default async function Contact() {
   const c = company();
   return (
     <>
-      <section className="wrap page-hero"><p className="kicker">Contact</p><h1>Talk to us</h1><p>Questions about plans, help setting up your email IDs, or a partnership for your agency. We reply within one working day.</p></section>
+      <PageHero art="contact" label="Contact" title={<>Talk <span>to us</span></>}>
+        Questions about plans, help setting up your email IDs, or a partnership for your agency. We reply within one working day.
+      </PageHero>
       <section className="wrap contact-wrap">
         <ContactForm />
         <aside className="contact-card">
+          <div className="airmail-head" aria-hidden="true"><span>By air mail</span><i /></div>
           <h2>Other ways to reach us</h2>
           <dl>
             {c.email && <><dt>Email</dt><dd><a className="link" href={`mailto:${c.email}`}>{c.email}</a></dd></>}

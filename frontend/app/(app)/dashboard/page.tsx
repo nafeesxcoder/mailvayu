@@ -17,7 +17,7 @@ export default async function Dashboard() {
   const [accounts, recent, { totals: t, week, scheduled }] = await Promise.all([listAccounts(workspace.id), listCampaigns(workspace.id, 5), dashboard(workspace.id)]);
   return (
     <>
-      <PageHead title="Dashboard" text="Campaign performance over the last 30 days." action={<Link className="btn" href="/campaigns/new"><Icon name="plus" />New campaign</Link>} />
+      <PageHead art="features" title="Dashboard" text="Campaign performance over the last 30 days." action={<Link className="btn" href="/campaigns/new"><Icon name="plus" />New campaign</Link>} />
       <Stats items={[["Emails sent", num(t.sent), "campaign"], ["Open rate", pct(t.opened, t.sent), "open"], ["Click rate", pct(t.clicked, t.sent), "pointer"], ["Reply rate", pct(t.replied, t.sent), "reply"]]} />
       <Stats compact items={[["Bounced", num(t.bounced)], ["Unsubscribed", num(t.unsubscribed)], ["Scheduled campaigns", num(scheduled)], ["Email IDs", num(accounts.length)]]} />
       <div className="cols dashboard-panels">

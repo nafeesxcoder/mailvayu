@@ -1,42 +1,70 @@
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
+import { SiteNav } from "@/components/SiteNav";
 import "./site.css";
+import "./nav.css";
+
+const footerGroups = [
+  {
+    title: "Product",
+    links: [["Home", "/"], ["Features", "/features"], ["How it works", "/how-it-works"], ["Pricing", "/pricing"]],
+  },
+  {
+    title: "Company",
+    links: [["About us", "/about"], ["Contact", "/contact"], ["FAQ", "/faq"]],
+  },
+  {
+    title: "Account",
+    links: [["Log in", "/login"], ["Create account", "/register"], ["Forgot password", "/forgot-password"]],
+  },
+  {
+    title: "Legal",
+    links: [["Terms", "/terms"], ["Privacy", "/privacy"], ["Refunds", "/refund"]],
+  },
+] as const;
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="site">
-      <header className="site-head wrap">
-        <Link href="/"><Logo height={33} /></Link>
-        <nav aria-label="Main">
-          <Link href="/features">Features</Link>
-          <Link href="/#how">How it works</Link>
-          <Link href="/pricing">Pricing</Link>
-          <Link href="/faq">FAQ</Link>
-        </nav>
-        <div className="site-actions">
-          <Link href="/login">Log in</Link>
-          <Link href="/register" className="btn">Get started <Icon name="arrow" size={17} /></Link>
-        </div>
-      </header>
+    <div className="site" id="site-top">
+      <SiteNav />
       <main>{children}</main>
       <footer className="site-foot">
         <div className="wrap">
-          <Link href="/"><Logo height={27} /></Link>
+          <div className="foot-brand">
+            <Link href="/"><Logo variant="on-dark" height={34} /></Link>
+            <p>Send from multiple accounts and manage replies in one inbox.</p>
+          </div>
           <nav aria-label="Footer">
-            <Link href="/#product">Product</Link>
-            <Link href="/#how">How it works</Link>
-            <Link href="/pricing">Pricing</Link>
-            <Link href="/features">Features</Link>
-            <Link href="/faq">FAQ</Link>
-            <Link href="/about">About</Link>
-            <Link href="/contact">Contact</Link>
-            <Link href="/terms">Terms</Link>
-            <Link href="/privacy">Privacy</Link>
-            <Link href="/refund">Refunds</Link>
-            <Link href="/login">Log in</Link>
-            <Link href="/register">Create account</Link>
+            {footerGroups.map(({ title, links }) => (
+              <div key={title}>
+                <h2>{title}</h2>
+                <ul>
+                  {links.map(([label, href]) => (
+                    <li key={href}>
+                      <Link href={href}>
+                        {label}
+                        {href === "/register" && <Icon name="arrow" size={16} />}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </nav>
+          <a className="foot-top" href="#site-top" aria-label="Back to top" title="Back to top">
+            <Icon name="arrow" size={21} />
+          </a>
+          <div className="foot-credit">
+            <p>© {new Date().getFullYear()} MailVayu. All rights reserved.</p>
+            <p>
+              Powered by{" "}
+              <a href="https://uniqueweblayer.com" target="_blank" rel="noopener noreferrer">
+                Unique Web Layer <Icon name="arrow" size={15} />
+                <span className="sr"> (opens in a new tab)</span>
+              </a>
+            </p>
+          </div>
         </div>
       </footer>
     </div>

@@ -1,3 +1,4 @@
+import { HeroStamp } from "@/components/HeroStamp";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -19,7 +20,7 @@ export default async function SentEmail({ params }: PageProps<"/sent/[kind]/[id]
   const doc = m.html && `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><base target="_blank">${m.html}`;
   return (
     <div className="narrow wide-ish">
-      <header className="page-head"><div><Link className="link back" href="/sent"><Icon name="back" size={16} />Sent</Link><h1>{m.subject || "(no subject)"}</h1>
+      <header className="page-head"><div><HeroStamp art="features" /><Link className="link back" href="/sent"><Icon name="back" size={16} />Sent</Link><h1>{m.subject || "(no subject)"}</h1>
         <p className="fine">To {m.to} · from {m.from}{m.sentAt && ` · ${at(m.sentAt)}`}</p></div></header>
       {m.error && <p className="notice bad">Not delivered: {m.error}</p>}
       <section className="panel">

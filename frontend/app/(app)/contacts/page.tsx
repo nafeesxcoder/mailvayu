@@ -21,7 +21,7 @@ export default async function Contacts({ searchParams }: PageProps<"/contacts">)
 
   return (
     <>
-      <PageHead title="Contacts" text={`${totals.contacts.toLocaleString("en-US")} contacts in ${workspace.name}.`} action={totals.contacts > 0 && <div className="row">
+      <PageHead art="people" title="Contacts" text={`${totals.contacts.toLocaleString("en-US")} contacts in ${workspace.name}.`} action={totals.contacts > 0 && <div className="row">
         <Link className="btn outline" href="/contacts/import"><Icon name="upload" size={18} />Import CSV</Link>
         <Link className="btn" href="/contacts/new"><Icon name="plus" />Add contact</Link>
       </div>} />

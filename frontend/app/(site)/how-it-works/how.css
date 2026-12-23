@@ -1,0 +1,78 @@
+/* How it works: each step is a ticket with a torn-off stub, an example sum, and glowing behind-the-scenes cards. */
+.how-steps { padding-block: 24px 72px; }
+.how-steps > ol { display: grid; gap: 20px; max-width: 920px; margin-inline: auto; }
+.how-steps > ol > li {
+  filter: drop-shadow(0 1px 1px #1028501a) drop-shadow(0 10px 18px #10285012);
+  animation: how-rise .6s cubic-bezier(.2, .8, .2, 1) backwards;
+  transition: translate .25s;
+}
+.how-steps > ol > li:hover { translate: 0 -3px; }
+.ticket {
+  --stub: 132px;
+  display: grid; grid-template-columns: var(--stub) minmax(0, 1fr); border-radius: 20px; background: white;
+  -webkit-mask: radial-gradient(circle at var(--stub) 0, #0000 11px, #000 11.5px), radial-gradient(circle at var(--stub) 100%, #0000 11px, #000 11.5px);
+  -webkit-mask-composite: source-in;
+  mask: radial-gradient(circle at var(--stub) 0, #0000 11px, #000 11.5px), radial-gradient(circle at var(--stub) 100%, #0000 11px, #000 11.5px);
+  mask-composite: intersect;
+}
+.ticket-stub {
+  display: grid; align-content: center; justify-items: center; gap: 2px; padding: 22px 12px;
+  background: linear-gradient(160deg, #2a6bff, #0499fd); color: white; border-radius: 20px 0 0 20px;
+  transition: translate .3s cubic-bezier(.2, .8, .2, 1), rotate .3s;
+}
+.how-steps > ol > li:hover .ticket-stub { translate: -3px 0; rotate: -1.5deg; }
+.ticket-stub small { font-size: 11px; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; opacity: .85; }
+.ticket-stub b { font-size: 40px; font-weight: 800; letter-spacing: -.04em; line-height: 1; }
+.ticket-stub .icon { margin-top: 8px; opacity: .9; }
+.ticket-body { padding: 24px 28px; border-left: 2px dashed #cddcf3; }
+.ticket-body h2 { font-size: 1.25rem; letter-spacing: -.02em; }
+.ticket-body > p { margin-top: 6px; color: var(--muted); line-height: 1.7; }
+.ticket-body ul { margin-top: 12px; display: grid; gap: 8px; }
+.ticket-body ul li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; color: #33445f; line-height: 1.6; }
+.ticket-body ul li::before { content: "✓"; color: var(--blue); font-weight: 800; }
+
+.how-example {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 32px; align-items: center;
+  margin-bottom: 72px; padding: clamp(24px, 4vw, 44px); border-radius: 24px;
+  background: linear-gradient(135deg, #0a1d45, #163a86); color: #c9d6f0;
+}
+.how-example h2 { color: white; margin-top: 6px; }
+.how-example p:not(.kicker) { margin-top: 10px; max-width: 46ch; line-height: 1.7; }
+.how-example .kicker { color: #8fc2ff; }
+.how-math { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.how-math > div { display: grid; justify-items: center; min-width: 104px; padding: 16px 14px; border-radius: 16px; background: #ffffff12; border: 1px solid #ffffff1f; }
+.how-math b { font-size: 30px; color: white; letter-spacing: -.03em; line-height: 1.1; }
+.how-math span { font-size: 13px; text-align: center; }
+.how-math i { font-style: normal; font-size: 24px; color: #8fc2ff; }
+.how-math .total { background: linear-gradient(135deg, #2059e8, #0499fd); border-color: transparent; }
+
+.how-behind { padding-bottom: 32px; }
+.how-behind > h2 { margin: 6px 0 24px; }
+.glow-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; padding-bottom: 48px; }
+.glow-card { position: relative; isolation: isolate; padding: 28px; border-radius: 20px; background: white; transition: translate .3s; }
+.glow-card::before {
+  content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 20px; padding: 1.5px;
+  background: var(--line);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.glow-card:hover::before { background: conic-gradient(from 180deg, #2059e8, #0499fd, #7cc4ff, #2059e8); }
+.glow-card::after { content: ""; position: absolute; z-index: -2; inset: 12px; border-radius: 20px; background: linear-gradient(135deg, #2059e8, #0499fd); filter: blur(22px); opacity: 0; transition: opacity .3s; }
+.glow-card:hover::after { opacity: .25; }
+.glow-card:hover { translate: 0 -4px; }
+.glow-top { display: flex; align-items: center; justify-content: space-between; }
+.glow-tile { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 15px; background: linear-gradient(135deg, #2a6bff, #0499fd); color: white; box-shadow: 0 8px 18px #2059e844; }
+.glow-num { font-size: 44px; font-weight: 800; letter-spacing: -.05em; line-height: 1; color: transparent; -webkit-text-stroke: 1.5px #cbdaf3; }
+.glow-card h3 { margin-top: 18px; font-size: 1.15rem; }
+.glow-card p { margin-top: 6px; color: var(--muted); line-height: 1.7; }
+
+@keyframes how-rise { from { opacity: 0; translate: 0 14px; } }
+@media (prefers-reduced-motion: reduce) { .how-steps > ol > li { animation: none; transition: none; } .ticket-stub, .glow-card { transition: none; } }
+@media (max-width: 860px) { .how-example, .glow-grid { grid-template-columns: 1fr; } }
+@media (max-width: 560px) {
+  .ticket { --stub: 84px; }
+  .ticket-stub b { font-size: 28px; }
+  .ticket-stub .icon { display: none; }
+  .ticket-body { padding: 18px; }
+  .how-math > div { min-width: 0; flex: 1; }
+}

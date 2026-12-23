@@ -16,7 +16,7 @@ export default async function LiveCampaigns({ searchParams }: PageProps<"/admin/
   const [rows, { done }] = await Promise.all([liveCampaigns(user), searchParams]);
   return (
     <>
-      <PageHead title="Admin" text="Campaigns that are sending, scheduled or paused, across every workspace." />
+      <PageHead art="features" title="Admin" text="Campaigns that are sending, scheduled or paused, across every workspace." />
       <Done text={done} />
       <section className="panel flush">
         {rows.length === 0 ? <div className="empty"><h2>Nothing is sending</h2><p>Campaigns appear here while they send or wait for their time.</p></div> : (

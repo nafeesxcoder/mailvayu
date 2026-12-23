@@ -2,6 +2,7 @@ import Link from "next/link";
 import { PAID_PLANS, PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
 import { Icon } from "@/components/Icon";
 import { Providers } from "@/components/Providers";
+import { HomeAbout, HomeContact, HomeFaq, MoreLink } from "./HomeSections";
 
 const features = [
   { icon: "account", title: "Multiple senders", text: "Send one campaign from multiple email accounts. Set a daily limit for each address." },
@@ -26,7 +27,7 @@ export default function Home() {
             <h1>Smarter email.<br /><span>Better reach.</span></h1>
             <p>Send from multiple email accounts, manage replies in one inbox, and track every campaign.</p>
             <div className="row">
-              <Link className="btn" href="/register">Try {TRIAL_DAYS} days for ₹1 <Icon name="arrow" size={19} /></Link>
+              <Link className="btn" href="/register">Try {TRIAL_DAYS} days for ₹1 <Icon name="sent" size={19} /></Link>
               <Link className="btn outline" href="/pricing">See pricing</Link>
             </div>
           </div>
@@ -46,6 +47,7 @@ export default function Home() {
             </article>
           ))}
         </div>
+        <MoreLink href="/features">See all features</MoreLink>
       </section>
 
       <section id="how" className="how">
@@ -63,6 +65,7 @@ export default function Home() {
             <p className="kicker">How it works</p>
             <h2>From draft to inbox in three steps</h2>
             <ol>{steps.map(([title, detail]) => <li key={title}><h3>{title}</h3><p>{detail}</p></li>)}</ol>
+            <MoreLink href="/how-it-works">See the full guide</MoreLink>
           </div>
         </div>
       </section>
@@ -81,12 +84,17 @@ export default function Home() {
           ))}
         </div>
         <p className="fine">Prices plus 18% GST. Start with a {TRIAL_DAYS}-day trial for ₹1 with {PLANS.trial.maxAccounts} email IDs.</p>
+        <MoreLink href="/pricing">Compare plans</MoreLink>
       </section>
+
+      <HomeAbout />
+      <HomeFaq />
+      <HomeContact />
 
       <section className="closing">
         <div className="wrap">
           <h2>Send your first campaign with MailVayu</h2>
-          <Link className="btn" href="/register">Start for ₹1 <Icon name="arrow" size={18} /></Link>
+          <Link className="btn" href="/register">Start for ₹1 <Icon name="sent" size={18} /></Link>
         </div>
       </section>
     </>

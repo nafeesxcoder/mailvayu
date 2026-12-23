@@ -49,10 +49,39 @@
   margin-inline: auto;
   overflow-wrap: anywhere;
 }
-.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 26px; }
-.page-head > div:first-child { flex: 1 1 320px; }
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: var(--gap);
+  padding: 18px var(--pad);
+  background: linear-gradient(105deg, #ffffff30, #f5faff80), #eaf6ff url("/brand/heroes/sky.webp") center bottom / cover;
+  border: 1px solid #d8e7fa;
+  border-radius: var(--radius);
+}
+.page-head > div:first-child {
+  flex: 1 1 340px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  align-content: center;
+  column-gap: var(--gap);
+}
+.page-head .mail-stamp {
+  --pitch: 7px;
+  --edge: transparent 1.5px, black 2px;
+  grid-row: 1 / span 3;
+  width: clamp(82px, 8vw, 110px);
+  aspect-ratio: 1.45;
+  border-width: 6px;
+  transform: rotate(-5deg);
+}
+.page-head .back { justify-self: start; margin-bottom: 5px; }
 .page-head h1 { font-size: clamp(28px, 2.2vw, 34px); letter-spacing: -.035em; }
-.page-head p { margin-top: 6px; font-size: 14px; color: var(--muted); max-width: 76ch; }
+.page-head p { margin-top: 6px; font-size: 14px; color: #455a78; max-width: 76ch; }
 .back { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; margin-bottom: 10px; }
 .narrow { max-width: 760px; }
 .wide-ish { max-width: 1080px; }
@@ -326,7 +355,12 @@ progress::-moz-progress-bar { background: var(--blue); }
   .sidebar-head .brand-logo { max-width: 136px; }
   .sidebar nav a { gap: 8px; padding-inline: 8px; font-size: 13px; }
   .content { --pad: 17px; --gap: 14px; padding: 21px 16px 42px; }
-  .page-head { margin-bottom: 20px; }
+  .page-head { padding: 16px; }
+  .page-head > div:first-child { grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; }
+  .page-head .mail-stamp { grid-area: 1 / 2; width: 70px; transform: rotate(5deg); border-width: 5px; }
+  .page-head h1 { font-size: 24px; }
+  .page-head .back + h1 { grid-column: 1 / -1; margin-top: 6px; }
+  .page-head p { grid-column: 1 / -1; margin-top: 10px; }
   .page-head .row { gap: 8px; }
   .content .btn { padding-inline: 13px; }
   .panel-heading { gap: 6px; }

@@ -1,0 +1,23 @@
+/* Login and sign-up pages: the top bar, the form and the footer share one centred column, so their edges line up. */
+.auth .auth-brand, .auth-foot { width: min(410px, 100%); align-self: center; }
+.auth .auth-brand { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.auth-back {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px 0 10px;
+  border-radius: 50px; border: 1px solid var(--line); background: white;
+  color: #33445f; font-size: 14px; font-weight: 650; white-space: nowrap;
+  transition: color .18s, border-color .18s, background .18s;
+}
+.auth-back:hover { color: var(--blue-dark); border-color: #9eb8ee; background: #f6f9ff; }
+.auth-back .icon { transition: transform .2s; }
+.auth-back:hover .icon { transform: translateX(-3px); }
+.auth-brand .auth-back { width: auto; flex: none; }
+
+.auth-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.auth-foot nav { display: flex; gap: 18px; }
+.auth-foot a:hover { color: var(--blue-dark); }
+
+@media (max-width: 920px) {
+  .auth .auth-brand { width: 100%; }
+  .auth-foot { width: 100%; padding-inline: 4px; margin-bottom: 24px; }
+}
+@media (max-width: 420px) { .auth-back { font-size: 13px; padding-inline: 8px 12px; } }

@@ -1,0 +1,271 @@
+/* The header floats over the sky, with room for the full bar above the hero copy. */
+.site {
+  --nav-gap: 0px;
+  --nav-height: 72px;
+  --nav-space: calc(var(--nav-gap) + var(--nav-height));
+}
+.site :is(.hero, .page-hero) { padding-top: var(--nav-space); }
+.site :is(#how, #product) { scroll-margin-top: calc(var(--nav-space) + 8px); }
+.nav-dock {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  padding-top: var(--nav-gap);
+  margin-bottom: calc(-1 * var(--nav-space));
+  pointer-events: none;
+}
+.site-nav {
+  --stub: clamp(200px, 17vw, 220px);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  width: min(1264px, 94%);
+  min-height: var(--nav-height);
+  margin-inline: auto;
+  padding-right: 13px;
+  pointer-events: auto;
+  filter: drop-shadow(0 1px 2px #1234690d) drop-shadow(0 8px 16px #12346914);
+  font-size: 15px;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: filter .2s, translate .35s cubic-bezier(.2, .8, .2, 1), width .35s cubic-bezier(.2, .8, .2, 1), padding .35s cubic-bezier(.2, .8, .2, 1);
+}
+.site-nav.is-scrolled { filter: drop-shadow(0 2px 4px #10285012) drop-shadow(0 10px 18px #10285020); }
+
+/* Airmail edge and two semicircular cuts at the logo perforation. */
+.site-nav::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 20px;
+  background:
+    repeating-linear-gradient(145deg, #2059e8 0 8px, white 8px 12px, #26affb 12px 20px, white 20px 24px) left / 6px 100% no-repeat,
+    white;
+  mask:
+    radial-gradient(circle at var(--stub) top, transparent 7px, black 7.8px),
+    radial-gradient(circle at var(--stub) bottom, transparent 7px, black 7.8px);
+  mask-composite: intersect;
+}
+.nav-logo {
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex: 0 0 var(--stub);
+  min-height: 46px;
+  padding: 0 20px 0 25px;
+}
+.nav-logo::after {
+  content: "";
+  position: absolute;
+  inset: 1px 0 1px auto;
+  border-right: 2px dashed #ccdcf2;
+}
+.nav-links, .nav-actions { display: flex; align-items: center; }
+.nav-links { flex: 1; justify-content: space-evenly; padding-inline: clamp(8px, 1.65vw, 26px); }
+.nav-company { position: relative; }
+.nav-links > a, .nav-company > button, .nav-login {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  border: none;
+  background: transparent;
+  padding: 0 10px;
+  color: #283b59;
+}
+.nav-links > a:hover, .nav-company > button:is(:hover, [aria-expanded="true"]), .nav-login:hover { color: var(--blue); }
+.nav-links > a[aria-current], .nav-company .is-current { color: var(--blue); }
+.nav-links > a[aria-current]::after, .nav-company > button.is-current::after {
+  content: "";
+  position: absolute;
+  height: 15px;
+  width: min(74px, 100%);
+  bottom: -1px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: url("/brand/nav-trail.svg") center / 100% 100% no-repeat;
+}
+.nav-company > button { gap: 4px; }
+.nav-company > button .icon { transform: rotate(-90deg); transition: transform .18s; }
+.nav-company > button[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.nav-actions { gap: clamp(10px, 1.1vw, 18px); }
+.nav-login { color: var(--text); }
+.site .nav-cta {
+  font-size: 14px;
+  min-height: 46px;
+  padding-inline: 19px;
+  border-radius: 14px;
+  background: linear-gradient(115deg, #236cfb, #1749d5);
+  box-shadow: 0 4px 10px #1749d52e, inset 0 1px 0 #ffffff4d;
+}
+.site .nav-cta:hover { box-shadow: 0 6px 15px #1749d547; }
+.nav-cta svg { transition: transform .2s ease-out; }
+.nav-cta:hover svg { transform: translate(2px, -2px); }
+
+.company-links, .nav-sheet {
+  position: absolute;
+  border-radius: 18px;
+  background: white;
+  border: 1px solid #e2ebf7;
+  box-shadow: 0 12px 28px #15396512;
+  padding: 9px;
+}
+.company-links { width: 308px; top: calc(100% + 22px); left: 50%; transform: translateX(-50%); }
+.company-links a, .nav-sheet a {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: #203554;
+  border-radius: 12px;
+  padding: 10px 13px;
+}
+.company-links small { display: block; margin-top: 2px; font-weight: 500; color: var(--muted); }
+.company-links .mail-stamp {
+  --pitch: 6px;
+  --edge: transparent 1px, black 1.6px;
+  width: 70px;
+  aspect-ratio: 1.5;
+  border-width: 4px;
+  border-color: #e6f1ff;
+  transform: rotate(-5deg);
+}
+.company-links a .icon, .nav-sheet .icon:last-child { margin-left: auto; color: #7892b6; }
+.company-links a:is(:hover, [aria-current]), .nav-sheet a:is(:hover, [aria-current]) {
+  background: #edf5ff;
+  color: var(--blue-dark);
+}
+.nav-burger, .nav-sheet { display: none; }
+
+@media (max-width: 1120px) {
+  .site-nav { --stub: 178px; font-size: 14px; }
+  .nav-logo { padding-inline: 19px 14px; }
+  .nav-links { padding-inline: 8px; }
+  .nav-links > a, .nav-company > button, .nav-login { padding-inline: 8px; }
+  .site .nav-cta { padding-inline: 14px; }
+}
+
+@media (max-width: 960px) {
+  .site { --nav-height: 64px; }
+  .site-nav { --stub: min(47vw, 194px); padding-right: 10px; }
+  .nav-logo { padding-inline: 19px 16px; min-height: 39px; }
+  .nav-links { display: none; }
+  .nav-actions { margin-left: auto; gap: 8px; }
+  .nav-burger {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+    border: none;
+    background: #eff5ff;
+    color: #143662;
+  }
+  .nav-burger:is(:hover, [aria-expanded="true"]) { background: #dfecff; color: var(--blue-dark); }
+  .nav-sheet:not([hidden]) {
+    display: grid;
+    width: min(380px, 100%);
+    top: calc(100% + 9px);
+    right: 0;
+    max-height: calc(100dvh - var(--nav-space) - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    font-size: 16px;
+  }
+  .nav-sheet a { min-height: 48px; }
+  .nav-sheet .icon:first-child { color: var(--blue); }
+  .nav-sheet .nav-sheet-login { display: none; }
+}
+@media (max-width: 560px) {
+  .nav-login { display: none; }
+  .nav-sheet .nav-sheet-login {
+    display: flex;
+    margin-top: 8px;
+    justify-content: center;
+    color: var(--blue-dark);
+    border: 1px solid #c8daf7;
+  }
+  .nav-sheet .nav-sheet-login .icon { margin-left: 0; color: inherit; }
+}
+@media (max-width: 500px) {
+  .site-nav { --stub: clamp(134px, 44vw, 180px); padding-right: 7px; }
+  .nav-logo { padding-inline: 15px 12px; }
+  .nav-actions { gap: 5px; }
+  .site .nav-cta { min-height: 44px; padding-inline: 12px; font-size: 13px; }
+  .nav-cta svg { display: none; }
+}
+@media (max-width: 360px) {
+  .site-nav { --stub: 41vw; }
+  .site .nav-cta { padding-inline: 9px; }
+}
+
+/* ---------- Motion ----------
+   Arrives with a short drop on page load, links follow one by one, and the bar rises a little once you scroll.
+   Uses the separate translate/scale properties so it never fights the transforms above. */
+.site-nav { animation: nav-drop .7s cubic-bezier(.2, .8, .2, 1) backwards; }
+/* At the top of the page the bar is flush and full width; once you scroll it shrinks into the floating ticket.
+   The extra side padding keeps the logo, links and buttons in the same place in both states. */
+.site-nav:not(.is-scrolled) {
+  width: 100%;
+  padding-left: calc((100% - min(1264px, 94%)) / 2);
+  padding-right: calc((100% - min(1264px, 94%)) / 2 + 13px);
+}
+.site-nav:not(.is-scrolled)::before { border-radius: 0; mask: none; }
+.site-nav::before { transition: border-radius .35s; }
+.site-nav.is-scrolled { translate: 0 12px; }
+@keyframes nav-drop { from { opacity: 0; translate: 0 -18px; } }
+
+.nav-links > *, .nav-actions > * { animation: nav-item .5s cubic-bezier(.2, .8, .2, 1) backwards; }
+.nav-links > :nth-child(1) { animation-delay: .12s; }
+.nav-links > :nth-child(2) { animation-delay: .17s; }
+.nav-links > :nth-child(3) { animation-delay: .22s; }
+.nav-links > :nth-child(4) { animation-delay: .27s; }
+.nav-links > :nth-child(5) { animation-delay: .32s; }
+.nav-links > :nth-child(6) { animation-delay: .37s; }
+.nav-actions > * { animation-delay: .42s; }
+@keyframes nav-item { from { opacity: 0; translate: 0 -8px; } }
+
+/* The paper-plane trail draws itself under the current page, and under any link you point at. */
+.nav-links > a[aria-current]::after, .nav-company > button.is-current::after { animation: trail-draw .7s .45s ease-out backwards; }
+.nav-links > a:not([aria-current])::after {
+  content: "";
+  position: absolute;
+  height: 15px;
+  width: min(74px, 100%);
+  bottom: -1px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: url("/brand/nav-trail.svg") center / 100% 100% no-repeat;
+  opacity: .55;
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path .35s ease-out;
+}
+.nav-links > a:not([aria-current]):hover::after { clip-path: inset(0 0 0 0); }
+@keyframes trail-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.nav-links > a, .nav-company > button, .nav-login { transition: color .18s, translate .18s; }
+.nav-links > a:hover, .nav-company > button:hover, .nav-login:hover { translate: 0 -1px; }
+
+/* Get started uses the shared paper-plane button style from globals.css: it lifts and the plane takes off on hover. */
+
+/* Menus open with a small pop. */
+.company-links:not([hidden]), .nav-sheet:not([hidden]) { animation: menu-pop .2s cubic-bezier(.2, .8, .2, 1); }
+@keyframes menu-pop { from { opacity: 0; translate: 0 -8px; scale: .97; } }
+.company-links:not([hidden]) a, .nav-sheet:not([hidden]) a { animation: nav-item .3s cubic-bezier(.2, .8, .2, 1) backwards; }
+.company-links a:nth-child(2), .nav-sheet a:nth-child(2) { animation-delay: .04s; }
+.nav-sheet a:nth-child(3) { animation-delay: .08s; }
+.nav-sheet a:nth-child(4) { animation-delay: .12s; }
+.nav-sheet a:nth-child(5) { animation-delay: .16s; }
+.nav-sheet a:nth-child(6) { animation-delay: .2s; }
+.nav-sheet a:nth-child(7) { animation-delay: .24s; }
+.nav-sheet a:nth-child(8) { animation-delay: .28s; }
+.nav-burger .icon { transition: rotate .25s; }
+.nav-burger[aria-expanded="true"] .icon { rotate: 90deg; }
+
+@media (prefers-reduced-motion: reduce) {
+  .site-nav, .nav-links > *, .nav-actions > *, .company-links:not([hidden]), .nav-sheet:not([hidden]),
+  .company-links a, .nav-sheet a, .nav-links > a[aria-current]::after, .nav-company > button.is-current::after { animation: none; }
+  .site-nav, .nav-links > a, .nav-login, .nav-links > a::after, .nav-burger .icon { transition: none; }
+  .site-nav.is-scrolled { translate: none; }
+  .site-nav, .site-nav::before { transition: none; }
+}

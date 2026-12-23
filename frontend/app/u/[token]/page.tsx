@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { unsubscribe, unsubscribeInfo } from "@mailvanta/backend/campaigns";
 import { redirect } from "next/navigation";
+import { HeroStamp } from "@/components/HeroStamp";
 import { Logo } from "@/components/Logo";
 
 export const metadata: Metadata = { title: "Unsubscribe", referrer: "no-referrer", robots: { index: false } };
@@ -19,6 +20,7 @@ export default async function Unsubscribe({ params, searchParams }: PageProps<"/
   return (
     <main className="missing">
       <Logo />
+      <HeroStamp art="contact" sizes="240px" />
       {!info ? <>
         <h1>This link doesn’t work</h1>
         <p>It may be incomplete. Try copying the whole link from the email.</p>

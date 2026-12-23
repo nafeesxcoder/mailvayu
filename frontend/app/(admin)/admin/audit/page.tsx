@@ -12,7 +12,7 @@ export default async function Audit() {
   const rows = await auditEntries(user);
   return (
     <>
-      <PageHead title="Admin" text="Every change made by a platform admin, newest first." />
+      <PageHead art="terms" title="Admin" text="Every change made by a platform admin, newest first." />
       <section className="panel flush">
         {rows.length === 0 ? <div className="empty"><h2>No admin changes yet</h2></div> : (
           <div className="table-wrap" tabIndex={0} role="region" aria-label="Audit log"><table className="records">

@@ -18,7 +18,7 @@ export default async function Sent({ searchParams }: PageProps<"/sent">) {
   const link = (p: number) => `/sent?${new URLSearchParams({ ...(q && { q }), ...(accountId && { a: accountId }), page: String(p) })}`;
   return (
     <>
-      <PageHead title="Sent" text="Every email sent from your email IDs: campaigns, replies and new emails." />
+      <PageHead art="features" title="Sent" text="Every email sent from your email IDs: campaigns, replies and new emails." />
       <form className="toolbar" role="search">
         <label><span className="sr">Search</span><input type="search" name="q" defaultValue={q} placeholder="Search by recipient, subject or campaign" /></label>
         <label><span className="sr">Email ID</span><select name="a" defaultValue={accountId}><option value="">All email IDs</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.email}</option>)}</select></label>

@@ -15,7 +15,7 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
   const workerOk = o.workerAt && Date.now() - new Date(o.workerAt).getTime() < 5 * 60_000;
   return (
     <>
-      <PageHead title="Admin" text="Everything happening on MailVayu." />
+      <PageHead art="privacy" title="Admin" text="Everything happening on MailVayu." />
       <Done text={done} />
       {o.messagesWaiting > 0 && <p className="notice"><Link href="/admin/messages">{o.messagesWaiting} website {o.messagesWaiting === 1 ? "message is" : "messages are"} waiting for a reply.</Link></p>}
       {!workerOk && <p className="notice bad">The sending worker hasn’t run {o.workerAt ? `since ${dateTime(o.workerAt)}` : "yet"}. Campaigns and inbox reading are stopped until it runs (npm run worker).</p>}

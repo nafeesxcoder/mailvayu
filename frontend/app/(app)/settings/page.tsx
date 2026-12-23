@@ -11,7 +11,7 @@ export default async function Settings() {
   const settings = await getSettings(user.workspace.id);
   return (
     <div className="narrow">
-      <PageHead title="Settings" text="Details about your workspace." />
+      <PageHead art="privacy" title="Settings" text="Details about your workspace." />
       <SettingsForm settings={settings} canEdit={user.role !== "member"} />
     </div>
   );

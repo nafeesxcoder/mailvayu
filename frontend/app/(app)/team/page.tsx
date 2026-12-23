@@ -16,7 +16,7 @@ export default async function Team({ searchParams }: PageProps<"/team">) {
   const manager = user.role !== "member";
   return (
     <>
-      <PageHead title="Team" text={`People who work in ${user.workspace.name}. Owners and admins manage the team, billing and settings; members run campaigns and the inbox.`} />
+      <PageHead art="people" title="Team" text={`People who work in ${user.workspace.name}. Owners and admins manage the team, billing and settings; members run campaigns and the inbox.`} />
       <Done text={done} />
       {manager && <section className="panel"><InviteForm canInviteAdmins={user.role === "owner"} /></section>}
       <section className="panel flush">

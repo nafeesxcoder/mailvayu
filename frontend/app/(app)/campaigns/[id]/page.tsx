@@ -1,3 +1,4 @@
+import { HeroStamp } from "@/components/HeroStamp";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -50,7 +51,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const progress = s.total ? s.total - s.pending : 0;
   return (
     <>
-      <header className="page-head"><div><Link className="link back" href="/campaigns"><Icon name="back" size={16} />Campaigns</Link><h1>{c.name}</h1>
+      <header className="page-head"><div><HeroStamp art="features" /><Link className="link back" href="/campaigns"><Icon name="back" size={16} />Campaigns</Link><h1>{c.name}</h1>
         <p><Badge>{campaignStatusLabel[c.status]}</Badge> <span className="fine">Subject: {c.subject}</span></p></div>
         <div className="row">
           {c.status === "sending" && <Action id={c.id} action="pause" label="Pause" />}

@@ -1,4 +1,5 @@
 "use client";
+import { HeroStamp } from "@/components/HeroStamp";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -68,7 +69,7 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, post
 
   return (
     <>
-      <div className="page-head"><div><Link className="link back" href="/campaigns"><Icon name="back" size={16} />Campaigns</Link><h1>{draft.name || "New campaign"}</h1></div>
+      <div className="page-head"><div><HeroStamp art="features" /><Link className="link back" href="/campaigns"><Icon name="back" size={16} />Campaigns</Link><h1>{draft.name || "New campaign"}</h1></div>
         <div className="row"><span className="fine" role="status">{pending ? "Saving…" : result.done === "Draft saved." ? "Draft saved" : ""}</span>
           <button className="btn outline" onClick={save} disabled={pending}>Save draft</button></div></div>
       {status === "scheduled" && scheduledAt && <p className="notice">Scheduled for {new Date(scheduledAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}. Changes you save here are used when it sends.</p>}

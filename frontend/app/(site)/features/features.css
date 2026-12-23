@@ -1,0 +1,38 @@
+/* Features: each card is an envelope. The flap opens and the wax seal rises when you point at it. */
+.envelope-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding-bottom: 80px; }
+.envelope {
+  position: relative; padding: 116px 30px 28px; border-radius: 20px; background: white; border: 1px solid var(--line);
+  overflow: hidden; box-shadow: 0 2px 8px #10285008; transition: box-shadow .3s, translate .3s;
+}
+.envelope::before {
+  content: ""; position: absolute; inset: 0 0 auto; height: 74px;
+  background: linear-gradient(160deg, #eaf2ff, #d6e6ff);
+  clip-path: polygon(0 0, 100% 0, 100% 30%, 50% 100%, 0 30%);
+  transition: clip-path .45s cubic-bezier(.2, .8, .2, 1);
+}
+.envelope::after {
+  content: ""; position: absolute; inset: auto 0 0; height: 4px;
+  background: repeating-linear-gradient(135deg, #2059e8 0 10px, transparent 10px 15px, #0499fd 15px 25px, transparent 25px 30px);
+  opacity: 0; transition: opacity .3s;
+}
+.envelope:hover { translate: 0 -4px; box-shadow: 0 20px 40px #10285014; }
+.envelope:hover::before { clip-path: polygon(0 0, 100% 0, 100% 0%, 50% 26%, 0 0%); }
+.envelope:hover::after { opacity: .8; }
+.envelope-seal {
+  position: absolute; top: 44px; left: 50%; translate: -50% 0;
+  display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #4d86ff, #1746c4); color: white;
+  box-shadow: 0 6px 14px #1746c455, inset 0 -3px 6px #0b2f8a66;
+  transition: top .45s cubic-bezier(.2, .8, .2, 1), scale .3s;
+}
+.envelope:hover .envelope-seal { top: 14px; scale: .9; }
+.envelope h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.02em; }
+.envelope ul { display: grid; gap: 10px; margin-top: 18px; }
+.envelope li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; color: #3b4c66; line-height: 1.6; }
+.envelope li::before {
+  content: ""; width: 18px; height: 18px; margin-top: 3px; border-radius: 50%;
+  background: var(--blue-tint) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232059e8' stroke-width='3'%3E%3Cpath d='M6 12.5l4 4L18 8'/%3E%3C/svg%3E") center / 12px no-repeat;
+}
+@media (prefers-reduced-motion: reduce) { .envelope, .envelope::before, .envelope-seal { transition: none; } }
+@media (max-width: 900px) { .envelope-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .envelope { padding-inline: 20px; } }

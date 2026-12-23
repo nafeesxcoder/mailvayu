@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { inviteInfo } from "@mailvanta/backend/team";
+import { HeroStamp } from "@/components/HeroStamp";
 import { Logo } from "@/components/Logo";
 import { currentUser } from "@/lib/auth/session";
 import { acceptInvite } from "@/lib/team/actions";
@@ -15,6 +16,7 @@ export default async function Invite({ searchParams }: PageProps<"/invite">) {
   return (
     <main className="missing">
       <Logo />
+      <HeroStamp art="people" sizes="240px" />
       {!info ? <>
         <h1>This invitation can’t be used</h1>
         <p>It has expired, was cancelled or was already accepted. Ask for a new one.</p>
