@@ -81,19 +81,24 @@ export function stack({ name, port, smtpPort, webPort, env: extra = {} }) {
   }
 
   const newEmail = () => `user${++n}@example.com`;
-  const mailTo = (to, subject) => inbox.messages.filter((m) => m.to === to && (!subject || m.subject === subject));
+  const matches = (subject, s) => !subject || (subject instanceof RegExp ? subject.test(s) : s === subject);
+  const mailTo = (to, subject) => inbox.messages.filter((m) => m.to === to && matches(subject, m.subject));
   const link = (m) => { const u = new URL(m.text.match(/http\S+/)[0]); return u.pathname + u.search; };
+  const CODE_MAIL = /^\d{6} is your MailVayu code$/;
+  const code = (m) => m.text.match(/Your code: (\d{6})/)[1];
+  const codePage = (email) => `/verify-email?email=${encodeURIComponent(email)}`;
   const waitMail = (to, subject, count = 1) => until(() => mailTo(to, subject).length >= count && mailTo(to, subject)[0], `mail "${subject}" to ${to}`);
 
   async function registered(name = "Test Person") {
     const email = newEmail(), b = new Browser();
     const res = await b.submit("/register", { name, email, password: PASSWORD });
-    assert.match(res.text, /Check your inbox/);
-    return { email, b, verifyLink: link(await waitMail(email, "Confirm your email address")) };
+    assert.equal(res.location, codePage(email));
+    return { email, b, code: code(await waitMail(email, CODE_MAIL)) };
   }
   async function verified(name) {
     const u = await registered(name);
-    assert.match((await u.b.submit(u.verifyLink, {})).text, /Email confirmed/);
+    // Typed in another browser, so u.b stays logged out for tests that log in themselves.
+    assert.equal((await new Browser().submit(codePage(u.email), { code: u.code })).location, "/dashboard");
     return u;
   }
   async function loggedIn(name) {
@@ -106,5 +111,5 @@ export function stack({ name, port, smtpPort, webPort, env: extra = {} }) {
   const isLoggedIn = async (b) => { const r = await b.go("/dashboard"); return r.status === 200 && r.text.includes("Emails sent"); };
 
   t.inbox = () => inbox;
-  return Object.assign(t, { Browser, until, newEmail, mailTo, link, waitMail, registered, verified, loggedIn, isLoggedIn });
+  return Object.assign(t, { Browser, until, newEmail, mailTo, link, CODE_MAIL, code, codePage, waitMail, registered, verified, loggedIn, isLoggedIn });
 }

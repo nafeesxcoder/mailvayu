@@ -27,8 +27,8 @@ async function submit(where: string, form: FormData, run: (input: auth.Input, ip
   const typed = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
   const values = { name: typed(input.name, 80), email: typed(input.email, 254) };
   try {
-    const { error, fields, deadLink, done } = await run(input, await clientIp());
-    return done ? { done } : { error, fields, deadLink, values };
+    const { error, fields, deadLink, done, notice } = await run(input, await clientIp());
+    return done ? { done } : { error, fields, deadLink, notice, values };
   } catch (e) {
     unstable_rethrow(e); // let redirect() through
     logFailure(where, e);
@@ -36,8 +36,18 @@ async function submit(where: string, form: FormData, run: (input: auth.Input, ip
   }
 }
 
+/** The page where the emailed 6-digit code is typed in. */
+function toCodePage(email: string, next?: unknown): never {
+  const query = new URLSearchParams({ email });
+  if (typeof next === "string" && next) query.set("next", next);
+  redirect(`/verify-email?${query}`);
+}
+
 export async function register(_: FormState, form: FormData) {
-  return submit("Register", form, auth.register);
+  return submit("Register", form, async (input, ip) => {
+    const result = await auth.register(input, ip);
+    return result.verify ? toCodePage(result.verify) : result;
+  });
 }
 
 /** Opens the dashboard if the backend started a session, otherwise shows its message on the form. */
@@ -47,6 +57,7 @@ function safeNext(value: unknown) {
 }
 
 async function enter({ session, ...result }: Awaited<ReturnType<typeof auth.login>>, next?: unknown) {
+  if (result.verify) toCodePage(result.verify, next);
   if (!session) return result;
   await startSession(session);
   after(() => auth.deleteExpired().catch((e) => logFailure("Cleanup", e)));
@@ -63,7 +74,15 @@ export async function logout() {
 }
 
 export async function verifyEmail(_: FormState, form: FormData) {
-  return submit("Verify email", form, auth.verifyEmail);
+  return submit("Verify email", form, async (input, ip) => enter(await auth.verifyEmail(input, ip), form.get("next")));
+}
+
+export async function resendCode(_: FormState, form: FormData) {
+  return submit("Resend code", form, async (input, ip) => {
+    const { sendTo, ...result } = await auth.resendCode(input, ip);
+    if (sendTo) after(() => auth.sendCode(sendTo).catch((e) => logFailure("Sign-up code email", e)));
+    return result;
+  });
 }
 
 export async function forgotPassword(_: FormState, form: FormData) {

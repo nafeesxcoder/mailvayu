@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { COOKIE, LOGOUT, PASSWORD, stack } from "./helpers.mjs";
 
 const t = stack({ name: "mailvanta_test_auth", port: 3100, smtpPort: 1026, webPort: 8026 });
-const { Browser, newEmail, mailTo, link, waitMail, registered, verified, loggedIn, isLoggedIn, env } = t;
+const { Browser, newEmail, mailTo, link, CODE_MAIL, code, codePage, waitMail, registered, verified, loggedIn, isLoggedIn, env } = t;
 
 describe("auth", { concurrency: 4 }, () => {
   test("app pages need a login", async () => {
@@ -27,15 +27,18 @@ describe("auth", { concurrency: 4 }, () => {
     assert.match(res.text, /value="nope"/, "typed email is kept");
   });
 
-  test("register, confirm, log in, log out", async () => {
-    const { email, b, verifyLink } = await registered();
-    assert.match((await b.submit("/login", { email, password: PASSWORD })).text, /Confirm your email address first/);
+  test("register, confirm with the emailed code, log in, log out", async () => {
+    const { email, b, code: first } = await registered();
+    assert.match((await b.go(codePage(email))).text, /6-digit code/);
+    assert.equal((await b.submit("/login", { email, password: PASSWORD })).location, codePage(email), "unconfirmed login goes to the code page");
     assert.equal(b.jar.size, 0, "no session before the email is confirmed");
-    const fresh = link(await waitMail(email, "Confirm your email address", 2));
-    assert.match((await b.submit(verifyLink, {})).text, /already used or has expired/, "a newer link replaces the older one");
-    await b.go(fresh);
-    assert.match((await b.submit(fresh, {})).text, /Email confirmed/, "opening the link alone doesn't use it up");
-    assert.match((await b.submit(fresh, {})).text, /already used or has expired/);
+    const fresh = code(await waitMail(email, CODE_MAIL, 2));
+    if (fresh !== first) assert.match((await b.submit(codePage(email), { code: first })).text, /wrong or has expired/, "a newer code replaces the older one");
+    assert.match((await b.submit(codePage(email), { code: "12ab" })).text, /Enter the 6-digit code/);
+    assert.equal((await b.submit(codePage(email), { code: ` ${fresh} ` })).location, "/dashboard", "a right code confirms and logs in");
+    assert.equal(await isLoggedIn(b), true);
+    assert.match((await new Browser().submit(codePage(email), { code: fresh })).text, /wrong or has expired/, "a code works once");
+    await b.submit("/dashboard", {}, { pick: LOGOUT });
 
     const res = await b.submit("/login", { email: ` ${email.toUpperCase()} `, password: PASSWORD });
     assert.equal(res.location, "/dashboard");
@@ -44,7 +47,7 @@ describe("auth", { concurrency: 4 }, () => {
     const page = await b.go("/dashboard");
     assert.match(page.text, /Test Person’s workspace/);
     assert.doesNotMatch(page.text, /href="\/admin"/);
-    assert.equal((await b.go("/login")).text.includes("Log in to MailVanta"), false, "login page is skipped when logged in");
+    assert.equal((await b.go("/login")).text.includes("Log in to MailVayu"), false, "login page is skipped when logged in");
 
     const stolen = new Browser();
     stolen.jar = new Map(b.jar);
@@ -74,8 +77,9 @@ describe("auth", { concurrency: 4 }, () => {
   test("registering a taken email reveals nothing and changes nothing", async () => {
     const { email, b } = await verified();
     const res = await new Browser().submit("/register", { name: "Attacker", email, password: "attacker pass" });
-    assert.match(res.text, /Check your inbox/);
-    await waitMail(email, "You already have a MailVanta account");
+    assert.equal(res.location, codePage(email), "same next step as a new sign-up");
+    await waitMail(email, "You already have a MailVayu account");
+    assert.equal(mailTo(email, CODE_MAIL).length, 1, "no new code for a confirmed account");
     assert.match((await b.submit("/login", { email, password: "attacker pass" })).text, /don’t match/);
     assert.equal((await b.submit("/login", { email, password: PASSWORD })).location, "/dashboard");
   });
@@ -83,9 +87,9 @@ describe("auth", { concurrency: 4 }, () => {
   test("registering again before confirming keeps the first password and says so", async () => {
     const { email, b } = await registered();
     await b.submit("/register", { name: "Again", email, password: "second pass 2" });
-    const mail = await waitMail(email, "Confirm your email address", 2);
+    const mail = await waitMail(email, CODE_MAIL, 2);
     assert.match(mail.text, /first password still applies/);
-    await b.submit(link(mail), {});
+    await new Browser().submit(codePage(email), { code: code(mail) });
     assert.match((await b.submit("/login", { email, password: "second pass 2" })).text, /don’t match/);
     assert.equal((await b.submit("/login", { email, password: PASSWORD })).location, "/dashboard");
   });
@@ -112,10 +116,10 @@ describe("auth", { concurrency: 4 }, () => {
   });
 
   test("expired links and expired sessions are refused", async () => {
-    const { email, b, verifyLink } = await registered();
+    const { email, b, code: c } = await registered();
     const expire = (table) => t.db.query(`update ${table} set expires_at = now() - interval '1 second' where user_id = (select id from users where email = $1)`, [email]);
     await expire("email_tokens");
-    assert.match((await b.submit(verifyLink, {})).text, /already used or has expired/);
+    assert.match((await b.submit(codePage(email), { code: c })).text, /wrong or has expired/);
     await t.db.query("update users set email_verified_at = now() where email = $1", [email]);
     await b.submit("/login", { email, password: PASSWORD });
     assert.equal(await isLoggedIn(b), true);
@@ -123,9 +127,36 @@ describe("auth", { concurrency: 4 }, () => {
     assert.equal(await isLoggedIn(b), false);
   });
 
-  test("a verification link can't be used to reset a password", async () => {
-    const { b, verifyLink } = await registered();
-    assert.match((await b.submit(verifyLink.replace("verify-email", "reset-password"), { password: "sneaky pass 1" })).text, /expired or was already used/);
+  test("a sign-up code can't be used to reset a password", async () => {
+    const { b, code: c } = await registered();
+    assert.match((await b.submit(`/reset-password?token=${c}`, { password: "sneaky pass 1" })).text, /expired or was already used/);
+  });
+
+  test("code guesses are limited per address, even from different browsers", async () => {
+    const { email, code: c } = await registered();
+    const wrong = c === "000000" ? "111111" : "000000";
+    const tries = await Promise.all(Array.from({ length: 6 }, () => new Browser().submit(codePage(email), { code: wrong })));
+    assert.equal(tries.filter((r) => /Too many attempts/.test(r.text)).length, 1);
+    assert.match((await new Browser().submit(codePage(email), { code: c })).text, /Too many attempts/, "even the right code waits");
+    await t.db.query("delete from rate_limits");
+    assert.equal((await new Browser().submit(codePage(email), { code: c })).location, "/dashboard");
+  });
+
+  test("a new code can be sent, and the reply never shows whether the account exists", async () => {
+    const { email, code: c } = await registered();
+    const b = new Browser();
+    assert.match((await b.submit(codePage(email), {}, { pick: ">Send a new code<" })).text, /a new code is on its way/);
+    const fresh = code(await waitMail(email, CODE_MAIL, 2));
+    if (fresh !== c) assert.match((await b.submit(codePage(email), { code: c })).text, /wrong or has expired/);
+    assert.equal((await b.submit(codePage(email), { code: fresh })).location, "/dashboard");
+
+    const nobody = newEmail();
+    assert.match((await b.submit(codePage(nobody), {}, { pick: ">Send a new code<" })).text, /a new code is on its way/);
+    const { email: done } = await verified();
+    assert.match((await b.submit(codePage(done), {}, { pick: ">Send a new code<" })).text, /a new code is on its way/);
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.equal(mailTo(nobody).length, 0);
+    assert.equal(mailTo(done, CODE_MAIL).length, 1, "a confirmed account gets no more codes");
   });
 
   test("login is rate limited per email, even from different addresses", async () => {
@@ -147,15 +178,15 @@ describe("auth", { concurrency: 4 }, () => {
     const { email, b } = await loggedIn();
     const denied = await b.go("/admin");
     assert.match(denied.text, /This page doesn’t exist|NEXT_HTTP_ERROR_FALLBACK;404/);
-    assert.doesNotMatch(denied.text, /Everything happening on MailVanta|<table/);
+    assert.doesNotMatch(denied.text, /Everything happening on MailVayu|<table/);
     const run = (action) => promisify(execFile)(process.execPath, ["scripts/admin.mjs", action, email], { env });
     await run("grant");
     const page = await b.go("/admin");
-    assert.match(page.text, /Everything happening on MailVanta/);
+    assert.match(page.text, /Everything happening on MailVayu/);
     assert.match((await b.go(`/admin/users?q=${encodeURIComponent(email)}`)).text, new RegExp(email));
     assert.match(page.text, /href="\/admin"/);
     await run("revoke");
-    assert.doesNotMatch((await b.go("/admin")).text, /Everything happening on MailVanta/);
+    assert.doesNotMatch((await b.go("/admin")).text, /Everything happening on MailVayu/);
   });
 
   test("removing a member ends their session", async () => {

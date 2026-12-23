@@ -95,8 +95,7 @@ describe("team", { concurrency: 1 }, () => {
     // Register the invited address, confirm it, then log in through the invitation link.
     const b = new t.Browser();
     await b.submit("/register", { name: "Invitee", email: invitee, password: PASSWORD });
-    const confirm = t.link(await t.waitMail(invitee, "Confirm your email address"));
-    await b.submit(confirm, {});
+    await new t.Browser().submit(t.codePage(invitee), { code: t.code(await t.waitMail(invitee, t.CODE_MAIL)) });
     await q("update workspaces set billing_status = 'trialing' where id in (select workspace_id from members m join users u on u.id = m.user_id where u.email = $1)", [invitee]);
     const login = await b.go(`/login?next=${encodeURIComponent(link)}`);
     assert.match(login.text, /name="next" value="\/invite\?token=/);

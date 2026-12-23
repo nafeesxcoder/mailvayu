@@ -8,11 +8,11 @@ import { appUrl, sendAccountMail } from "../mail.ts";
 import { hashPassword, verifyPassword } from "./crypto.ts";
 import { allow, clearLimit } from "./rate-limit.ts";
 import { createSession } from "./sessions.ts";
-import { consumeToken, issueToken } from "./tokens.ts";
+import { consumeCode, consumeToken, issueCode, issueToken } from "./tokens.ts";
 
 export { deleteExpired, endSession, userForSession } from "./sessions.ts";
 
-export type Field = "name" | "email" | "password";
+export type Field = "name" | "email" | "password" | "code";
 export type Input = Partial<Record<Field | "token", unknown>>;
 export type Result = {
   error?: string;
@@ -21,6 +21,10 @@ export type Result = {
   deadLink?: boolean;
   /** Set when the form is finished and should be replaced by a message. */
   done?: { title: string; text: string };
+  /** A good-news message shown above the form, which stays usable. */
+  notice?: string;
+  /** Send the visitor to the code page for this address. */
+  verify?: string;
 };
 
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email("Enter a valid email address"));
@@ -37,13 +41,16 @@ function invalid(error: z.ZodError): Result {
   return { fields };
 }
 
+const code = z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code from the email");
+
 async function sendVerification(user: { id: string; email: string }, registeredBefore = false) {
-  const secret = await issueToken(user.id, "verify_email");
+  const secret = await issueCode(user.id);
   await sendAccountMail({
-    to: user.email, subject: "Confirm your email address", button: "Confirm email", url: appUrl(`/verify-email?token=${secret}`),
+    to: user.email, subject: `${secret} is your MailVayu code`, heading: "Confirm your email address", code: secret,
     text: registeredBefore
-      ? "You already started an account with this address, so your first password still applies. Confirm the address, then log in. If you don’t remember that password, use “Forgot your password?” on the login page."
-      : "Confirm this address to start using MailVanta.", after: "The link works once and expires in 24 hours. If you didn’t create an account, ignore this email.",
+      ? "You already started an account with this address, so your first password still applies. Enter this code on the confirmation page. If you don’t remember that password, use “Forgot your password?” on the login page later."
+      : "Enter this code on the MailVayu confirmation page to finish creating your account.",
+    after: "The code works once and expires in 15 minutes. Never share it with anyone. If you didn’t create an account, ignore this email.",
   });
 }
 
@@ -68,14 +75,14 @@ export async function register(form: Input, ip: string): Promise<Result> {
     const [existing] = created ? [] : await db.select({ id: users.id, email: users.email, verified: users.emailVerifiedAt }).from(users).where(eq(users.email, input.email));
     if (existing?.verified) {
       await sendAccountMail({
-        to: existing.email, subject: "You already have a MailVanta account", button: "Log in", url: appUrl("/login"),
+        to: existing.email, subject: "You already have a MailVayu account", button: "Log in", url: appUrl("/login"),
         text: "Someone tried to create an account with this address, but you already have one.", after: "If you forgot your password, you can reset it from the login page. If this wasn’t you, ignore this email.",
       });
     } else if (created ?? existing) {
       await sendVerification((created ?? existing)!, !created);
     }
   }
-  return { done: { title: "Check your inbox", text: `We sent an email to ${input.email}. Open the link in it to finish setting up your account.` } };
+  return { verify: input.email };
 }
 
 type SignIn = Result & { session?: { token: string; expiresAt: Date } };
@@ -89,23 +96,47 @@ export async function login(form: Input, ip: string): Promise<SignIn> {
   const [user] = await db.select({ id: users.id, email: users.email, hash: users.passwordHash, verified: users.emailVerifiedAt, disabled: users.disabledAt }).from(users).where(eq(users.email, input.email));
   if (!(await verifyPassword(input.password, user?.hash))) return { error: "That email and password don’t match an account." };
   await clearLimit("loginEmail", input.email);
-  if (user.disabled) return { error: "This account has been blocked. Contact MailVanta support." };
+  if (user.disabled) return { error: "This account has been blocked. Contact MailVayu support." };
 
   if (!user.verified) {
     if (await allow("mailTo", user.email)) await sendVerification(user);
-    return { error: "Confirm your email address first. Open the newest link we sent to your inbox." };
+    return { verify: user.email };
   }
   return { session: await createSession(user.id) };
 }
 
-export async function verifyEmail(form: Input): Promise<Result> {
-  const userId = await db.transaction(async (tx) => {
-    const id = await consumeToken(tx, token.parse(form.token), "verify_email");
-    if (id) await tx.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, id));
-    return id;
+/** Checks the emailed sign-up code. A right code confirms the address and logs the person in. */
+export async function verifyEmail(form: Input, ip: string): Promise<SignIn> {
+  const parsed = z.object({ email, code }).safeParse(form);
+  if (!parsed.success) return invalid(parsed.error);
+  const input = parsed.data;
+  // At most 5 guesses per 15 minutes per address, and a code lives 15 minutes: about 1 in 100,000 odds per code.
+  if (!(await allow("verifyCode", input.email)) || !(await allow("loginIp", ip))) return TOO_MANY;
+
+  const [user] = await db.select({ id: users.id, disabled: users.disabledAt }).from(users).where(eq(users.email, input.email));
+  const ok = user && await db.transaction(async (tx) => {
+    if (!(await consumeCode(tx, user.id, input.code))) return false;
+    await tx.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, user.id));
+    return true;
   });
-  if (!userId) return { deadLink: true, error: "This link was already used or has expired. If you’ve confirmed your email before, just log in. If not, logging in sends you a new link." };
-  return { done: { title: "Email confirmed", text: "Your account is ready. Log in to open your workspace." } };
+  if (!ok) return { fields: { code: "That code is wrong or has expired. Check the newest email, or send a new code." } };
+  await clearLimit("verifyCode", input.email);
+  if (user.disabled) return { error: "This account has been blocked. Contact MailVayu support." };
+  return { session: await createSession(user.id) };
+}
+
+/** When `sendTo` is set, call sendCode(sendTo) after replying, so the reply doesn't reveal whether the account exists. */
+export async function resendCode(form: Input, ip: string): Promise<Result & { sendTo?: string }> {
+  const parsed = z.object({ email }).safeParse(form);
+  if (!parsed.success) return invalid(parsed.error);
+  if (!(await allow("registerIp", ip))) return TOO_MANY;
+  return { sendTo: parsed.data.email, notice: "If this address is waiting for confirmation, a new code is on its way. It can take a minute." };
+}
+
+export async function sendCode(address: string) {
+  const [user] = await db.select({ id: users.id, email: users.email, verified: users.emailVerifiedAt }).from(users).where(eq(users.email, address));
+  if (!user || user.verified || !(await allow("mailTo", address))) return;
+  await sendVerification(user);
 }
 
 /** When `sendTo` is set, call sendResetLink(sendTo) after replying, so timing doesn't reveal whether the account exists. */
@@ -114,7 +145,7 @@ export async function forgotPassword(form: Input, ip: string): Promise<Result & 
   if (!parsed.success) return invalid(parsed.error);
   if (!(await allow("resetIp", ip))) return TOO_MANY;
   const address = parsed.data.email;
-  return { sendTo: address, done: { title: "Check your inbox", text: `If ${address} has a MailVanta account, a reset link is on its way.` } };
+  return { sendTo: address, done: { title: "Check your inbox", text: `If ${address} has a MailVayu account, a reset link is on its way.` } };
 }
 
 export async function sendResetLink(address: string) {
@@ -123,7 +154,7 @@ export async function sendResetLink(address: string) {
   const secret = await issueToken(user.id, "reset_password");
   await sendAccountMail({
     to: address, subject: "Reset your password", button: "Choose a new password", url: appUrl(`/reset-password?token=${secret}`),
-    text: "Use this link to choose a new MailVanta password.", after: "The link works once and expires in 1 hour. If you didn’t ask for this, ignore this email and your password stays the same.",
+    text: "Use this link to choose a new MailVayu password.", after: "The link works once and expires in 1 hour. If you didn’t ask for this, ignore this email and your password stays the same.",
   });
 }
 

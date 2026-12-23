@@ -20,7 +20,8 @@ export function appUrl(path: string) {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-type AccountMail = { to: string; subject: string; text: string; button: string; url: string; after: string };
+/** Either a button with a link, or a one-time `code` shown large. `heading` defaults to the subject. */
+type AccountMail = { to: string; subject: string; heading?: string; text: string; after: string } & ({ button: string; url: string; code?: never } | { code: string; button?: never; url?: never });
 type Message = { from: string; to: string; subject: string; text: string; html: string };
 
 /** Resend's HTTP API (https://resend.com/docs/api-reference/emails/send-email). Works on hosts that block SMTP ports. */
@@ -44,17 +45,19 @@ async function deliver(m: Message) {
   await transport().sendMail({ ...m, to: { name: "", address: m.to } });
 }
 
-export async function sendAccountMail({ to, subject, text, button, url, after }: AccountMail) {
+export async function sendAccountMail({ to, subject, heading = subject, text, button, url, code, after }: AccountMail) {
   await deliver({
-    from: process.env.MAIL_FROM ?? "MailVanta <no-reply@mailvanta.local>",
+    from: process.env.MAIL_FROM ?? "MailVayu <no-reply@mailvayu.local>",
     to,
     subject,
-    text: `${text}\n\n${button}: ${url}\n\n${after}\n\nMailVanta`,
+    text: `${text}\n\n${code ? `Your code: ${code}` : `${button}: ${url}`}\n\n${after}\n\nMailVayu`,
     html: `<!doctype html><html lang="en"><body style="margin:0;padding:32px 16px;background:#f8fafc;font-family:Arial,sans-serif;color:#0f172a">
 <div style="max-width:480px;margin:auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:32px">
-<p style="margin:0 0 24px;font-size:18px;font-weight:bold;color:#172554">MailVanta</p>
-<h1 style="margin:0 0 12px;font-size:22px">${esc(subject)}</h1><p style="line-height:1.6">${esc(text)}</p>
-<p style="margin:24px 0"><a href="${esc(url)}" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">${esc(button)}</a></p>
+<img src="${esc(appUrl("/brand/logo-email.png"))}" alt="MailVayu" width="160" height="30" style="display:block;max-width:100%;height:auto;margin:0 0 24px;font-size:18px;font-weight:bold;color:#0A1D45">
+<h1 style="margin:0 0 12px;font-size:22px">${esc(heading)}</h1><p style="line-height:1.6">${esc(text)}</p>
+${code
+  ? `<p style="margin:24px 0;padding:16px;background:#f1f5ff;border-radius:10px;text-align:center;font-size:32px;font-weight:bold;letter-spacing:8px;font-family:'Courier New',monospace;color:#0A1D45">${esc(code)}</p>`
+  : `<p style="margin:24px 0"><a href="${esc(url!)}" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">${esc(button!)}</a></p>`}
 <p style="line-height:1.6;color:#64748b;font-size:14px">${esc(after)}</p></div></body></html>`,
   });
 }

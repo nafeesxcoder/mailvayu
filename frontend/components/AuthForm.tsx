@@ -2,16 +2,15 @@
 import Link from "next/link";
 import { Icon } from "./Icon";
 import { useActionState, useState, type ReactNode } from "react";
-import { forgotPassword, login, register, resetPassword, verifyEmail, type FormState } from "@/lib/auth/actions";
+import { forgotPassword, login, register, resetPassword, type FormState } from "@/lib/auth/actions";
 
-type Mode = "login" | "register" | "forgot" | "reset" | "verify";
+type Mode = "login" | "register" | "forgot" | "reset";
 
 const copy = {
-  login: { action: login, title: "Log in to MailVanta", button: "Log in", busy: "Logging in…" },
+  login: { action: login, title: "Log in to MailVayu", button: "Log in", busy: "Logging in…" },
   register: { action: register, title: "Create your account", button: "Create account", busy: "Creating account…" },
   forgot: { action: forgotPassword, title: "Reset your password", button: "Send reset link", busy: "Sending…" },
   reset: { action: resetPassword, title: "Choose a new password", button: "Save password", busy: "Saving…" },
-  verify: { action: verifyEmail, title: "Confirm your email", button: "Confirm email", busy: "Confirming…" },
 } satisfies Record<Mode, { action: (s: FormState, f: FormData) => Promise<FormState>; title: string; button: string; busy: string }>;
 
 export function AuthForm({ mode, token, notice, next }: { mode: Mode; token?: string; notice?: string; next?: string }) {
@@ -49,7 +48,6 @@ export function AuthForm({ mode, token, notice, next }: { mode: Mode; token?: st
         {mode === "login" && <p>Welcome back. Log in to your workspace.</p>}
         {mode === "register" && <p>Set up your workspace to start sending campaigns.</p>}
         {mode === "forgot" && <p>Enter your account email and we’ll send you a link.</p>}
-        {mode === "verify" && <p>One click and your account is ready.</p>}
       </header>
       {notice && !state.error && <p className="notice" role="status">{notice}</p>}
       {state.error && <p className="notice bad" role="alert">{state.error}</p>}
@@ -57,7 +55,7 @@ export function AuthForm({ mode, token, notice, next }: { mode: Mode; token?: st
       {next && <input type="hidden" name="next" value={next} />}
       {mode === "register" && <label>Full name<input {...field("name")} maxLength={80} placeholder="Your full name" autoComplete="name" defaultValue={state.values?.name} />{problem("name")}</label>}
       {(mode === "login" || mode === "register" || mode === "forgot") && <label>Work email<input {...field("email")} type="email" placeholder="you@company.com" autoComplete="email" defaultValue={state.values?.email} />{problem("email")}</label>}
-      {mode !== "forgot" && mode !== "verify" && (
+      {mode !== "forgot" && (
         <div className="field">
           <div className="between">
             <label htmlFor="password">{mode === "reset" ? "New password" : "Password"}</label>
@@ -71,10 +69,10 @@ export function AuthForm({ mode, token, notice, next }: { mode: Mode; token?: st
         </div>
       )}
       <button className="btn" disabled={pending}>{pending ? busy : button}{!pending && <Icon name="arrow" size={18} />}</button>
-      {mode === "login" && <Alt>New to MailVanta? <Link href="/register">Create an account</Link></Alt>}
+      {mode === "login" && <Alt>New to MailVayu? <Link href="/register">Create an account</Link></Alt>}
       {mode === "register" && <Alt>Already have an account? <Link href="/login">Log in</Link></Alt>}
       {mode === "reset" && <Alt>Link not working? <Link href="/forgot-password">Request a new one</Link></Alt>}
-      {(mode === "forgot" || mode === "verify") && <Alt><Link href="/login">Back to login</Link></Alt>}
+      {mode === "forgot" && <Alt><Link href="/login">Back to login</Link></Alt>}
     </form>
   );
 }
