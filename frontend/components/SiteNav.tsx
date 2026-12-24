@@ -112,7 +112,7 @@ export function SiteNav() {
           <Link href="/login" className="nav-login" onClick={close}>Log in</Link>
           <Link href="/register" className="btn nav-cta" onClick={close}>
             Get started
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <svg data-icon="sent" width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M2 10 22 2 14 22 10 14 22 2 8.7 12.7 2 10Z" />
               <path d="m10 14-1 5 3-2Z" opacity=".65" />
             </svg>

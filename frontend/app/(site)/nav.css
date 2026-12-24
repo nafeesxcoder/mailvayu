@@ -96,13 +96,7 @@
   font-size: 14px;
   min-height: 46px;
   padding-inline: 19px;
-  border-radius: 14px;
-  background: linear-gradient(115deg, #236cfb, #1749d5);
-  box-shadow: 0 4px 10px #1749d52e, inset 0 1px 0 #ffffff4d;
 }
-.site .nav-cta:hover { box-shadow: 0 6px 15px #1749d547; }
-.nav-cta svg { transition: transform .2s ease-out; }
-.nav-cta:hover svg { transform: translate(2px, -2px); }
 
 .company-links, .nav-sheet {
   position: absolute;
@@ -245,8 +239,6 @@
 @keyframes trail-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 .nav-links > a, .nav-company > button, .nav-login { transition: color .18s, translate .18s; }
 .nav-links > a:hover, .nav-company > button:hover, .nav-login:hover { translate: 0 -1px; }
-
-/* Get started uses the shared paper-plane button style from globals.css: it lifts and the plane takes off on hover. */
 
 /* Menus open with a small pop. */
 .company-links:not([hidden]), .nav-sheet:not([hidden]) { animation: menu-pop .2s cubic-bezier(.2, .8, .2, 1); }

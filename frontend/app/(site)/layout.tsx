@@ -26,7 +26,7 @@ const footerGroups = [
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="site" id="site-top">
+    <div className="site">
       <SiteNav />
       <main>{children}</main>
       <footer className="site-foot">
@@ -52,9 +52,6 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
               </div>
             ))}
           </nav>
-          <a className="foot-top" href="#site-top" aria-label="Back to top" title="Back to top">
-            <Icon name="arrow" size={21} />
-          </a>
           <div className="foot-credit">
             <p>© {new Date().getFullYear()} MailVayu. All rights reserved.</p>
             <p>

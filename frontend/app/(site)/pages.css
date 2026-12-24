@@ -61,11 +61,4 @@
 .faq summary { cursor: pointer; font-weight: 600; font-size: 1.05rem; }
 .faq details p { margin-top: 10px; color: var(--muted); line-height: 1.7; }
 .faq h2 { margin-top: 24px; font-size: 1.2rem; }
-.contact-wrap { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 32px; padding-bottom: 80px; align-items: start; }
-.contact-card { padding: 28px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface, #fff); display: grid; gap: 14px; }
-.contact-card dt { font-weight: 600; }
-.contact-card dd { color: var(--muted); margin-bottom: 10px; }
-.contact-form { padding: 28px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface, #fff); }
-.contact-form .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-.contact-done { padding: 28px; border-radius: 16px; background: #f0fdf4; display: grid; gap: 8px; }
-@media (max-width: 900px) { .detail-grid, .contact-wrap { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .detail-grid { grid-template-columns: minmax(0, 1fr); } }

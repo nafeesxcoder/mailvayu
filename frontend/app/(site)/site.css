@@ -11,8 +11,8 @@
 }
 .site-foot .wrap {
   display: grid;
-  grid-template-areas: "brand links top" "copy links .";
-  grid-template-columns: minmax(245px, 1fr) 2.4fr auto;
+  grid-template-areas: "brand links" "copy links";
+  grid-template-columns: minmax(245px, 1fr) 2.4fr;
   align-items: start;
   gap: 24px min(5vw, 72px);
 }
@@ -32,19 +32,6 @@
 .site-foot nav a { display: inline-flex; align-items: center; min-height: 37px; gap: 5px; font-weight: 500; }
 .site-foot nav .icon, .foot-credit .icon { transform: rotate(-45deg); color: #79beff; }
 .site-foot nav a:hover, .foot-credit a:hover { color: white; text-decoration: underline; text-underline-offset: 5px; text-decoration-color: #79beff; }
-.foot-top {
-  grid-area: top;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  color: white;
-  background: #81baff12;
-  border: 1px solid #accdff57;
-}
-.foot-top .icon { transform: rotate(-90deg); }
-.foot-top:hover { background: var(--blue); border-color: #79beff; }
 
 .hero {
   /* Size the illustration below the floating bar so its trail clears the copy. */
@@ -78,7 +65,6 @@
 .hero-copy > p:not(.eyebrow) { color: #3c516f; line-height: 1.65; font-size: clamp(17px, 1.32vw, 20px); max-width: 43ch; text-wrap: balance; font-weight: 500; }
 .hero .row { margin-top: 30px; gap: 14px; }
 .hero .btn, .closing .btn { min-height: 52px; padding-inline: 25px; font-size: 16px; border-radius: 12px; }
-.hero .btn.outline { border-color: #c5d3e9; }
 
 .providers, .providers ul, .providers li { display: flex; align-items: center; }
 .providers { padding-block: 38px; gap: clamp(30px, 4.5vw, 72px); border-bottom: 1px solid var(--line); }
@@ -153,9 +139,9 @@
 }
 @media (max-width: 940px) {
   .site-foot .wrap {
-    grid-template-areas: "brand top" "links links" "copy copy";
-    grid-template-columns: 1fr auto;
-    gap: 32px 16px;
+    grid-template-areas: "brand" "links" "copy";
+    grid-template-columns: 1fr;
+    gap: 32px;
   }
   .foot-brand p { max-width: none; margin-top: 12px; }
   .site-foot nav { padding-top: 24px; border-top: 1px solid #accdff30; }

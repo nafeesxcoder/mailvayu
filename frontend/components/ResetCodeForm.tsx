@@ -45,7 +45,7 @@ export function ResetCodeForm({ email }: { email: string }) {
       </form>
       <form action={resend} className="alt">
         <input type="hidden" name="email" value={email} />
-        Didn’t get it? Check spam, or <button className="link" disabled={resending} style={{ background: "none", border: 0, padding: 0, font: "inherit", cursor: "pointer" }}>{resending ? "sending…" : "Send a new code"}</button>
+        Didn’t get it? Check spam, or <button className="link" disabled={resending}>{resending ? "sending…" : "Send a new code"}</button>
       </form>
       <p className="alt">Wrong address? <Link href="/forgot-password">Start again</Link> · <Link href="/login">Back to login</Link></p>
     </div>

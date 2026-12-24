@@ -5,7 +5,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   // CSV imports go up to 5 MB; the rest is room for the form around the file.
   experimental: { serverActions: { bodySizeLimit: "6mb" } },
-  devIndicators: { position: "bottom-right" }, // keeps it off the Log out button
+  devIndicators: false,
   headers: async () => [{
     source: "/:path*",
     headers: [

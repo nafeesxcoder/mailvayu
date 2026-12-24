@@ -18,6 +18,6 @@
 
 @media (max-width: 920px) {
   .auth .auth-brand { width: 100%; }
-  .auth-foot { width: 100%; padding-inline: 4px; margin-bottom: 24px; }
+  .auth-foot { width: 100%; padding-inline: 4px; margin-bottom: calc(48px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 420px) { .auth-back { font-size: 13px; padding-inline: 8px 12px; } }
