@@ -161,7 +161,8 @@ describe("campaigns", { concurrency: 1 }, () => {
     await s.b.submit("/contacts/suppressed", { email: "blocked@x5.test" }, { pick: ">Add to list<" });
     const saved = await C.saveDraft(s.ws, null, draft(s, { name: "", subject: "", accountIds: [] }));
     const problems = (await C.launchProblems(s.ws, saved.id)).join(" ");
-    for (const m of [/name/, /subject line/, /email ID to send from/, /postal address/]) assert.match(problems, m);
+    for (const m of [/subject line/, /email ID to send from/, /postal address/]) assert.match(problems, m);
+    assert.equal((await q("select name from campaigns where id = $1", [saved.id]))[0].name, "Untitled campaign", "a campaign is named after its subject");
     assert.match((await s.b.submit("/settings", { name: "Acme", postalAddress: "short" })).text, /Enter your full postal address/);
 
     await s.b.submit("/settings", { name: "Acme", postalAddress: "Acme Pvt Ltd, 12 MG Road, Bengaluru 560001" });
@@ -171,6 +172,37 @@ describe("campaigns", { concurrency: 1 }, () => {
     await drain(2);
     assert.equal(to("later@x5.test").length, 0, "blocked after queueing is still skipped");
     assert.deepEqual(await q("select status from campaign_recipients where email = 'later@x5.test'"), [{ status: "skipped" }]);
+  });
+
+  test("files go with every email and the test email; programs, big files and other workspaces are refused", async () => {
+    const s = await setup({ people: [{ email: "a1@x9.test", first: "Asha" }, "a2@x9.test"], limits: [50] });
+    const saved = await C.saveDraft(s.ws, null, draft(s, { name: "", heading: "", buttonText: "", buttonUrl: "", body: "Hi {{first_name|there}},\n\nOur brochure is attached. See https://example.com/work." }));
+    assert.equal((await q("select name from campaigns where id = $1", [saved.id]))[0].name, "Hello [First name]", "named after its subject");
+    const pdf = () => new File(["%PDF-1.4 brochure"], "brochure.pdf", { type: "application/pdf" });
+    const added = await C.addCampaignFiles(s.ws, saved.id, [pdf()]);
+    assert.deepEqual(added.files.map((f) => [f.filename, f.size]), [["brochure.pdf", 17]]);
+    assert.match((await C.addCampaignFiles(s.ws, saved.id, [new File(["MZ"], "setup.exe")])).error, /can’t be attached/, "programs are refused");
+    assert.match((await C.addCampaignFiles(s.ws, saved.id, [new File([new Uint8Array(15 * 1024 * 1024)], "big.zip")])).error, /15 MB/);
+    assert.match((await C.addCampaignFiles(s.ws, saved.id, Array.from({ length: 10 }, (_, i) => new File(["x"], `f${i}.txt`)))).error, /up to 10 files/);
+    const two = await C.addCampaignFiles(s.ws, saved.id, [new File(["notes"], "notes.txt", { type: "text/plain" })]);
+    assert.equal(two.files.length, 2);
+    assert.deepEqual((await C.removeCampaignFile(s.ws, saved.id, two.files[1].id)).files.map((f) => f.filename), ["brochure.pdf"]);
+    const other = await setup({ people: ["z@x9.test"], limits: [] });
+    assert.match((await C.addCampaignFiles(other.ws, saved.id, [pdf()])).error, /no longer exists/, "another workspace can't add files");
+    assert.match((await C.removeCampaignFile(other.ws, saved.id, two.files[0].id)).error, /no longer exists/);
+
+    assert.match((await C.sendTest(s.ws, saved.id, "boss@x9.test")).done, /Test sent/);
+    const testMail = await t.until(() => to("boss@x9.test")[0], "test email");
+    assert.deepEqual(testMail.attachments.map((a) => a.filename), ["brochure.pdf"]);
+    assert.equal((await C.launch(s.ws, saved.id, null)).done, "Campaign is sending.");
+    await drain();
+    const got = await t.until(() => to("a1@x9.test")[0], "campaign email");
+    assert.deepEqual(got.attachments.map((a) => a.filename), ["brochure.pdf"], "every email carries the file");
+    assert.match(got.html, /<a href="https:\/\/example\.com\/work" [^>]*>https:\/\/example\.com\/work<\/a>\./, "web addresses become links");
+    assert.doesNotMatch(got.html, /border-radius/, "a plain email, like one written in Gmail");
+    assert.match(got.html, /Unsubscribe/);
+    assert.match(got.html, /12 MG Road/);
+    assert.match((await C.addCampaignFiles(s.ws, saved.id, [pdf()])).error, /already been sent/);
   });
 
   test("pause, resume and cancel", async () => {

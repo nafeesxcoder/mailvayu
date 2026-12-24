@@ -107,7 +107,7 @@ describe("inbox", { concurrency: 1 }, () => {
     // Received HTML is shown sandboxed with scripts and remote images blocked.
     const news = clean(await s.b.go(`/inbox?c=${s.accountId}:news@shop.test`));
     assert.match(news, /sandbox="allow-popups allow-popups-to-escape-sandbox"/);
-    assert.match(news, /default-src &#x27;none&#x27;; img-src data: cid:/);
+    assert.match(news, /default-src &#x27;none&#x27;; img-src data:;/);
 
     // Reading a conversation marks it read; replying stays in the thread.
     const key = `${s.accountId}:asha@lead.test`;
@@ -171,10 +171,17 @@ describe("inbox", { concurrency: 1 }, () => {
     assert.ok(seen);
 
     // A new email from the inbox.
-    const res = await s.b.submit("/inbox?new=1", { accountId: s.accountId, to: "fresh@prospect.test", subject: "Hello there", body: "A short note." });
+    const res = await s.b.submit("/inbox?new=1", { accountId: s.accountId, to: "fresh@prospect.test", subject: "Hello there", body: "A short note.", files: new File(["Rates: 299"], "rates.txt", { type: "text/plain" }) });
     assert.match(decodeURIComponent(res.location ?? ""), /Email sent/);
     const out = await t.until(() => t.inbox().messages.find((m) => m.to === "fresh@prospect.test"), "new email");
     assert.equal(out.subject, "Hello there");
+    assert.deepEqual(out.attachments.map((a) => a.filename), ["rates.txt"], "with the attached file");
+    // Several people, with Cc and Bcc, like Gmail.
+    const group = await s.b.submit("/inbox?new=1", { accountId: s.accountId, to: "one@prospect.test, two@prospect.test", cc: "three@prospect.test", bcc: "four@prospect.test", subject: "Team intro", body: "Hello all." });
+    assert.match(decodeURIComponent(group.location ?? ""), /Email sent/);
+    const intro = await t.until(() => t.inbox().messages.find((m) => m.subject === "Team intro"), "group email");
+    assert.deepEqual(intro.to.split(", ").sort(), ["four@prospect.test", "one@prospect.test", "three@prospect.test", "two@prospect.test"], "Bcc gets it too");
+    assert.match(clean(await s.b.submit("/inbox?new=1", { accountId: s.accountId, to: "one@prospect.test, nope", subject: "x", body: "y" })), /nope isn’t a valid email address/);
     assert.match(clean(await s.b.go(decodeURIComponent(res.location).split("&done")[0])), /A short note\./);
     await q("insert into suppressions (workspace_id, email, reason) values ($1, 'gone@prospect.test', 'unsubscribed')", [s.ws]);
     assert.match(clean(await s.b.submit("/inbox?new=1", { accountId: s.accountId, to: "gone@prospect.test", subject: "x", body: "y" })), /unsubscribed or bounced/);

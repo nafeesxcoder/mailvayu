@@ -1,0 +1,11 @@
+/* Select all on the contacts table: a bar above the rows with the box and the Delete button. */
+.pick-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; min-height: 56px; padding: 8px var(--pad); border-bottom: 1px solid var(--line); }
+.pick-bar label { display: inline-flex; align-items: center; gap: 10px; font-weight: 650; font-size: 14px; color: #233552; cursor: pointer; }
+.pick-bar input { width: 17px; height: 17px; margin: 0; accent-color: var(--blue); cursor: pointer; }
+/* Delete shows only while a row is ticked, with or without JavaScript. */
+.pick-form:not(:has(td.pick input:checked)) .pick-bar .danger { display: none; }
+
+/* "All 50 contacts on this page are selected. Select all 1,234 contacts" */
+.pick-more { margin: 0; padding: 10px var(--pad); background: #eef4ff; border-bottom: 1px solid var(--line); text-align: center; font-size: 14px; color: #233552; }
+.pick-more button { padding: 0; border: 0; background: none; color: var(--blue); font: inherit; font-weight: 700; cursor: pointer; }
+.pick-more button:hover { text-decoration: underline; text-underline-offset: 4px; }

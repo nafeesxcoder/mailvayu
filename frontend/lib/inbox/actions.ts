@@ -6,6 +6,9 @@ import { requireUser } from "@/lib/auth/session";
 
 export type ReplyState = inbox.Result & { body?: string };
 
+/** Files picked with the paperclip; empty file inputs send one empty entry, which is left out. */
+const filesOf = (form: FormData) => form.getAll("files").filter((f) => f instanceof File && f.size > 0);
+
 const back = (form: FormData) => {
   const b = form.get("back");
   return typeof b === "string" && b.startsWith("/inbox") ? b : "/inbox";
@@ -19,7 +22,7 @@ export async function reply(_: ReplyState, form: FormData): Promise<ReplyState> 
   const { workspace } = await requireUser();
   const body = String(form.get("body") ?? "");
   try {
-    const result = await inbox.sendReply(workspace.id, String(form.get("key") ?? ""), body);
+    const result = await inbox.sendReply(workspace.id, String(form.get("key") ?? ""), body, filesOf(form));
     revalidatePath("/inbox");
     return result.done ? result : { ...result, body };
   } catch (e) {
@@ -55,10 +58,10 @@ export async function refreshInbox(form: FormData) {
 
 export async function compose(_: ReplyState & { values?: Record<string, string> }, form: FormData): Promise<ReplyState & { values?: Record<string, string> }> {
   const { workspace } = await requireUser();
-  const values = Object.fromEntries(["accountId", "to", "subject", "body"].map((k) => [k, String(form.get(k) ?? "")]));
+  const values = Object.fromEntries(["accountId", "to", "cc", "bcc", "subject", "body"].map((k) => [k, String(form.get(k) ?? "")]));
   let key: string | undefined;
   try {
-    const r = await inbox.sendNew(workspace.id, values);
+    const r = await inbox.sendNew(workspace.id, values, filesOf(form));
     if (!r.done) return { ...r, values };
     key = r.key;
   } catch (e) {

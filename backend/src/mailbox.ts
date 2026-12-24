@@ -3,7 +3,7 @@
 // (read, star, archive, spam, delete, reply). Nothing is copied into MailVayu's database; every page asks the
 // mail server. Every function takes the caller's workspace id and only opens that workspace's email IDs.
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { FetchMessageObject, ImapFlow, ListResponse, MessageStructureObject, SearchObject } from "imapflow";
 import { simpleParser, type AddressObject, type ParsedMail } from "mailparser";
 import nodemailer from "nodemailer";
@@ -11,8 +11,9 @@ import * as z from "zod";
 import { canSendThrough, explain, smtpTransport, type Settings } from "./accounts/index.ts";
 import { checkMailServer } from "./accounts/network.ts";
 import { db } from "./db/index.ts";
-import { inboxMessages, sendingAccounts } from "./db/schema.ts";
-import { connect } from "./inbox/index.ts";
+import { campaignRecipients, inboxMessages, sendingAccounts } from "./db/schema.ts";
+import { readFiles } from "./files.ts";
+import { addressList, connect, refusedAmong, SAVES_SENT_ITSELF } from "./inbox/index.ts";
 import { decrypt } from "./secrets.ts";
 
 type Account = typeof sendingAccounts.$inferSelect;
@@ -31,7 +32,9 @@ export type View = {
   search?: SearchObject;
 };
 export type Address = { name: string; address: string };
-export type MailRow = { uid: number; name: string; address: string; outgoing: boolean; subject: string; date: Date; seen: boolean; starred: boolean; important: boolean; attachment: boolean };
+/** For emails MailVayu sent (campaigns, new emails, replies): whether the person replied, as the Sent folder shows it. */
+export type SentStatus = "replied" | "bounced" | "opened" | "waiting";
+export type MailRow = { uid: number; name: string; address: string; outgoing: boolean; subject: string; date: Date; seen: boolean; starred: boolean; important: boolean; attachment: boolean; status?: SentStatus };
 export type MailMessage = {
   uid: number; subject: string; date: Date; from: Address[]; to: Address[]; cc: Address[]; replyTo: Address[];
   html: string | null; text: string; starred: boolean; tooBig: boolean;
@@ -45,7 +48,6 @@ const MAX_SOURCE = 25 * 1024 * 1024;
 const MAX_INLINE_IMAGES = 3 * 1024 * 1024;
 const TABS = [["primary", "Primary"], ["promotions", "Promotions"], ["social", "Social"], ["updates", "Updates"], ["forums", "Forums"]] as const;
 /** These providers keep a copy of mail sent over SMTP in Sent by themselves; for the rest MailVayu adds it. */
-const SAVES_SENT_ITSELF = new Set(["gmail", "google_workspace", "microsoft", "outlook"]);
 
 /* ---------- folders ---------- */
 
@@ -106,23 +108,84 @@ async function ownAccount(workspaceId: string, accountId: unknown) {
 }
 const publicAccount = (a: Account): PublicAccount => ({ id: a.id, email: a.email, fromName: a.fromName, provider: a.provider });
 
-/** Opens the email ID's mailbox, runs `work`, and always logs out. Mail server problems come back as readable text. */
+// Logging in takes Gmail three to four seconds, so each email ID's connection stays open for a few minutes and the
+// next page or action reuses it. While it waits, imapflow keeps the open folder in IDLE, so new mail still shows up.
+const KEEP_OPEN_MS = 4 * 60_000;
+type Kept = { login: string; client: Promise<ImapFlow>; users: number; timer: ReturnType<typeof setTimeout> | null };
+const kept = new Map<string, Kept>();
+
+/** What a connection was opened with: a changed password or server means a new connection. */
+const loginOf = (a: Account) => [a.imapHost, a.imapPort, a.imapSecurity, a.username, a.authType, a.passwordEnc].join("\n");
+
+function closeKept(accountId: string, entry: Kept) {
+  if (kept.get(accountId) === entry) kept.delete(accountId);
+  if (entry.timer) clearTimeout(entry.timer);
+  entry.client.then((c) => c.logout().catch(() => c.close()), () => {});
+}
+
+/** The email ID's open connection, or a new one when there's none or the server closed it. */
+async function borrow(account: Account): Promise<Kept & { open: ImapFlow }> {
+  let entry = kept.get(account.id);
+  if (entry && entry.login !== loginOf(account)) {
+    closeKept(account.id, entry);
+    entry = undefined;
+  }
+  if (entry) {
+    entry.users++;
+    if (entry.timer) { clearTimeout(entry.timer); entry.timer = null; }
+    const open = await entry.client.catch(() => null);
+    if (open?.usable) return Object.assign(entry, { open });
+    entry.users--;
+    closeKept(account.id, entry);
+  }
+  const fresh: Kept = { login: loginOf(account), client: connect(account), users: 1, timer: null };
+  kept.set(account.id, fresh);
+  try {
+    const open = await fresh.client;
+    open.on("close", () => { if (kept.get(account.id) === fresh) kept.delete(account.id); });
+    return Object.assign(fresh, { open });
+  } catch (e) {
+    if (kept.get(account.id) === fresh) kept.delete(account.id);
+    throw e;
+  }
+}
+
+/** Done with the connection: it waits a few minutes for the next page, unless it broke. */
+function giveBack(accountId: string, entry: Kept, broken: boolean) {
+  entry.users = Math.max(0, entry.users - 1);
+  if (broken) return closeKept(accountId, entry);
+  if (entry.users > 0 || kept.get(accountId) !== entry) return;
+  entry.timer = setTimeout(() => closeKept(accountId, entry), KEEP_OPEN_MS);
+  entry.timer.unref?.();
+}
+
+/** Runs `work` on the email ID's mailbox over its kept connection. Mail server problems come back as readable text. */
 async function withMailbox<T>(account: Account, work: (client: ImapFlow, gmail: boolean, views: View[]) => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
   if (!account.imapHost || !account.imapPort) return { ok: false, error: "Reading mail isn’t set up for this email ID. Add its IMAP server on the Email accounts page." };
-  let client: ImapFlow | null = null;
+  let lease: (Kept & { open: ImapFlow }) | null = null;
   try {
-    client = await connect(account);
-    const { gmail, views } = await viewsFor(account, client);
-    return { ok: true, value: await work(client, gmail, views) };
+    lease = await borrow(account);
+    const { gmail, views } = await viewsFor(account, lease.open);
+    return { ok: true, value: await work(lease.open, gmail, views) };
   } catch (e) {
     return { ok: false, error: explain("IMAP", account.imapHost, account.imapPort, e, account.provider) };
   } finally {
-    await client?.logout().catch(() => client?.close());
+    if (lease) giveBack(account.id, lease, !lease.open.usable);
   }
 }
 
 const viewOf = (views: View[], id: unknown) => views.find((v) => v.id === id) ?? views[0];
 const unreadIn = (client: ImapFlow, path: string) => client.status(path, { unseen: true }).then((s) => (s ? s.unseen ?? null : null)).catch(() => null);
+
+// The inbox's unread count is asked for at most once a minute; reading or changing mail asks again.
+const unreadCache = new Map<string, { at: number; n: number | null }>();
+async function unreadFor(account: Account, client: ImapFlow, inbox: string) {
+  const hit = unreadCache.get(account.id);
+  if (hit && Date.now() - hit.at < 60_000) return hit.n;
+  const n = await unreadIn(client, inbox);
+  unreadCache.set(account.id, { at: Date.now(), n });
+  return n;
+}
 
 function hasAttachment(node?: MessageStructureObject): boolean {
   if (!node) return false;
@@ -145,11 +208,32 @@ function row(m: FetchMessageObject, role: ViewRole): MailRow {
   };
 }
 
+/** What happened to emails MailVayu sent from this email ID, found by their Message-ID. */
+async function sentStatus(workspaceId: string, accountId: string, ids: string[]) {
+  const out = new Map<string, SentStatus>();
+  const [campaign, direct] = await Promise.all([
+    db.select({ id: campaignRecipients.messageId, replied: campaignRecipients.repliedAt, bounced: campaignRecipients.bouncedAt, opened: campaignRecipients.openedAt })
+      .from(campaignRecipients).where(and(eq(campaignRecipients.workspaceId, workspaceId), eq(campaignRecipients.accountId, accountId), inArray(campaignRecipients.messageId, ids))),
+    // Written out with table names: the person replied when a later email from them arrived.
+    db.execute<{ id: string; replied: boolean }>(sql`
+      select m.message_id as id, exists (
+        select 1 from inbox_messages x where x.account_id = m.account_id and x.counterpart = m.counterpart and x.folder <> 'sent' and x.sent_at > m.sent_at) as replied
+      from inbox_messages m
+      where m.workspace_id = ${workspaceId} and m.account_id = ${accountId} and m.folder = 'sent' and ${inArray(sql`m.message_id`, ids)}`),
+  ]);
+  for (const r of campaign) if (r.id) out.set(r.id, r.replied ? "replied" : r.bounced ? "bounced" : r.opened ? "opened" : "waiting");
+  for (const r of direct.rows) if (r.id) out.set(r.id, r.replied ? "replied" : "waiting");
+  return out;
+}
+
 /* ---------- reading ---------- */
 
 export type MailboxPage = Opened & { messages: MailRow[]; total: number; page: number; pages: number; q: string };
 
-/** One page of a folder, tab or search, newest first. Null when the email ID isn't this workspace's. */
+/**
+ * One page of a folder, tab or search, newest first. Null when the email ID isn't this workspace's. Without a view,
+ * Gmail opens on the Primary tab like the Gmail app does, and other mail servers on the inbox.
+ */
 export async function listMailbox(workspaceId: string, accountId: unknown, viewId: unknown, opts: { page?: unknown; q?: unknown } = {}): Promise<MailboxPage | null> {
   const account = await ownAccount(workspaceId, accountId);
   if (!account) return null;
@@ -157,46 +241,67 @@ export async function listMailbox(workspaceId: string, accountId: unknown, viewI
   const wanted = Math.max(1, Math.min(100_000, Math.floor(Number(opts.page)) || 1));
   const empty = { messages: [], total: 0, page: 1, pages: 1, q };
   const r = await withMailbox(account, async (client, gmail, views): Promise<MailboxPage> => {
-    const view = viewOf(views, viewId);
-    const base = { account: publicAccount(account), gmail, views, view, unread: await unreadIn(client, views[0].path) };
-    const lock = await client.getMailboxLock(view.path, { readOnly: true });
-    try {
-      const exists = client.mailbox ? client.mailbox.exists : 0;
-      // Gmail understands its own search words (from:, has:attachment …); other servers search the whole message text.
-      let criteria: SearchObject | null = view.search ?? null;
-      if (view.gmail || (q && gmail)) criteria = { gmraw: [view.gmail, q].filter(Boolean).join(" ") };
-      else if (q) criteria = { ...criteria, text: q };
-      let uids: number[] | null = null;
-      if (criteria) {
-        try {
-          uids = ((await client.search(criteria, { uid: true })) || []) as number[];
-        } catch {
-          return { ...base, ...empty, error: view.gmail && !q ? `${view.label} isn’t available for this email ID.` : "This mail server couldn’t run that search. Try simpler words." };
-        }
-        uids.sort((a, b) => b - a);
-      }
-      const total = uids ? uids.length : exists;
-      const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-      const page = Math.min(wanted, pages);
-      const messages: MailRow[] = [];
-      let range = "";
-      if (uids) range = uids.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).join(",");
-      else if (total) {
-        const end = total - (page - 1) * PAGE_SIZE;
-        range = `${Math.max(1, end - PAGE_SIZE + 1)}:${end}`;
-      }
-      if (range) {
-        for await (const m of client.fetch(range, { uid: true, envelope: true, flags: true, internalDate: true, bodyStructure: true, ...(gmail && { labels: true }) }, { uid: Boolean(uids) })) {
-          messages.push(row(m, view.role));
-        }
-      }
-      messages.sort((a, b) => b.uid - a.uid);
-      return { ...base, messages, total, page, pages, q };
-    } finally {
-      lock.release();
+    const unread = await unreadFor(account, client, views[0].path);
+    const primary = !viewId && gmail ? views.find((v) => v.id === "primary") : undefined;
+    let view = primary ?? viewOf(views, viewId);
+    let found = await pageOf(client, view, gmail, q, wanted, workspaceId, account.id);
+    // A server that doesn't know Gmail's tabs opens on the whole inbox instead.
+    if ("error" in found && primary && !q) {
+      view = views[0];
+      found = await pageOf(client, view, gmail, q, wanted, workspaceId, account.id);
     }
+    const base = { account: publicAccount(account), gmail, views, view, unread };
+    return "error" in found ? { ...base, ...empty, error: found.error } : { ...base, ...found, q };
   });
   return r.ok ? r.value : { account: publicAccount(account), gmail: false, views: [], view: null, unread: null, error: r.error, ...empty };
+}
+
+/** One page of one view: its search (when it has one), then the messages' summaries. */
+async function pageOf(client: ImapFlow, view: View, gmail: boolean, q: string, wanted: number, workspaceId: string, accountId: string) {
+  // A folder already open on the kept connection is asked for news first, so mail that arrived since shows up.
+  const alreadyOpen = client.mailbox && client.mailbox.path === view.path;
+  const lock = await client.getMailboxLock(view.path);
+  try {
+    if (alreadyOpen) await client.noop();
+    const exists = client.mailbox ? client.mailbox.exists : 0;
+    // Gmail understands its own search words (from:, has:attachment …); other servers search the whole message text.
+    let criteria: SearchObject | null = view.search ?? null;
+    if (view.gmail || (q && gmail)) criteria = { gmraw: [view.gmail, q].filter(Boolean).join(" ") };
+    else if (q) criteria = { ...criteria, text: q };
+    let uids: number[] | null = null;
+    if (criteria) {
+      // imapflow answers false (rather than failing) when the server refuses a search.
+      const found = await client.search(criteria, { uid: true }).catch(() => false as const);
+      if (found === false) return { error: view.gmail && !q ? `${view.label} isn’t available for this email ID.` : "This mail server couldn’t run that search. Try simpler words." };
+      uids = [...(found ?? [])].sort((a, b) => b - a);
+    }
+    const total = uids ? uids.length : exists;
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const page = Math.min(wanted, pages);
+    const messages: MailRow[] = [];
+    let range = "";
+    if (uids) range = uids.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).join(",");
+    else if (total) {
+      const end = total - (page - 1) * PAGE_SIZE;
+      range = `${Math.max(1, end - PAGE_SIZE + 1)}:${end}`;
+    }
+    const ids = new Map<number, string>();
+    if (range) {
+      for await (const m of client.fetch(range, { uid: true, envelope: true, flags: true, internalDate: true, bodyStructure: true, ...(gmail && { labels: true }) }, { uid: Boolean(uids) })) {
+        messages.push(row(m, view.role));
+        if (m.envelope?.messageId) ids.set(m.uid, m.envelope.messageId);
+      }
+    }
+    messages.sort((a, b) => b.uid - a.uid);
+    // In Sent, emails MailVayu sent show whether the person replied.
+    if (view.role === "sent" && ids.size) {
+      const status = await sentStatus(workspaceId, accountId, [...new Set(ids.values())]);
+      for (const m of messages) m.status = status.get(ids.get(m.uid) ?? "");
+    }
+    return { messages, total, page, pages };
+  } finally {
+    lock.release();
+  }
 }
 
 const list = (a?: AddressObject | AddressObject[]): Address[] =>
@@ -245,7 +350,10 @@ export async function readMail(workspaceId: string, accountId: unknown, viewId: 
           attachments: files(mail).slice(0, 50).map((a, index) => ({ index, filename: a.filename ?? "attachment", contentType: a.contentType ?? "application/octet-stream", size: a.size ?? 0 })),
         };
       }
-      if (!head.flags?.has("\\Seen") && view.role !== "drafts") await client.messageFlagsAdd(String(id.data), ["\\Seen"], { uid: true }).catch(() => {});
+      if (!head.flags?.has("\\Seen") && view.role !== "drafts") {
+        await client.messageFlagsAdd(String(id.data), ["\\Seen"], { uid: true }).catch(() => {});
+        unreadCache.delete(account.id);
+      }
       return { ...base, message };
     } finally {
       lock.release();
@@ -261,7 +369,7 @@ export async function mailAttachment(workspaceId: string, accountId: unknown, vi
   const i = z.coerce.number().int().min(0).max(49).safeParse(index);
   if (!account || !id.success || !i.success) return null;
   const r = await withMailbox(account, async (client, _gmail, views) => {
-    const lock = await client.getMailboxLock(viewOf(views, viewId).path, { readOnly: true });
+    const lock = await client.getMailboxLock(viewOf(views, viewId).path);
     try {
       const m = await client.fetchOne(String(id.data), { source: true, size: true }, { uid: true });
       if (!m || !m.source || (m.size ?? 0) > MAX_SOURCE) return null;
@@ -276,17 +384,22 @@ export async function mailAttachment(workspaceId: string, accountId: unknown, vi
 
 /* ---------- acting ---------- */
 
-export const MAIL_ACTIONS = ["read", "unread", "star", "unstar", "archive", "spam", "notspam", "trash", "delete", "inbox"] as const;
+export const MAIL_ACTIONS = ["read", "unread", "star", "unstar", "archive", "spam", "notspam", "trash", "delete", "inbox", "move", "empty"] as const;
 export type MailAction = (typeof MAIL_ACTIONS)[number];
 
-/** Changes one or more messages on the mail server. `moved` is true when they left the folder being looked at. */
-export async function mailAction(workspaceId: string, accountId: unknown, viewId: unknown, uids: unknown, action: unknown): Promise<Result & { moved?: boolean }> {
-  const ids = z.array(z.coerce.number().int().positive()).min(1).max(500).safeParse((Array.isArray(uids) ? uids : [uids]).filter((u) => u !== "" && u != null));
+/**
+ * Changes one or more messages on the mail server. `moved` is true when they left the folder being looked at.
+ * "move" takes the folder or label to move to as `target`; "empty" deletes everything in Trash or Spam.
+ */
+export async function mailAction(workspaceId: string, accountId: unknown, viewId: unknown, uids: unknown, action: unknown, target?: unknown): Promise<Result & { moved?: boolean }> {
   const act = z.enum(MAIL_ACTIONS).safeParse(action);
-  if (!ids.success) return { error: "Choose at least one email first." };
   if (!act.success) return { error: "That action isn’t available." };
+  const ids = act.data === "empty" ? { success: true as const, data: [] as number[] }
+    : z.array(z.coerce.number().int().positive()).min(1).max(500).safeParse((Array.isArray(uids) ? uids : [uids]).filter((u) => u !== "" && u != null));
+  if (!ids.success) return { error: "Choose at least one email first." };
   const account = await ownAccount(workspaceId, accountId);
   if (!account) return { error: "This email ID isn’t in your workspace." };
+  unreadCache.delete(account.id);
   const n = ids.data.length;
   const emails = n === 1 ? "Email" : `${n} emails`;
   const r = await withMailbox(account, async (client, gmail, views): Promise<Result & { moved?: boolean }> => {
@@ -323,6 +436,16 @@ export async function mailAction(workspaceId: string, accountId: unknown, viewId
           if (view.role !== "trash" && view.role !== "spam") return { error: "Only emails in Trash or Spam can be deleted forever." };
           await client.messageDelete(range, { uid: true });
           return { done: `${emails} deleted forever.`, moved: true };
+        case "move": {
+          // Only real folders and labels: not searches like Starred, Snoozed or Gmail's tabs.
+          const to = views.find((v) => v.id === target && !v.search && !v.gmail);
+          if (!to) return { error: "Choose the folder to move them to." };
+          return move(to.path, `${emails} moved to ${to.label}.`, "");
+        }
+        case "empty":
+          if (view.role !== "trash" && view.role !== "spam") return { error: "Only Trash and Spam can be emptied." };
+          if (client.mailbox && client.mailbox.exists) await client.messageDelete("1:*");
+          return { done: view.role === "trash" ? "Trash emptied." : "Spam emptied.", moved: true };
       }
     } finally {
       lock.release();
@@ -332,9 +455,11 @@ export async function mailAction(workspaceId: string, accountId: unknown, viewId
 }
 
 /** Replies to a message (or to everyone on it) from the same email ID, in the same thread, with the original quoted. */
-export async function replyMail(workspaceId: string, accountId: unknown, viewId: unknown, uid: unknown, input: { body?: unknown; all?: unknown }): Promise<Result> {
+export async function replyMail(workspaceId: string, accountId: unknown, viewId: unknown, uid: unknown, input: { body?: unknown; all?: unknown; files?: unknown }): Promise<Result> {
   const body = z.string().trim().min(1, "Write a reply").max(20_000, "Keep the reply under 20,000 characters").safeParse(input.body);
   if (!body.success) return { fields: { body: body.error.issues[0].message } };
+  const files = await readFiles(input.files);
+  if (!files.files) return { error: files.error };
   const account = await ownAccount(workspaceId, accountId);
   const id = z.coerce.number().int().positive().safeParse(uid);
   if (!account || !id.success) return { error: "This email isn’t available any more." };
@@ -343,7 +468,7 @@ export async function replyMail(workspaceId: string, accountId: unknown, viewId:
   const r = await withMailbox(account, async (client, _gmail, views): Promise<Result> => {
     const view = viewOf(views, viewId);
     let mail: ParsedMail;
-    const lock = await client.getMailboxLock(view.path, { readOnly: true });
+    const lock = await client.getMailboxLock(view.path);
     try {
       const m = await client.fetchOne(String(id.data), { source: true, size: true }, { uid: true });
       if (!m || !m.source || (m.size ?? 0) > MAX_SOURCE) return { error: "This email isn’t in this folder any more." };
@@ -365,7 +490,7 @@ export async function replyMail(workspaceId: string, accountId: unknown, viewId:
     const intro = `On ${new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: process.env.SEND_TIMEZONE || "Asia/Kolkata" }).format(mail.date ?? new Date())}, ${from?.name ? `${from.name} <${from.address}>` : from?.address ?? "someone"} wrote:`;
     const text = `${body.data}\n\n${intro}\n${quoted}`;
     const messageId = `<reply-${randomUUID()}@${me.split("@")[1] ?? "mailvayu.local"}>`;
-    const message = { from: { name: account.fromName, address: account.email }, to, cc, subject, text, inReplyTo: mail.messageId ?? undefined, references, messageId };
+    const message = { from: { name: account.fromName, address: account.email }, to, cc, subject, text, inReplyTo: mail.messageId ?? undefined, references, messageId, attachments: files.files };
     // Built once, so the copy saved in Sent is exactly what was sent.
     const raw = (await nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "windows" }).sendMail(message)).message as Buffer;
     const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
@@ -383,6 +508,69 @@ export async function replyMail(workspaceId: string, accountId: unknown, viewId:
       fromName: account.fromName, fromEmail: account.email, toEmail: to[0].address, counterpart: to[0].address, subject, text, sentAt: new Date(), seen: true,
     });
     return { done: cc.length ? `Reply sent to ${to.length + cc.length} people.` : "Reply sent." };
+  });
+  return r.ok ? r.value : { error: r.error };
+}
+
+/** At most this much is forwarded at once: the email's own attachments plus any added. */
+const MAX_FORWARD = 20 * 1024 * 1024;
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Forwards a message with its attachments from the same email ID, like Gmail's Forward, with an optional note. */
+export async function forwardMail(workspaceId: string, accountId: unknown, viewId: unknown, uid: unknown, input: { to?: unknown; body?: unknown; files?: unknown }): Promise<Result> {
+  const to = addressList(input.to);
+  if (!to.list) return { fields: { to: to.error } };
+  if (!to.list.length) return { fields: { to: "Enter who to forward it to" } };
+  if (to.list.length > 20) return { fields: { to: "Forward to 20 people or fewer at once." } };
+  const note = typeof input.body === "string" ? input.body.trim().slice(0, 20_000) : "";
+  const added = await readFiles(input.files);
+  if (!added.files) return { error: added.error };
+  const account = await ownAccount(workspaceId, accountId);
+  const id = z.coerce.number().int().positive().safeParse(uid);
+  if (!account || !id.success) return { error: "This email isn’t available any more." };
+  const refused = await refusedAmong(workspaceId, to.list);
+  if (refused) return { fields: { to: refused } };
+  if (!canSendThrough(account.smtpHost)) return { error: "Sending through real mail servers is switched off on this computer, so nothing was sent. Set ALLOW_REAL_EMAIL=true in backend/.env to send for real." };
+  const r = await withMailbox(account, async (client, _gmail, views): Promise<Result> => {
+    const view = viewOf(views, viewId);
+    let mail: ParsedMail;
+    const lock = await client.getMailboxLock(view.path);
+    try {
+      const m = await client.fetchOne(String(id.data), { source: true, size: true }, { uid: true });
+      if (!m || !m.source || (m.size ?? 0) > MAX_SOURCE) return { error: "This email isn’t in this folder any more, or it’s too large to forward." };
+      mail = await simpleParser(m.source);
+    } finally {
+      lock.release();
+    }
+    // The email's own attachments go along, pictures inside it included, as Gmail does.
+    const carried = mail.attachments.map((a) => ({ filename: a.filename ?? "attachment", contentType: a.contentType, content: a.content, ...(a.cid && { cid: a.cid }) }));
+    if ([...carried, ...added.files].reduce((t, f) => t + f.content.length, 0) > MAX_FORWARD) return { error: "This email and its attachments are too large to forward (over 20 MB)." };
+    const original = mail.subject ?? "";
+    const subject = /^fwd?:/i.test(original) ? original : `Fwd: ${original}`;
+    const named = (people: Address[]) => people.map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).join(", ");
+    const when = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: process.env.SEND_TIMEZONE || "Asia/Kolkata" }).format(mail.date ?? new Date());
+    const head = ["---------- Forwarded message ---------", `From: ${named(list(mail.from))}`, `Date: ${when}`, `Subject: ${original}`, `To: ${named(list(mail.to))}`, ...(list(mail.cc).length ? [`Cc: ${named(list(mail.cc))}`] : [])];
+    const text = [note, head.join("\n"), mail.text ?? ""].filter(Boolean).join("\n\n");
+    const html = mail.html ? `${note ? `<p>${escapeHtml(note).replace(/\n/g, "<br>")}</p>` : ""}<div>${head.map(escapeHtml).join("<br>")}</div><br>${mail.html}` : undefined;
+    const me = account.email.toLowerCase();
+    const messageId = `<fwd-${randomUUID()}@${me.split("@")[1] ?? "mailvayu.local"}>`;
+    const message = { from: { name: account.fromName, address: account.email }, to: to.list, subject, text, html, messageId, attachments: [...carried, ...added.files] };
+    // Built once, so the copy saved in Sent is exactly what was sent.
+    const raw = (await nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "windows" }).sendMail(message)).message as Buffer;
+    const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
+    if (server.error) return { error: `SMTP: ${server.error}` };
+    try {
+      await (await smtpTransport({ ...account, password: decrypt(account.passwordEnc) } as Settings, server.address!)).sendMail({ envelope: { from: account.email, to: to.list }, raw });
+    } catch (e) {
+      return { error: explain("SMTP", account.smtpHost, account.smtpPort, e, account.provider) };
+    }
+    const sent = views.find((v) => v.role === "sent")?.path;
+    if (sent && !SAVES_SENT_ITSELF.has(account.provider)) await client.append(sent, raw, ["\\Seen"]).catch(() => {});
+    await db.insert(inboxMessages).values({
+      workspaceId, accountId: account.id, folder: "sent", uid: null, messageId, inReplyTo: null, refs: null,
+      fromName: account.fromName, fromEmail: account.email, toEmail: to.list[0], counterpart: to.list[0], subject, text, sentAt: new Date(), seen: true,
+    });
+    return { done: to.list.length === 1 ? `Forwarded to ${to.list[0]}.` : `Forwarded to ${to.list.length} people.` };
   });
   return r.ok ? r.value : { error: r.error };
 }

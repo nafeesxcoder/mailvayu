@@ -38,7 +38,10 @@ describe("email accounts", { concurrency: 4 }, () => {
     const page = clean(await b.go("/accounts"));
     assert.match(page, /No email IDs yet/);
     assert.match(page, /0 of 10<\/b> email IDs on the Trial plan/);
-    assert.match(clean(await b.go("/dashboard")), /No email IDs connected yet/);
+    const dashboard = clean(await b.go("/dashboard"));
+    assert.match(dashboard, /No email IDs connected yet/);
+    assert.match(dashboard, /href="\/mail"/);
+    assert.doesNotMatch(dashboard, /href="\/(inbox|sent)"/, "Inbox and Sent live in the mail app now");
   });
 
   test("connect, edit, test email, pause and remove", async () => {

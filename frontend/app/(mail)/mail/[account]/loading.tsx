@@ -1,5 +1,3 @@
-import "../mail.css";
-
 /** Mailboxes are read live from the mail server, which takes a moment. */
 export default function OpeningMailbox() {
   return (

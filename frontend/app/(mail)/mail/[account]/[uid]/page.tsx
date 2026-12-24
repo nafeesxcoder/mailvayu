@@ -1,16 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { listAccounts } from "@mailvanta/backend/accounts";
 import { readMail } from "@mailvanta/backend/mailbox";
 import { Done } from "@/components/contacts/ContactsNav";
 import { Icon } from "@/components/Icon";
 import { MailNav } from "@/components/mail/MailNav";
-import { MailReplyForm } from "@/components/mail/MailClient";
+import { MailForwardForm, MailReplyForm, MailWorking, MoveTo } from "@/components/mail/MailClient";
 import { requireUser } from "@/lib/auth/session";
 import { mailAct } from "@/lib/mail/actions";
 import { fullDate, htmlDoc, mailUrl, messageUrl, one, sizeText, toolsFor } from "@/lib/mail/view";
-import "../../mail.css";
 
 export const metadata: Metadata = { title: "Email", referrer: "no-referrer" };
 
@@ -19,7 +17,7 @@ const named = (a: { name: string; address: string }) => (a.name ? `${a.name} <${
 export default async function MailMessage({ params, searchParams }: PageProps<"/mail/[account]/[uid]">) {
   const { workspace } = await requireUser();
   const [{ account: accountId, uid }, sp] = await Promise.all([params, searchParams]);
-  const [data, accounts] = await Promise.all([readMail(workspace.id, accountId, one(sp.v) || "inbox", uid), listAccounts(workspace.id)]);
+  const data = await readMail(workspace.id, accountId, one(sp.v) || "inbox", uid);
   if (!data) notFound();
   const { view, account, message: m } = data;
   const id = account.id;
@@ -29,10 +27,11 @@ export default async function MailMessage({ params, searchParams }: PageProps<"/
   const from = m?.from[0];
   const replyTo = m ? (m.replyTo[0] ?? from) : undefined;
   const others = m ? [...m.to, ...m.cc].filter((a) => a.address !== account.email.toLowerCase() && a.address !== replyTo?.address).length : 0;
+  const targets = data.views.filter((v) => !v.search && !v.gmail && v.id !== view?.id && v.role !== "drafts" && v.role !== "sent").map((v) => ({ id: v.id, label: v.label }));
 
   return (
-    <div className="mailbox">
-      <MailNav account={{ id, email: account.email }} accounts={accounts.filter((a) => a.imapHost).map((a) => ({ id: a.id, email: a.email }))} views={data.views} current={view?.id} unread={null} gmail={data.gmail} />
+    <div className="mail-layout">
+      <MailNav account={{ id, email: account.email }} views={data.views} current={view?.id} unread={null} gmail={data.gmail} />
       <section className="mail-main mail-read">
         <Link className="link back" href={list}><Icon name="back" size={16} />Back to {view?.label ?? "mailbox"}</Link>
         <Done text={sp.done} />
@@ -49,6 +48,8 @@ export default async function MailMessage({ params, searchParams }: PageProps<"/
               <input type="hidden" name="list" value={list} />
               {toolsFor(view.role).filter(([a]) => a !== "read" && a !== "star" && a !== "unstar").map(([action, label, icon]) => <button key={action} className="btn outline small" name="action" value={action} title={label}><Icon name={icon} size={16} /><span className="mail-tool-label">{label}</span></button>)}
               <button className={m.starred ? "btn outline small mail-star-btn on" : "btn outline small mail-star-btn"} name="action" value={m.starred ? "unstar" : "star"} title={m.starred ? "Remove star" : "Star"}><Icon name="star" size={16} /><span className="mail-tool-label">{m.starred ? "Starred" : "Star"}</span></button>
+              <MoveTo targets={targets} />
+              <MailWorking />
             </form>
 
             <div className="mail-meta">
@@ -81,6 +82,7 @@ export default async function MailMessage({ params, searchParams }: PageProps<"/
             {view.role !== "drafts" && replyTo && (
               <MailReplyForm account={id} view={view.id} uid={m.uid} to={named(replyTo)} from={account.email} others={others} />
             )}
+            {view.role !== "drafts" && <MailForwardForm account={id} view={view.id} uid={m.uid} from={account.email} />}
           </>
         )}
       </section>

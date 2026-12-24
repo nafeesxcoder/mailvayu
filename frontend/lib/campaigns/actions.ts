@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
 
-export type ActionState = campaigns.Result;
+export type ActionState = campaigns.Result & { files?: campaigns.FileInfo[] };
 
 /** Runs inside the signed-in user's workspace, taken from the session. */
 async function run(where: string, work: (workspaceId: string) => Promise<ActionState>): Promise<ActionState> {
@@ -42,6 +42,25 @@ export async function testCampaign(id: string | null, draft: campaigns.Draft, to
     if (!saved.id) return saved;
     return { ...(await campaigns.sendTest(ws, saved.id, to)), id: saved.id };
   });
+}
+
+/**
+ * Attaches files to a campaign. A new campaign is saved as a draft first, so the files have one to belong to.
+ * Everything comes in one form: the campaign id (when saved), the draft as JSON, and the files.
+ */
+export async function attachCampaignFiles(form: FormData) {
+  const id = String(form.get("id") ?? "") || null;
+  let draft: unknown = {};
+  try { draft = JSON.parse(String(form.get("draft") ?? "{}")); } catch { /* an empty draft is saved */ }
+  return run("Attach files", async (ws) => {
+    const saved: ActionState = id ? { id } : await campaigns.saveDraft(ws, null, draft);
+    if (!saved.id) return saved;
+    return { ...(await campaigns.addCampaignFiles(ws, saved.id, form.getAll("files"))), id: saved.id };
+  });
+}
+
+export async function removeCampaignFile(id: string, fileId: string) {
+  return run("Remove file", (ws) => campaigns.removeCampaignFile(ws, id, fileId));
 }
 
 export async function changeCampaign(form: FormData) {

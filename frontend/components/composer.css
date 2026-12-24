@@ -1,0 +1,94 @@
+.composer, .form.composer-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.composer { container-type: inline-size; }
+.composer-fields .field > span { color: #233552; font-weight: 650; }
+.to-pick { display: grid; position: relative; }
+.composer-fields .to-pick select {
+  appearance: none;
+  padding-block: 8px;
+  padding-inline-end: 40px;
+  text-overflow: ellipsis;
+}
+.to-pick .icon { position: absolute; inset-inline-end: 14px; align-self: center; pointer-events: none; }
+.composer-empty, .from-pick summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  gap: 4px 10px;
+  padding: 9px 13px;
+  border: 1px solid var(--input-border);
+  border-radius: 10px;
+  font-weight: 500;
+}
+.composer-empty {
+  flex-wrap: wrap;
+  border-style: dashed;
+  background: #f7faff;
+  color: var(--muted);
+  font-size: 13px;
+}
+.composer-empty a { white-space: nowrap; }
+.composer-fields .composer-message { height: clamp(160px, 26dvh, 300px); line-height: 1.65; }
+
+/* The sender menu stays within its field, even with long addresses. */
+.from-pick { position: relative; min-width: 0; }
+.from-pick summary { list-style: none; color: var(--text); }
+.from-pick summary::-webkit-details-marker { display: none; }
+.from-pick summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.from-pick summary:hover { border-color: #9aacc6; }
+.from-pick[open] summary { border-color: var(--blue); box-shadow: 0 0 0 3px #245fea20; }
+.from-pick summary .icon, .to-pick .icon { rotate: 90deg; color: var(--muted); transition: rotate .15s; }
+.from-pick[open] summary .icon { rotate: -90deg; }
+.to-pick select:open + .icon { rotate: -90deg; }
+.from-menu {
+  position: absolute;
+  z-index: 15;
+  inset: calc(100% + 6px) 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(380px, 65dvh);
+  padding: 12px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px #10285026;
+}
+.from-menu ul { overflow-y: auto; scrollbar-width: thin; }
+.from-menu label {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 8px 6px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.from-menu label:hover { background: #f4f7fb; }
+.from-menu label small { white-space: nowrap; font-size: 12px; }
+
+.composer-foot, .composer-schedule { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.composer-foot { padding-top: 16px; border-top: 1px solid var(--line); }
+.composer-foot .btn { padding-inline: 14px; }
+.composer-foot > .btn:not(.outline) { min-width: 112px; }
+.composer-save { margin-left: auto; }
+.composer-schedule label { display: flex; align-items: center; gap: 8px; min-height: 40px; color: #33445f; font-weight: 600; cursor: pointer; }
+.composer-schedule input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--blue); }
+.composer-schedule .when { min-height: 44px; max-width: 100%; padding: 8px 10px; border: 1px solid var(--input-border); border-radius: 10px; }
+
+@container (max-width: 640px) {
+  .composer-fields .pair { grid-template-columns: minmax(0, 1fr); }
+  .composer-foot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .composer-foot .btn { padding-inline: 8px; font-size: 13px; }
+  .composer-save { margin-left: 0; }
+  .composer-schedule { display: contents; }
+  .composer-schedule .when { grid-column: 1 / -1; grid-row: 3; }
+}
+@container (max-width: 400px) {
+  .from-menu label { grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; }
+  .from-menu label small { grid-column: 2; }
+}

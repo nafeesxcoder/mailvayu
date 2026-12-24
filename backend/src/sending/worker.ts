@@ -12,6 +12,7 @@ import { smtpTransport, explain, canSendThrough, warmupLimit, type Settings } fr
 import { checkMailServer } from "../accounts/network.ts";
 import { db } from "../db/index.ts";
 import { campaignRecipients, campaigns, events, heartbeats, sendingAccounts, suppressions, workspaces } from "../db/schema.ts";
+import { campaignAttachments, type Attachment } from "../files.ts";
 import { decrypt } from "../secrets.ts";
 import { syncDueMailboxes } from "../inbox/index.ts";
 import { renderEmail } from "./render.ts";
@@ -121,6 +122,17 @@ async function claim(): Promise<Claimed | null | "idle"> {
   });
 }
 
+// A campaign's files are the same for every email and can't change once it sends, so they're read once a minute.
+const fileCache = new Map<string, { at: number; files: Attachment[] }>();
+async function attachmentsFor(campaignId: string) {
+  const hit = fileCache.get(campaignId);
+  if (hit && Date.now() - hit.at < 60_000) return hit.files;
+  const files = await campaignAttachments(campaignId);
+  fileCache.set(campaignId, { at: Date.now(), files });
+  if (fileCache.size > 20) fileCache.delete(fileCache.keys().next().value!);
+  return files;
+}
+
 async function refundSlot(accountId: string) {
   await db.execute(sql`update account_daily set sent = greatest(sent - 1, 0) where account_id = ${accountId} and day = ${today}`);
 }
@@ -139,7 +151,7 @@ async function deliver({ recipient: r, account }: Claimed) {
     if (server.error) throw Object.assign(new Error(server.error), { code: "ECONNECTION" });
     await (await smtpTransport(settings, server.address!)).sendMail({
       from: { name: account.fromName, address: account.email }, to: r.email, subject: mail.subject, html: mail.html, text: mail.text,
-      headers: mail.headers, messageId,
+      headers: mail.headers, messageId, attachments: await attachmentsFor(c.id),
     });
   } catch (e) {
     const err = e as { code?: string; responseCode?: number; message?: string };

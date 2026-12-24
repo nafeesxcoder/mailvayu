@@ -1,10 +1,9 @@
 "use client";
 import Link from "next/link";
-import { useActionState, type ReactNode } from "react";
-import { blockEmail, createList, importContacts, renameList, saveContact, type ActionState } from "@/lib/contacts/actions";
+import { useActionState, useState, type ReactNode } from "react";
+import { addContacts, blockEmail, createList, importContacts, renameList, saveContact, type ActionState } from "@/lib/contacts/actions";
 
 type List = { id: string; name: string };
-const CONSENT_SOURCES = ["Existing customer", "Website signup form", "Event or meeting", "Asked in person", "Other"];
 const fmt = (n: number) => n.toLocaleString("en-US");
 const count = (n: number, one: string, many: string) => `${fmt(n)} ${n === 1 ? one : many}`;
 
@@ -19,39 +18,87 @@ function Status({ state }: { state: ActionState }) {
   return null;
 }
 
-function Consent({ state, value }: { state: ActionState; value?: string }) {
+/** Different addresses in the box, counted as you type. The server reads them properly when you add. */
+const countAddresses = (text: string) => new Set(text.toLowerCase().match(/[^\s<>,;"'()]+@[^\s<>,;"'()]+/g) ?? []).size;
+
+/**
+ * Adds people by hand. Only the email address is needed: type one, or paste many at once. A name and company
+ * can be added when it's one person. Everyone goes into a list, so a campaign can be sent to them.
+ */
+export function AddContactsForm({ lists, defaultListId, defaultListName }: { lists: List[]; defaultListId: string; defaultListName: string }) {
+  const [state, action, pending] = useActionState(addContacts, {});
+  // What's typed belongs to the result it was typed after; a new result puts back what's left to fix.
+  const [typed, setTyped] = useState<{ after: ActionState; text: string } | null>(null);
+  const [picked, setPicked] = useState<{ after: ActionState; id: string } | null>(null);
+  const text = typed?.after === state ? typed.text : state.values?.emails ?? "";
+  const listId = picked?.after === state ? picked.id : state.values?.listId ?? defaultListId;
+  const n = countAddresses(text);
   return (
-    <label>How did they agree to get email?
-      <input name="consentSource" list="consent-sources" required maxLength={120} defaultValue={state.values?.consentSource ?? value} placeholder="Existing customer" {...invalid(state, "consentSource")} />
-      <datalist id="consent-sources">{CONSENT_SOURCES.map((s) => <option key={s} value={s} />)}</datalist>
-      <Problem state={state} name="consentSource" />
-      <small>Only add people who agreed to hear from you. This is kept as a record.</small>
-    </label>
+    <form className="panel form" action={action}>
+      <Status state={state} />
+      <label>Email addresses
+        <textarea name="emails" rows={6} required value={text} onChange={(e) => setTyped({ after: state, text: e.target.value })}
+          placeholder={"name@company.com\nanother@business.com"} spellCheck={false} autoComplete="off" {...invalid(state, "emails")} />
+        <Problem state={state} name="emails" />
+        <small>{n ? `${count(n, "email address", "email addresses")} ready to add.` : "Type one, or paste many: one per line or separated by commas."}</small>
+      </label>
+      {/* Hidden rather than removed while there are several addresses, so what's typed here isn't lost. */}
+      <details className="advanced" hidden={n > 1}>
+        <summary>Add a name and company (optional)</summary>
+        <div className="form">
+          <div className="pair">
+            <label>First name<input name="firstName" maxLength={60} defaultValue={state.values?.firstName} autoComplete="off" /></label>
+            <label>Last name<input name="lastName" maxLength={60} defaultValue={state.values?.lastName} autoComplete="off" /></label>
+          </div>
+          <label>Company<input name="company" maxLength={120} defaultValue={state.values?.company} autoComplete="off" /></label>
+        </div>
+      </details>
+      <div className="pair">
+        {lists.length > 0 && (
+          <label>Add to list
+            {/* Not controlled: React resets the form after adding, and a controlled select would show its first option.
+                The key makes it start again when the server's choice changes, such as a list just made. */}
+            <select key={`${state.values?.listId ?? ""}|${defaultListId}`} name="listId" defaultValue={listId} onChange={(e) => setPicked({ after: state, id: e.target.value })} {...invalid(state, "listId")}>
+              <option value="">New list…</option>
+              {lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+            <Problem state={state} name="listId" />
+          </label>
+        )}
+        {listId === "" && <label>{lists.length ? "New list name" : "Add to list"}<input name="newList" maxLength={80} defaultValue={state.values?.newList ?? defaultListName} placeholder={defaultListName} /></label>}
+      </div>
+      <div className="row"><button className="btn" disabled={pending}>{pending ? "Adding…" : n > 1 ? `Add ${fmt(n)} contacts` : "Add contact"}</button><Link className="btn outline" href="/contacts">Cancel</Link></div>
+    </form>
   );
 }
 
 type Contact = { id: string; email: string; firstName: string; lastName: string; company: string; consentSource: string; listIds: string[] };
 
-export function ContactForm({ contact, lists }: { contact?: Contact; lists: List[] }) {
+/** Changes a saved contact. Only the email is needed. */
+export function ContactForm({ contact, lists }: { contact: Contact; lists: List[] }) {
   const [state, action, pending] = useActionState(saveContact, {});
-  const v = (k: "email" | "firstName" | "lastName" | "company") => state.values?.[k] ?? contact?.[k];
-  const chosen = new Set(contact?.listIds ?? []);
+  const v = (k: "email" | "firstName" | "lastName" | "company" | "consentSource") => state.values?.[k] ?? contact[k];
+  const chosen = new Set(contact.listIds);
   return (
     <form className="panel form" action={action}>
       <Status state={state} />
-      {contact && <input type="hidden" name="id" value={contact.id} />}
+      <input type="hidden" name="id" value={contact.id} />
       <label>Email<input name="email" type="email" required maxLength={254} defaultValue={v("email")} {...invalid(state, "email")} /><Problem state={state} name="email" /></label>
       <div className="pair">
         <label>First name<input name="firstName" maxLength={60} defaultValue={v("firstName")} autoComplete="off" /></label>
         <label>Last name<input name="lastName" maxLength={60} defaultValue={v("lastName")} autoComplete="off" /></label>
       </div>
       <label>Company<input name="company" maxLength={120} defaultValue={v("company")} autoComplete="off" /></label>
-      <Consent state={state} value={contact?.consentSource} />
+      <label>Source
+        <input name="consentSource" maxLength={120} defaultValue={v("consentSource")} autoComplete="off" {...invalid(state, "consentSource")} />
+        <Problem state={state} name="consentSource" />
+        <small>Optional. Where this contact came from, like a website or an event.</small>
+      </label>
       <fieldset className="checks"><legend>Lists</legend>
         {lists.length ? lists.map((l) => <label key={l.id}><input type="checkbox" name="lists" value={l.id} defaultChecked={chosen.has(l.id)} />{l.name}</label>)
           : <p className="fine">No lists yet. <Link className="link" href="/contacts/lists">Create a list</Link></p>}
       </fieldset>
-      <div className="row"><button className="btn" disabled={pending}>{pending ? "Saving…" : contact ? "Save contact" : "Add contact"}</button><Link className="btn outline" href="/contacts">Cancel</Link></div>
+      <div className="row"><button className="btn" disabled={pending}>{pending ? "Saving…" : "Save contact"}</button><Link className="btn outline" href="/contacts">Cancel</Link></div>
     </form>
   );
 }
@@ -80,11 +127,12 @@ export function ImportForm({ lists }: { lists: List[] }) {
         <form className="panel form" action={action}>
           <Status state={state} />
           <label>CSV file
-            <input name="file" type="file" accept=".csv,text/csv" required {...invalid(state, "file")} />
+            <input name="file" type="file" accept=".csv,.txt,text/csv,text/plain" required {...invalid(state, "file")} />
             <Problem state={state} name="file" />
-            <small>Up to 5 MB. The first row must have column names, including one called “Email”. “First name”, “Last name”, “Name” and “Company” are read too.</small>
+            <small>Up to 5 MB. A column of email addresses is all you need, with or without a heading. First name, Last name and Company columns are read too if the file has them.</small>
           </label>
-          <div className="pair">
+          <a className="link csv-template" href="/contacts-template.csv" download>Download CSV template</a>
+          <div className="pair list-destination">
             <label>Add to list
               <select name="listId" defaultValue={state.values?.listId ?? ""} {...invalid(state, "listId")}>
                 <option value="">New list…</option>
@@ -92,9 +140,8 @@ export function ImportForm({ lists }: { lists: List[] }) {
               </select>
               <Problem state={state} name="listId" />
             </label>
-            <label>New list name<input name="newList" maxLength={80} defaultValue={state.values?.newList} placeholder="January import" /><small>Used when “New list…” is chosen</small></label>
+            <label>New list name<input name="newList" maxLength={80} defaultValue={state.values?.newList} placeholder="Uses the file name" /></label>
           </div>
-          <Consent state={state} />
           <label className="check"><input type="checkbox" name="updateExisting" defaultChecked={state.values?.updateExisting === "on"} />Update names and company of contacts already saved</label>
           <div className="row"><button className="btn" disabled={pending}>{pending ? "Importing…" : "Import contacts"}</button><Link className="btn outline" href="/contacts">Cancel</Link></div>
         </form>
@@ -144,7 +191,7 @@ export function BlockForm() {
   const [state, action, pending] = useActionState(blockEmail, {});
   return (
     <form className="inline-form" action={action} key={state.done}>
-      <label>Stop emailing an address<input name="email" type="email" required maxLength={254} placeholder="name@example.com" defaultValue={state.done ? "" : state.values?.email} {...invalid(state, "email")} /></label>
+      <label>Email address to block<input name="email" type="email" required maxLength={254} placeholder="name@example.com" defaultValue={state.done ? "" : state.values?.email} {...invalid(state, "email")} /></label>
       <button className="btn" disabled={pending}>{pending ? "Adding…" : "Add to list"}</button>
       <Problem state={state} name="email" /><Status state={state} />
     </form>

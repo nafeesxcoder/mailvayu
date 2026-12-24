@@ -14,7 +14,8 @@ async function run(where: string, form: FormData, work: (workspaceId: string, in
     const all = form.getAll(key).filter((v) => typeof v === "string");
     input[key] = key === "lists" || key === "ids" ? all : all[0];
   }
-  const values = Object.fromEntries(Object.entries(input).filter(([, v]) => typeof v === "string").map(([k, v]) => [k, String(v).slice(0, 300)]));
+  // Kept to fill the form in again. The box of pasted addresses is kept whole, so nothing typed is lost.
+  const values = Object.fromEntries(Object.entries(input).filter(([, v]) => typeof v === "string").map(([k, v]) => [k, String(v).slice(0, k === "emails" ? 1_000_000 : 300)]));
   try {
     const result = await work(workspace.id, input);
     revalidatePath("/contacts", "layout");
@@ -35,11 +36,22 @@ export async function saveContact(_: ActionState, form: FormData) {
   return result;
 }
 
+/** Adds one or many typed or pasted addresses. Entries that weren't addresses stay in the box to be fixed. */
+export async function addContacts(_: ActionState, form: FormData) {
+  const result = await run("Add contacts", form, contacts.addContacts);
+  if (result.done && !result.fields && !result.error) done("/contacts", result.done);
+  return result.left === undefined ? result : { ...result, values: { ...result.values, emails: result.left } };
+}
+
+/** Deletes the ticked contacts, or with `all`, every contact the page's search and list choose, on all pages. */
 export async function deleteContacts(form: FormData) {
   let n = 0;
-  const result = await run("Delete contacts", form, async (ws, input) => { n = await contacts.deleteContacts(ws, input.ids); return {}; });
+  const result = await run("Delete contacts", form, async (ws, input) => {
+    n = input.all === "1" ? await contacts.deleteMatching(ws, { q: input.q, listId: input.list }) : await contacts.deleteContacts(ws, input.ids);
+    return {};
+  });
   if (result.error) done("/contacts", result.error);
-  done("/contacts", n === 1 ? "Contact deleted." : n ? `${n} contacts deleted.` : "Select contacts to delete first.");
+  done("/contacts", n === 1 ? "Contact deleted." : n ? `${n.toLocaleString("en-US")} contacts deleted.` : "Select contacts to delete first.");
 }
 
 export async function importContacts(_: ActionState, form: FormData) {

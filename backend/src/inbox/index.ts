@@ -3,11 +3,14 @@
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { ImapFlow } from "imapflow";
 import { simpleParser, type ParsedMail } from "mailparser";
+import nodemailer from "nodemailer";
+import type Mail from "nodemailer/lib/mailer";
 import * as z from "zod";
 import { canSendThrough, credentials, explain, smtpTransport, type Settings } from "../accounts/index.ts";
 import { checkMailServer } from "../accounts/network.ts";
 import { db } from "../db/index.ts";
 import { campaignRecipients, campaigns, events, imapState, inboxMessages, leads, sendingAccounts, suppressions } from "../db/schema.ts";
+import { readFiles } from "../files.ts";
 import { decrypt } from "../secrets.ts";
 import { personalise } from "../sending/render.ts";
 
@@ -35,6 +38,58 @@ export async function connect(account: Account) {
   client.on("error", () => {});
   await client.connect();
   return client;
+}
+
+/** Addresses typed into To, Cc or Bcc, separated by commas, semicolons or spaces. */
+export function addressList(value: unknown): { list: string[]; error?: undefined } | { error: string; list?: undefined } {
+  const parts = (typeof value === "string" ? value : "").split(/[,;\s]+/).map((p) => p.trim().toLowerCase().replace(/^<|>$/g, "")).filter(Boolean);
+  const bad = parts.find((p) => p.length > 254 || !z.email().safeParse(p).success);
+  if (bad) return { error: `${bad.slice(0, 80)} isn’t a valid email address` };
+  return { list: [...new Set(parts)] };
+}
+
+/** The first of these addresses that unsubscribed, bounced or was blocked, in words, or null. */
+export async function refusedAmong(workspaceId: string, addresses: string[]) {
+  if (!addresses.length) return null;
+  const [hit] = await db.select({ email: suppressions.email, reason: suppressions.reason }).from(suppressions)
+    .where(and(eq(suppressions.workspaceId, workspaceId), inArray(suppressions.email, addresses))).limit(1);
+  if (!hit) return null;
+  const who = addresses.length === 1 ? "This address" : hit.email;
+  return hit.reason === "manual" ? `You blocked ${addresses.length === 1 ? "this address" : hit.email}. Allow it again on the Contacts page first.` : `${who} unsubscribed or bounced, so it can’t be emailed.`;
+}
+
+/** Providers that put mail sent through their SMTP server into Sent by themselves. */
+export const SAVES_SENT_ITSELF = new Set(["gmail", "google_workspace", "microsoft", "outlook"]);
+
+/** The Sent folder's name on this server, found by its special-use flag or by name. */
+export async function sentFolder(client: ImapFlow) {
+  const list = await client.list();
+  return (list.find((m) => m.specialUse === "\\Sent") ?? list.find((m) => /^(sent|sent items|sent mail|sent messages)$/i.test(m.name)))?.path ?? null;
+}
+
+/**
+ * Sends one email the way a mail app does: through the email ID's SMTP server, then a copy into its Sent folder
+ * when the provider doesn't keep one itself. Returns the problem in words, or null when it was sent.
+ */
+async function sendLikeMailApp(account: Account, message: Mail.Options, to: string[]) {
+  // Built once, so the copy kept in Sent is exactly what was sent.
+  const raw = (await nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "windows" }).sendMail(message)).message as Buffer;
+  const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
+  if (server.error) return `SMTP: ${server.error}`;
+  try {
+    await (await smtpTransport({ ...account, password: decrypt(account.passwordEnc) } as Settings, server.address!)).sendMail({ envelope: { from: account.email, to }, raw });
+  } catch (e) {
+    return explain("SMTP", account.smtpHost, account.smtpPort, e, account.provider);
+  }
+  if (account.imapHost && !SAVES_SENT_ITSELF.has(account.provider)) {
+    const client = await connect(account).catch(() => null);
+    if (client) {
+      const sent = await sentFolder(client).catch(() => null);
+      if (sent) await client.append(sent, raw, ["\\Seen"]).catch(() => {});
+      await client.logout().catch(() => {});
+    }
+  }
+  return null;
 }
 
 /** The server's names for the folders MailVayu reads. Spam is found by its special-use flag, or by name. */
@@ -236,9 +291,11 @@ export async function unreadCount(workspaceId: string) {
 /* ---------- acting ---------- */
 
 /** Replies to the newest received message of a conversation, from the same email ID, in the same thread. */
-export async function sendReply(workspaceId: string, key: string, body: unknown): Promise<Result> {
+export async function sendReply(workspaceId: string, key: string, body: unknown, uploads?: unknown): Promise<Result> {
   const text = z.string().trim().min(1, "Write a reply").max(20_000, "Keep the reply under 20,000 characters").safeParse(body);
   if (!text.success) return { fields: { body: text.error.issues[0].message } };
+  const files = await readFiles(uploads);
+  if (!files.files) return { error: files.error };
   const convo = await getConversation(workspaceId, key);
   if (!convo) return { error: "This conversation no longer exists." };
   const last = [...convo.messages].reverse().find((m) => m.folder !== "sent");
@@ -249,16 +306,12 @@ export async function sendReply(workspaceId: string, key: string, body: unknown)
   const references = [last.refs, last.messageId].filter(Boolean).join(" ") || undefined;
   const domain = account.email.split("@")[1] ?? "mailvayu.local";
   const messageId = `<reply-${crypto.randomUUID()}@${domain}>`;
-  const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
-  if (server.error) return { error: `SMTP: ${server.error}` };
-  try {
-    await (await smtpTransport({ ...account, password: decrypt(account.passwordEnc) } as Settings, server.address!)).sendMail({
-      from: { name: account.fromName, address: account.email }, to: last.fromEmail || convo.counterpart, subject, text: text.data,
-      inReplyTo: last.messageId ?? undefined, references, messageId,
-    });
-  } catch (e) {
-    return { error: explain("SMTP", account.smtpHost, account.smtpPort, e, account.provider) };
-  }
+  const to = last.fromEmail || convo.counterpart;
+  const problem = await sendLikeMailApp(account, {
+    from: { name: account.fromName, address: account.email }, to, subject, text: text.data,
+    inReplyTo: last.messageId ?? undefined, references, messageId, attachments: files.files,
+  }, [to]);
+  if (problem) return { error: problem };
   await db.insert(inboxMessages).values({
     workspaceId, accountId: account.id, folder: "sent", uid: null, messageId, inReplyTo: last.messageId, refs: references ?? null,
     fromName: account.fromName, fromEmail: account.email, toEmail: convo.counterpart, counterpart: convo.counterpart,
@@ -312,31 +365,35 @@ export async function notSpam(workspaceId: string, messageId: unknown): Promise<
 /* ---------- compose, attachments, read state ---------- */
 
 /** Starts a new conversation from one of the workspace's email IDs. */
-export async function sendNew(workspaceId: string, input: Record<string, unknown>): Promise<Result & { key?: string }> {
+export async function sendNew(workspaceId: string, input: Record<string, unknown>, uploads?: unknown): Promise<Result & { key?: string }> {
   const parsed = z.object({
     accountId: z.uuid({ error: "Choose the email ID to send from" }),
-    to: z.string().trim().toLowerCase().max(254).pipe(z.email("Enter a valid email address")),
     subject: z.string().trim().min(1, "Write a subject").max(200, "Use 200 characters or fewer"),
     body: z.string().trim().min(1, "Write a message").max(20_000, "Keep the message under 20,000 characters"),
   }).safeParse(input);
-  if (!parsed.success) return { fields: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
-  const { accountId, to, subject, body } = parsed.data;
+  // To can hold several people, like Gmail; Cc and Bcc are optional.
+  const [toList, ccList, bccList] = [addressList(input.to), addressList(input.cc), addressList(input.bcc)];
+  const fields: Record<string, string> = parsed.success ? {} : Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message]));
+  if (toList.error || !toList.list?.length) fields.to = toList.error ?? "Enter a valid email address";
+  if (ccList.error) fields.cc = ccList.error;
+  if (bccList.error) fields.bcc = bccList.error;
+  if (!fields.to && toList.list!.length + (ccList.list?.length ?? 0) + (bccList.list?.length ?? 0) > 20) fields.to = "Send to 20 people or fewer at once. Use a campaign for more.";
+  if (!parsed.success || Object.keys(fields).length) return { fields };
+  const { accountId, subject, body } = parsed.data;
+  const [tos, ccs, bccs] = [toList.list!, ccList.list!, bccList.list!];
+  const to = tos[0];
   const [account] = await db.select().from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, accountId)));
   if (!account) return { fields: { accountId: "Choose the email ID to send from" } };
   // Someone who unsubscribed or bounced isn't written to from here either.
-  const [blocked] = await db.select({ reason: suppressions.reason }).from(suppressions).where(and(eq(suppressions.workspaceId, workspaceId), eq(suppressions.email, to)));
-  if (blocked && blocked.reason !== "manual") return { fields: { to: "This address unsubscribed or bounced, so it can’t be emailed." } };
-  if (blocked) return { fields: { to: "You blocked this address. Allow it again on the Contacts page first." } };
+  const refused = await refusedAmong(workspaceId, [...tos, ...ccs, ...bccs]);
+  if (refused) return { fields: { to: refused } };
+  const files = await readFiles(uploads);
+  if (!files.files) return { error: files.error };
   if (!canSendThrough(account.smtpHost)) return { error: "Sending through real mail servers is switched off on this computer, so nothing was sent. Set ALLOW_REAL_EMAIL=true in backend/.env to send for real." };
   const domain = account.email.split("@")[1] ?? "mailvayu.local";
   const messageId = `<new-${crypto.randomUUID()}@${domain}>`;
-  const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
-  if (server.error) return { error: `SMTP: ${server.error}` };
-  try {
-    await (await smtpTransport({ ...account, password: decrypt(account.passwordEnc) } as Settings, server.address!)).sendMail({ from: { name: account.fromName, address: account.email }, to, subject, text: body, messageId });
-  } catch (e) {
-    return { error: explain("SMTP", account.smtpHost, account.smtpPort, e, account.provider) };
-  }
+  const problem = await sendLikeMailApp(account, { from: { name: account.fromName, address: account.email }, to: tos, cc: ccs, bcc: bccs, subject, text: body, messageId, attachments: files.files }, [...tos, ...ccs, ...bccs]);
+  if (problem) return { error: problem };
   await db.insert(inboxMessages).values({ workspaceId, accountId, folder: "sent", uid: null, messageId, fromName: account.fromName, fromEmail: account.email, toEmail: to, counterpart: to, subject, text: body, sentAt: new Date(), seen: true });
   return { done: "Email sent.", key: `${accountId}:${to}` };
 }

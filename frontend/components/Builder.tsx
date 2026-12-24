@@ -1,17 +1,18 @@
 "use client";
-import { HeroStamp } from "@/components/HeroStamp";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { launchCampaign, saveCampaign, testCampaign, type ActionState } from "@/lib/campaigns/actions";
+import { useRef, useState, useTransition } from "react";
+import { attachCampaignFiles, launchCampaign, removeCampaignFile, saveCampaign, type ActionState } from "@/lib/campaigns/actions";
+import { PageHead } from "./ui";
 import { Icon } from "./Icon";
-
-const steps = ["Details", "Message", "Review and send"];
+import "./composer.css";
+import "./mail/attach.css";
 
 export type Draft = {
   name: string; listId: string; accountIds: string[]; subject: string; heading: string; body: string;
   buttonText: string; buttonUrl: string; trackOpens: boolean; trackClicks: boolean;
 };
+type FileInfo = { id: string; filename: string; contentType: string; size: number };
 type Props = {
   id: string | null;
   initial: Draft | null;
@@ -19,123 +20,179 @@ type Props = {
   scheduledAt?: string | null;
   senders: { id: string; email: string; dailyLimit: number }[];
   lists: { id: string; name: string; size: number }[];
+  files?: FileInfo[];
   postalAddress: string;
-  me: string;
 };
 
-const TOKENS = ["{{first_name|there}}", "{{last_name}}", "{{company}}"];
+const MAX_FILES = 10;
+const MAX_TOTAL = 15 * 1024 * 1024;
+const size = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
+const num = (n: number) => n.toLocaleString("en-US");
 
-export function Builder({ id, initial, status, scheduledAt, senders, lists, postalAddress, me }: Props) {
+/**
+ * Writing a campaign on one screen, like Gmail's compose: which email IDs it goes from, which list it goes to,
+ * the subject, the message and attachments. Send now or schedule it.
+ */
+export function Builder({ id, initial, status, scheduledAt, senders, lists, files: savedFiles = [], postalAddress }: Props) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(initial ?? {
     name: "", listId: lists[0]?.id ?? "", accountIds: senders.map((s) => s.id), subject: "", heading: "", body: "",
     buttonText: "", buttonUrl: "", trackOpens: true, trackClicks: true,
   });
-  const [step, setStep] = useState(0);
-  const [phone, setPhone] = useState(false);
+  const [files, setFiles] = useState<FileInfo[]>(savedFiles);
   const [result, setResult] = useState<ActionState>({});
   const [pending, start] = useTransition();
-  const [mode, setMode] = useState<"now" | "later">("now");
+  const [later, setLater] = useState(false);
   const [when, setWhen] = useState("");
-  const [testTo, setTestTo] = useState(me);
-  // The id once the draft is first saved. Kept here so the builder stays where it is and later saves update the same draft.
+  const [find, setFind] = useState("");
+  // The id once the draft is first saved, so later saves (and attachments) update the same draft.
   const [savedId, setSavedId] = useState(id);
+  const picker = useRef<HTMLInputElement>(null);
 
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => { setDraft({ ...draft, [k]: v }); setResult({}); };
-  const text = (k: keyof Draft) => (e: { target: { value: string } }) => set(k, e.target.value as never);
-  const toggleSender = (sid: string) => set("accountIds", draft.accountIds.includes(sid) ? draft.accountIds.filter((x) => x !== sid) : [...draft.accountIds, sid]);
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => { setDraft((d) => ({ ...d, [k]: v })); setResult({}); };
+  // Only the subject and message are written here: a campaign is named after its subject, and the heading and
+  // button older campaigns had are left out.
+  const content = (): Draft => ({ ...draft, name: "", heading: "", buttonText: "", buttonUrl: "" });
 
   /** After the first save the address becomes the campaign's own page, so a refresh keeps the work. */
   const after = (r: ActionState) => {
     setResult(r);
+    if (r.files) setFiles(r.files);
     if (r.id && !savedId) { setSavedId(r.id); window.history.replaceState(null, "", `/campaigns/${r.id}`); }
   };
-  const save = () => start(async () => after(await saveCampaign(savedId, draft)));
-  const test = () => start(async () => after(await testCampaign(savedId, draft, testTo)));
-  const send = () => start(async () => {
-    const r = await launchCampaign(savedId, draft, mode === "later" ? (when ? new Date(when).toISOString() : "invalid") : null);
-    if (r.done && r.id) { router.push(`/campaigns/${r.id}?done=${encodeURIComponent(r.done)}`); router.refresh(); } else after(r);
-  });
+  const save = () => start(async () => after(await saveCampaign(savedId, content())));
 
   const list = lists.find((l) => l.id === draft.listId);
   const chosen = senders.filter((s) => draft.accountIds.includes(s.id));
   const perDay = chosen.reduce((t, s) => t + s.dailyLimit, 0);
-  const missing = [
-    !draft.name && "campaign name", !draft.subject && "subject line", !draft.body.trim() && "message",
-    draft.buttonText && !draft.buttonUrl && "button link", !list && "a list", !chosen.length && "an email ID to send from",
-    !postalAddress && "your postal address in Settings",
-  ].filter(Boolean) as string[];
   const days = list && perDay ? Math.ceil(list.size / perDay) : 0;
+  const missing = [!chosen.length && "an email ID to send from", !list && "a list to send to", !draft.subject.trim() && "a subject", !draft.body.trim() && "a message"].filter(Boolean) as string[];
+
+  const send = () => {
+    if (missing.length) return setResult({ error: `Add ${missing.join(", ")} first.` });
+    if (later && !when) return setResult({ error: "Choose the date and time to send it." });
+    start(async () => {
+      const r = await launchCampaign(savedId, content(), later ? new Date(when).toISOString() : null);
+      if (r.done && r.id) { router.push(`/campaigns/${r.id}?done=${encodeURIComponent(r.done)}`); router.refresh(); } else after(r);
+    });
+  };
+
+  const toggle = (sid: string) => set("accountIds", draft.accountIds.includes(sid) ? draft.accountIds.filter((x) => x !== sid) : [...draft.accountIds, sid]);
+  const shownSenders = find ? senders.filter((s) => s.email.includes(find.toLowerCase())) : senders;
+  const fromLabel = !chosen.length ? "Choose email IDs" : chosen.length === 1 ? chosen[0].email : chosen.length === senders.length ? `All ${chosen.length} email IDs` : `${chosen.length} email IDs`;
+
+  const attach = (picked: FileList | null) => {
+    const list = Array.from(picked ?? []);
+    if (picker.current) picker.current.value = "";
+    if (!list.length) return;
+    if (files.length + list.length > MAX_FILES) return setResult({ error: `Attach up to ${MAX_FILES} files.` });
+    if ([...files, ...list].reduce((t, f) => t + f.size, 0) > MAX_TOTAL) return setResult({ error: "Attachments can be up to 15 MB in total." });
+    const form = new FormData();
+    if (savedId) form.set("id", savedId);
+    form.set("draft", JSON.stringify(content()));
+    list.forEach((f) => form.append("files", f));
+    start(async () => after(await attachCampaignFiles(form)));
+  };
+  const detach = (file: FileInfo) => savedId && start(async () => after(await removeCampaignFile(savedId, file.id)));
 
   return (
     <>
-      <div className="page-head"><div><HeroStamp art="features" /><Link className="link back" href="/campaigns"><Icon name="back" size={16} />Campaigns</Link><h1>{draft.name || "New campaign"}</h1></div>
-        <div className="row"><span className="fine" role="status">{pending ? "Saving…" : result.done === "Draft saved." ? "Draft saved" : ""}</span>
-          <button className="btn outline" onClick={save} disabled={pending}>Save draft</button></div></div>
+      <PageHead back={{ href: "/campaigns", label: "Campaigns" }}
+        title={status === "scheduled" ? "Scheduled campaign" : savedId ? "Edit campaign" : "New campaign"}
+        action={<span className="fine" role="status">{pending ? "Saving…" : result.done === "Draft saved." ? "Draft saved" : ""}</span>} />
       {status === "scheduled" && scheduledAt && <p className="notice">Scheduled for {new Date(scheduledAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}. Changes you save here are used when it sends.</p>}
-      <ol className="stepper">{steps.map((s, i) => <li key={s}><button aria-current={i === step ? "step" : undefined} onClick={() => setStep(i)}><span>{i + 1}</span>{s}</button></li>)}</ol>
-      <div className="builder">
-        <section className="panel form">
-          {step === 0 && <>
-            <label>Campaign name<input value={draft.name} onChange={text("name")} maxLength={120} placeholder="January newsletter" /><small>Only your team sees this</small></label>
-            <label>Send to
-              {lists.length ? <select value={draft.listId} onChange={text("listId")}>{lists.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.size.toLocaleString("en-US")})</option>)}</select>
-                : <small>No lists yet. <Link className="link" href="/contacts/import">Import contacts</Link></small>}
-            </label>
-            <fieldset className="checks"><legend>Send from</legend>
-              {senders.length ? senders.map((s) => <label key={s.id}><input type="checkbox" checked={draft.accountIds.includes(s.id)} onChange={() => toggleSender(s.id)} />{s.email}<span className="fine">up to {s.dailyLimit.toLocaleString("en-US")} a day</span></label>)
-                : <p className="fine">No connected email IDs. <Link className="link" href="/accounts/new">Connect one</Link></p>}
-              {chosen.length > 1 && <small>Recipients are shared between these {chosen.length} email IDs. Each person gets one email.</small>}
-            </fieldset>
-            <fieldset className="checks"><legend>Tracking</legend>
-              <label><input type="checkbox" checked={draft.trackOpens} onChange={(e) => set("trackOpens", e.target.checked)} />Track opens</label>
-              <label><input type="checkbox" checked={draft.trackClicks} onChange={(e) => set("trackClicks", e.target.checked)} />Track button clicks</label>
-            </fieldset>
-          </>}
-          {step === 1 && <>
-            <label>Subject line<input value={draft.subject} onChange={text("subject")} maxLength={200} /><small>{draft.subject.length} characters. Under 50 fits most phones.</small></label>
-            <label>Heading<input value={draft.heading} onChange={text("heading")} maxLength={200} /></label>
-            <label>Message<textarea rows={8} value={draft.body} onChange={text("body")} /><small>Personalise with {TOKENS.join(", ")}. The text after | is used when the contact has no first name.</small></label>
-            <div className="pair"><label>Button text<input value={draft.buttonText} onChange={text("buttonText")} maxLength={60} /></label><label>Button link<input type="url" placeholder="https://" value={draft.buttonUrl} onChange={text("buttonUrl")} /></label></div>
-          </>}
-          {step === 2 && <>
-            <dl className="review">{([["Name", draft.name], ["To", list ? `${list.name}, ${list.size.toLocaleString("en-US")} contacts` : ""], ["From", chosen.map((s) => s.email).join(", ")], ["Subject", draft.subject]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || "Not set"}</dd></div>)}</dl>
-            {missing.length ? <p className="notice">Still needed: {missing.join(", ")}.{!postalAddress && <> <Link href="/settings">Open Settings</Link></>}</p>
-              : <p className="notice ok">Ready. {perDay.toLocaleString("en-US")} emails a day from {chosen.length} email {chosen.length === 1 ? "ID" : "IDs"}{days > 1 ? `, so this list takes about ${days} days` : ""}. Unsubscribed contacts are skipped.</p>}
-            <div className="inline-form">
-              <label>Send a test to<input type="email" value={testTo} onChange={(e) => setTestTo(e.target.value)} /></label>
-              <button className="btn outline" onClick={test} disabled={pending || !chosen.length}>Send test</button>
+      {!postalAddress && <p className="notice">Add your company’s postal address in <Link className="link" href="/settings">Settings</Link> before sending. The law requires it at the bottom of every marketing email.</p>}
+
+      <section className="panel composer" aria-label="Campaign">
+        <div className="form composer-fields">
+          <div className="pair">
+            <div className="field">
+              <span>From</span>
+              {senders.length ? (
+                <details
+                  className="from-pick"
+                  onBlur={(e) => {
+                    if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && e.currentTarget.open) {
+                      e.currentTarget.open = false;
+                      e.currentTarget.querySelector("summary")?.focus();
+                    }
+                  }}
+                >
+                  <summary aria-label={`From ${fromLabel}`} title={fromLabel}><span>{fromLabel}</span><Icon name="next" size={16} /></summary>
+                  <div className="from-menu">
+                    {senders.length > 6 && <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find an email ID" aria-label="Find an email ID" />}
+                    <div className="row">
+                      <button type="button" className="inline-link" onClick={() => set("accountIds", senders.map((s) => s.id))}>Select all</button>
+                      <button type="button" className="inline-link" onClick={() => set("accountIds", [])}>Clear</button>
+                    </div>
+                    <ul>{shownSenders.map((s) => (
+                      <li key={s.id}>
+                        <label>
+                          <input type="checkbox" checked={draft.accountIds.includes(s.id)} onChange={() => toggle(s.id)} />
+                          <span>{s.email}</span>
+                          <small>{num(s.dailyLimit)} a day</small>
+                        </label>
+                      </li>
+                    ))}</ul>
+                  </div>
+                </details>
+              ) : <div className="composer-empty">No connected email IDs. <Link className="link" href="/accounts/new">Connect one</Link></div>}
             </div>
-            {result.done && result.done !== "Draft saved." && <p className="notice ok" role="status">{result.done}</p>}
-            {status === "draft" && <fieldset className="checks"><legend>When</legend>
-              <label><input type="radio" name="when" checked={mode === "now"} onChange={() => setMode("now")} />Send now</label>
-              <label><input type="radio" name="when" checked={mode === "later"} onChange={() => setMode("later")} />Schedule for later</label>
-              {mode === "later" && <input className="when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Date and time" />}
-            </fieldset>}
-          </>}
-          {/* Problems show right above the buttons, where the person just clicked. */}
-          {(result.error || result.fields) && (
-            <div className="notice bad" role="alert">
-              {result.error && <p>{result.error}</p>}
-              {result.fields && <p>{Object.values(result.fields).join(" ")}{step !== 1 && (result.fields.buttonUrl || result.fields.subject || result.fields.body) && <> <button type="button" className="inline-link" onClick={() => setStep(1)}>Fix it in Message</button></>}</p>}
+            <div className="field">
+              <span id="campaign-to">To</span>
+              {lists.length ? (
+                <div className="to-pick">
+                  <select aria-labelledby="campaign-to" value={draft.listId} onChange={(e) => set("listId", e.target.value)}>
+                    {lists.map((l) => <option key={l.id} value={l.id}>{l.name} ({num(l.size)} {l.size === 1 ? "contact" : "contacts"})</option>)}
+                  </select>
+                  <Icon name="next" size={16} />
+                </div>
+              ) : <div className="composer-empty">No contact lists yet. <Link className="link" href="/contacts/import">Import contacts</Link></div>}
+            </div>
+          </div>
+          <label>
+            Subject
+            <input value={draft.subject} onChange={(e) => set("subject", e.target.value)} maxLength={200} placeholder="Enter your email subject" />
+          </label>
+          <label>
+            Message
+            <textarea id="campaign-message" className="composer-message" value={draft.body} onChange={(e) => set("body", e.target.value)} maxLength={20000} rows={8} placeholder="Write your message here…" />
+          </label>
+        </div>
+
+        {files.length > 0 && <ul className="attach-list composer-files">{files.map((f) => (
+          <li key={f.id}><Icon name="attach" size={15} /><span title={f.filename}>{f.filename}</span><small>{size(f.size)}</small>
+            <button type="button" aria-label={`Remove ${f.filename}`} onClick={() => detach(f)} disabled={pending}><Icon name="close" size={14} /></button></li>
+        ))}</ul>}
+
+        {(result.error || result.fields) && (
+          <div className="notice bad" role="alert">{result.error && <p>{result.error}</p>}{result.fields && <p>{Object.values(result.fields).join(" ")}</p>}</div>
+        )}
+        {result.done && result.done !== "Draft saved." && result.done !== "Attached." && result.done !== "Removed." && <p className="notice ok" role="status">{result.done}</p>}
+
+        <div className="composer-foot">
+          {status === "draft" && (
+            <button className="btn" onClick={send} disabled={pending || !senders.length}>
+              <Icon name={later ? "calendar" : "sent"} size={17} />{pending ? "Working…" : later ? "Schedule" : "Send"}
+            </button>
+          )}
+          <input ref={picker} type="file" multiple hidden onChange={(e) => attach(e.currentTarget.files)} />
+          <button type="button" className="btn outline" onClick={() => picker.current?.click()} disabled={pending} title="Attach files (up to 15 MB)"><Icon name="attach" size={16} />Attach files</button>
+          {status === "draft" && (
+            <div className="composer-schedule">
+              <label><input type="checkbox" checked={later} onChange={(e) => setLater(e.target.checked)} />Send later</label>
+              {later && <input className="when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Date and time to send" />}
             </div>
           )}
-          {pending && <p className="notice" role="status">{step === 2 ? "Working on it…" : "Saving…"}</p>}
-          <div className="between">
-            <button className="btn outline" disabled={step === 0} onClick={() => setStep(step - 1)}>Back</button>
-            {step < 2 ? <button className="btn" onClick={() => setStep(step + 1)}>Continue to {steps[step + 1].toLowerCase()} <Icon name="arrow" size={16} /></button>
-              : status === "draft" && <button className="btn" disabled={pending || missing.length > 0} onClick={send}>{mode === "now" ? "Send campaign" : "Schedule campaign"}</button>}
-          </div>
-        </section>
-        <section className="preview" aria-label="Email preview">
-          <div className="seg" role="group" aria-label="Preview size"><button aria-pressed={!phone} onClick={() => setPhone(false)}><Icon name="desktop" size={17} />Desktop</button><button aria-pressed={phone} onClick={() => setPhone(true)}><Icon name="phone" size={17} />Phone</button></div>
-          <article className={phone ? "email phone" : "email"}>
-            <header><b>{draft.subject || "Your subject line"}</b><span>{chosen[0]?.email ?? "your email ID"}</span></header>
-            <div><h2>{draft.heading || "Your heading"}</h2><p>{draft.body || "Your message appears here as you write it."}</p>{draft.buttonText && <span className="mail-cta">{draft.buttonText}</span>}</div>
-            <footer>{postalAddress || "Your postal address"}<br />Unsubscribe</footer>
-          </article>
-        </section>
-      </div>
+          <button type="button" className="btn outline composer-save" onClick={save} disabled={pending}>Save draft</button>
+        </div>
+        {chosen.length > 0 && list && (
+          <p className="fine composer-info">Goes to {num(list.size)} {list.size === 1 ? "person" : "people"} from {chosen.length === 1 ? "1 email ID" : `${chosen.length} email IDs`}, up to {num(perDay)} emails a day{days > 1 ? `, so about ${days} days` : ""}. Each person gets one email. People who unsubscribed are skipped.</p>
+        )}
+      </section>
     </>
   );
 }

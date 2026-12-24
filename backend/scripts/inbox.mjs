@@ -29,7 +29,7 @@ export async function startInbox({ smtpPort, webPort, reply }) {
     },
     onData(stream, session, done) {
       simpleParser(stream).then((m) => {
-        messages.unshift({ fromHeader: m.from?.value?.[0]?.name, fromAddress: m.from?.value?.[0]?.address, messageId: m.messageId, inReplyTo: m.inReplyTo, references: m.references, listUnsubscribe: line(m, "list-unsubscribe"), listUnsubscribePost: line(m, "list-unsubscribe-post"), to: session.envelope.rcptTo.map((r) => r.address).join(", "), from: m.from?.text, subject: m.subject, text: m.text, html: m.html || "", date: new Date().toISOString() });
+        messages.unshift({ fromHeader: m.from?.value?.[0]?.name, fromAddress: m.from?.value?.[0]?.address, messageId: m.messageId, inReplyTo: m.inReplyTo, references: m.references, listUnsubscribe: line(m, "list-unsubscribe"), listUnsubscribePost: line(m, "list-unsubscribe-post"), to: session.envelope.rcptTo.map((r) => r.address).join(", "), from: m.from?.text, subject: m.subject, text: m.text, html: m.html || "", attachments: (m.attachments ?? []).map((a) => ({ filename: a.filename, contentType: a.contentType, size: a.size })), date: new Date().toISOString() });
         messages.length = Math.min(messages.length, 200);
         done();
       }, done);

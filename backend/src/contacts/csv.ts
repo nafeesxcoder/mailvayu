@@ -26,20 +26,46 @@ export function parseCsv(text: string): string[][] {
 export type Column = "email" | "firstName" | "lastName" | "name" | "company";
 
 const HEADERS: Record<Column, string[]> = {
-  email: ["email", "e-mail", "email address", "e-mail address", "mail", "emailaddress"],
+  email: ["email", "e-mail", "email address", "e-mail address", "mail", "emailaddress", "email id", "e-mail id", "mail id", "emails", "work email", "business email"],
   firstName: ["first name", "firstname", "first", "given name"],
   lastName: ["last name", "lastname", "last", "surname", "family name"],
   name: ["name", "full name", "fullname", "contact name"],
   company: ["company", "company name", "organization", "organisation", "business"],
 };
 
-/** Finds which column holds what, from the header row. Returns null when there's no email column. */
-export function mapHeaders(header: string[]) {
+type Columns = Partial<Record<Column, number>> & { email: number };
+
+function named(header: string[]) {
   const clean = header.map((h) => h.trim().toLowerCase().replace(/[_]+/g, " ").replace(/\s+/g, " "));
   const map: Partial<Record<Column, number>> = {};
   for (const [column, names] of Object.entries(HEADERS) as [Column, string[]][]) {
     const i = clean.findIndex((h) => names.includes(h));
     if (i >= 0) map[column] = i;
   }
-  return map.email === undefined ? null : (map as Partial<Record<Column, number>> & { email: number });
+  return map;
+}
+
+/** Finds which column holds what, from the header row. Returns null when there's no email column. */
+export function mapHeaders(header: string[]) {
+  const map = named(header);
+  return map.email === undefined ? null : (map as Columns);
+}
+
+/**
+ * Finds the columns, and the row the contacts start on. A file needs no header row: when no column is called
+ * Email, the column holding the most addresses is used, and the first row is data if it holds an address itself.
+ */
+export function findColumns(rows: string[][], isEmail: (value: string) => boolean): { map: Columns; start: number } | null {
+  if (!rows.length) return null;
+  const byName = mapHeaders(rows[0]);
+  if (byName) return { map: byName, start: 1 };
+  const sample = rows.slice(0, 50);
+  const width = Math.max(...sample.map((r) => r.length));
+  let best = -1, most = 0;
+  for (let i = 0; i < width; i++) {
+    const n = sample.filter((r) => isEmail((r[i] ?? "").trim())).length;
+    if (n > most) { most = n; best = i; }
+  }
+  if (best < 0) return null;
+  return isEmail((rows[0][best] ?? "").trim()) ? { map: { email: best }, start: 0 } : { map: { ...named(rows[0]), email: best }, start: 1 };
 }

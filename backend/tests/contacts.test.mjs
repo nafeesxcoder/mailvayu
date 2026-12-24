@@ -17,13 +17,17 @@ async function user() {
   u.b.email = u.email;
   return u.b;
 }
-async function addContact(b, fields) {
-  return b.submit("/contacts/new", { consentSource: "Existing customer", ...fields });
+/** Adds by hand: `email` is what's typed in the box, one address or many. */
+async function addContact(b, { email, lists, ...fields }) {
+  return b.submit("/contacts/new", { emails: email, ...(lists && { listId: lists[0] }), ...fields }, { pick: 'name="emails"' });
 }
+// React splits text with <!-- --> markers; pages are easier to read without them.
+const plain = (res) => res.text.replace(/<!-- -->/g, "");
 async function importFile(b, file, fields = {}) {
-  // React splits text with <!-- --> markers; the report is easier to read without them.
-  return (await b.submit("/contacts/import", { file, consentSource: "Existing customer", newList: "Imported", ...fields })).text.replace(/<!-- -->/g, "");
+  return plain(await b.submit("/contacts/import", { file, newList: "Imported", ...fields }));
 }
+// Sorted here, as the database's sort order for "-" and digits depends on its collation.
+const inList = async (id) => (await q("select c.email, c.first_name, c.last_name, c.company, c.consent_source from contacts c join list_members m on m.contact_id = c.id where m.list_id = $1", [id])).sort((x, y) => (x.email < y.email ? -1 : 1));
 
 describe("contacts", { concurrency: 4 }, () => {
   test("contacts pages need a login", async () => {
@@ -42,26 +46,64 @@ describe("contacts", { concurrency: 4 }, () => {
     assert.match((await b.go("/contacts/suppressed")).text, /Nobody has unsubscribed/);
   });
 
-  test("add, edit and delete a contact", async () => {
+  test("add, edit and delete a contact: only the email is needed", async () => {
     const b = await user();
-    const bad = await addContact(b, { email: "nope", consentSource: "" });
-    assert.match(bad.text, /Enter a valid email address/);
-    assert.match(bad.text, /Say how these people agreed/);
+    const form = (await b.go("/contacts/new")).text;
+    assert.match(form, /<textarea[^>]*name="emails"/);
+    assert.doesNotMatch(form, /consentSource|agreed to/, "no consent question");
+    assert.doesNotMatch(form, /name="(firstName|company)"[^>]*required/, "name and company are optional");
+    const bad = await addContact(b, { email: "nope" });
+    assert.match(bad.text, /This isn’t an email address: nope/);
+    assert.match(bad.text, /<textarea[^>]*>nope<\/textarea>/, "what was typed stays to be fixed");
 
-    assert.equal(done(await addContact(b, { email: "  Asha@Example.COM ", firstName: "Asha", lastName: "Rao", company: "Rao & Sons" })), "Contact added.");
-    assert.match((await addContact(b, { email: "asha@example.com" })).text, /A contact with this email already exists/);
+    assert.equal(done(await addContact(b, { email: "  Asha@Example.COM ", firstName: "Asha", lastName: "Rao", company: "Rao & Sons" })), "asha@example.com was added to “My contacts”.");
+    assert.equal(done(await addContact(b, { email: "asha@example.com" })), "You already had asha@example.com. It’s in “My contacts” now.");
     const list = (await b.go("/contacts")).text;
     assert.match(list, /Asha Rao/);
     assert.match(list, /asha@example\.com/);
     assert.match(list, /Rao &amp; Sons/);
+    assert.doesNotMatch(list, />Consent</);
+    assert.deepEqual((await inList(await listId(b, "My contacts"))).map((c) => [c.email, c.company, c.consent_source]), [["asha@example.com", "Rao & Sons", "Added by hand"]]);
 
     const id = await contactId("asha@example.com");
-    assert.equal(done(await b.submit(`/contacts/${id}`, { email: "asha@example.com", firstName: "Asha", lastName: "Verma", consentSource: "Website signup form" })), "Contact saved.");
+    assert.equal(done(await b.submit(`/contacts/${id}`, { email: "asha@example.com", firstName: "Asha", lastName: "Verma" })), "Contact saved.");
     assert.match((await b.go(`/contacts/${id}`)).text, /Asha Verma/);
 
     assert.equal(done(await b.submit(`/contacts/${id}`, {}, { pick: 'name="ids"' })), "Contact deleted.");
     assert.equal(await contactId("asha@example.com"), undefined);
     assert.equal((await b.go(`/contacts/${id}`)).text.includes("Asha"), false);
+  });
+
+  test("add many by typing or pasting: repeats once, names from mail apps, bad entries stay to fix", async () => {
+    const b = await user();
+    // With only email IDs there's no Company column.
+    await addContact(b, { email: "solo@example.com" });
+    assert.doesNotMatch((await b.go("/contacts")).text, />Company</);
+
+    const typed = 'p1@example.com, P2@example.com\n"Rao, Asha" <p-asha@example.com>; Ben Lee <p-ben@example.com>\nnot-an-email\np1@example.com\nmailto:p3@example.com.';
+    const res = await addContact(b, { email: typed });
+    assert.match(plain(res), /Added 5 new contacts to “My contacts”\./);
+    assert.match(res.text, /This isn’t an email address: not-an-email/);
+    assert.match(res.text, /<textarea[^>]*>not-an-email<\/textarea>/, "only the bad entry is left in the box");
+    const mine = await listId(b, "My contacts");
+    assert.deepEqual((await inList(mine)).map((c) => [c.email, c.first_name, c.last_name, c.consent_source]), [
+      ["p-asha@example.com", "Asha", "Rao", "Added by hand"], ["p-ben@example.com", "Ben", "Lee", "Added by hand"],
+      ["p1@example.com", "", "", "Added by hand"], ["p2@example.com", "", "", "Added by hand"], ["p3@example.com", "", "", "Added by hand"],
+      ["solo@example.com", "", "", "Added by hand"],
+    ]);
+
+    // Into another list: people already saved join it too. A name typed in the form is ignored for several addresses.
+    await b.submit("/contacts/lists", { name: "Canada" });
+    const canada = await listId(b, "Canada");
+    assert.equal(done(await addContact(b, { email: "p4@example.com p1@example.com", lists: [canada], firstName: "Nope" })), "Added 1 new contact to “Canada”. 1 contact you already had is in it now.");
+    assert.deepEqual((await inList(canada)).map((c) => [c.email, c.first_name]), [["p1@example.com", ""], ["p4@example.com", ""]]);
+    // For one address the details fill in a saved contact.
+    assert.equal(done(await addContact(b, { email: "p4@example.com", firstName: "Pia", company: "Pia Co", lists: [canada] })), "You already had p4@example.com. Its details were updated, and it’s in “Canada” now.");
+    assert.deepEqual((await inList(canada)).map((c) => [c.email, c.first_name, c.company]), [["p1@example.com", "", ""], ["p4@example.com", "Pia", "Pia Co"]]);
+    // Someone who can't be emailed is said so.
+    await b.submit("/contacts/suppressed", { email: "p5@example.com" });
+    assert.equal(done(await addContact(b, { email: "p5@example.com" })), "p5@example.com was added to “My contacts”. It’s on your unsubscribe list, so it won’t get email.");
+    assert.match((await addContact(b, { email: "   " })).text, /Enter at least one email address/);
   });
 
   test("CSV import adds, skips and reports", async () => {
@@ -98,12 +140,25 @@ describe("contacts", { concurrency: 4 }, () => {
 
   test("CSV import refuses files it can't use", async () => {
     const b = await user();
-    assert.match(await importFile(b, csv("people.csv", "name,phone\nA,1")), /couldn’t find an “Email” column/);
+    assert.match(await importFile(b, csv("people.csv", "name,phone\nA,1")), /couldn’t find any email addresses in this file/);
     assert.match(await importFile(b, csv("people.xlsx", "email\na@example.com")), /Choose a \.csv file/);
-    assert.match(await importFile(b, csv("people.csv", "email\na@example.com"), { consentSource: "" }), /Say how these people agreed/);
-    assert.match(await importFile(b, csv("people.csv", "email\na@example.com"), { newList: "" }), /Choose a list, or name a new one/);
     assert.match(await importFile(b, csv("people.csv", "email\nbad\nworse")), /No row in this file has a valid email address/);
     assert.equal((await q("select count(*)::int n from contacts where email = 'a@example.com'"))[0].n, 0);
+  });
+
+  test("CSV import needs only email addresses: no heading, any heading name, no consent question", async () => {
+    const b = await user();
+    assert.doesNotMatch((await b.go("/contacts/import")).text, /consentSource|agreed to/);
+    // A plain column of addresses, as copied out of a sheet. With no list named, the list is named after the file.
+    const bare = await importFile(b, csv("usa leads.csv", "h1@example.com\nH2@example.com\nnot-an-email\n"), { newList: "" });
+    assert.match(bare, /2 new contacts to “usa leads”/);
+    assert.match(bare, /1 row had no valid email/);
+    assert.deepEqual((await inList(await listId(b, "usa leads"))).map((c) => [c.email, c.consent_source]), [["h1@example.com", "Imported from usa leads.csv"], ["h2@example.com", "Imported from usa leads.csv"]]);
+    // A heading that isn't "Email", with other columns around it.
+    assert.match(await importFile(b, csv("x.csv", "Company,Contact,Name\nAcme,h3@example.com,Hana Ito\nBeta,h4@example.com,"), { newList: "Other" }), /2 new contacts to “Other”/);
+    assert.deepEqual((await inList(await listId(b, "Other"))).map((c) => [c.email, c.first_name, c.last_name, c.company]), [["h3@example.com", "Hana", "Ito", "Acme"], ["h4@example.com", "", "", "Beta"]]);
+    // A text file with one address per line.
+    assert.match(await importFile(b, new File(["h5@example.com\nh6@example.com\n"], "list.txt", { type: "text/plain" })), /2 new contacts to “Imported”/);
   });
 
   test("large import, search and pages", async () => {
@@ -126,6 +181,30 @@ describe("contacts", { concurrency: 4 }, () => {
     assert.match((await b.go("/contacts?q=%25")).text, /No contacts match/, "% is searched literally");
     const odd = (await b.go(`/contacts?q=odd&list=${await listId(b, "Big")}`)).text;
     assert.match(odd, /5,000<!-- --> <!-- -->matching/);
+  });
+
+  test("select all: delete ticked rows, or every contact a search or list chooses, on all pages", async () => {
+    const b = await user();
+    const lines = ["email,company"];
+    for (let i = 0; i < 120; i++) lines.push(`sel${i}@example.com,${i < 70 ? "Alpha" : "Beta"}`);
+    assert.match(await importFile(b, csv("sel.csv", lines.join("\n")), { newList: "Sel" }), /120 new contacts/);
+    const page = (await b.go("/contacts")).text;
+    assert.match(page, /aria-label="Select all contacts on this page"/);
+    const ws = (await q("select workspace_id from contacts where email = 'sel0@example.com'"))[0].workspace_id;
+    const left = async () => (await q("select count(*)::int n from contacts where workspace_id = $1", [ws]))[0].n;
+    const remove = (fields) => b.submit("/contacts", fields, { pick: 'name="ids"' });
+
+    assert.equal(done(await remove({ ids: [await contactId("sel0@example.com"), await contactId("sel1@example.com")] })), "2 contacts deleted.");
+    assert.equal(await left(), 118);
+    // Every contact the search chooses, not just the 50 on the first page.
+    assert.equal(done(await remove({ all: "1", q: "alpha", list: "" })), "68 contacts deleted.");
+    assert.equal(await left(), 50);
+    // A list id that isn't one deletes nothing, rather than everyone.
+    assert.equal(done(await remove({ all: "1", q: "", list: "not-a-list" })), "Select contacts to delete first.");
+    assert.equal(await left(), 50);
+    // Every contact in a list.
+    assert.equal(done(await remove({ all: "1", q: "", list: await listId(b, "Sel") })), "50 contacts deleted.");
+    assert.equal(await left(), 0);
   });
 
   test("lists: create, rename, delete keeps contacts", async () => {
@@ -182,8 +261,12 @@ describe("contacts", { concurrency: 4 }, () => {
     const edit = await b.submit(`/contacts/${mine}`, { id: aId, email: "hacked@example.com", consentSource: "x" });
     assert.match(edit.text, /This contact no longer exists/);
     await b.submit(`/contacts/${mine}`, { ids: [aId] }, { pick: 'name="ids"' });
+    // Select all only ever reaches B's own contacts, even with A's list or a search for A's contact.
+    await b.submit("/contacts", { all: "1", q: "secret", list: "" }, { pick: 'name="ids"' });
+    await b.submit("/contacts", { all: "1", q: "", list: aList }, { pick: 'name="ids"' });
     await b.submit("/contacts/lists", { id: aList }, { pick: 'name="id"' }).catch(() => {});
-    await addContact(b, { email: "sneaky@example.com", lists: [aList] });
+    assert.match((await addContact(b, { email: "sneaky@example.com", lists: [aList] })).text, /That list no longer exists/);
+    assert.equal(await contactId("sneaky@example.com"), undefined, "nothing is added to another workspace's list");
     assert.match(await importFile(b, csv("x.csv", "email\nx1@example.com"), { listId: aList, newList: "" }), /That list no longer exists/);
     await b.submit("/contacts/suppressed", { email: "secret@example.com" });
 

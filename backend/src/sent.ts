@@ -14,9 +14,11 @@ export type SentRow = {
   opened: boolean; clicked: boolean; replied: boolean; bounced: boolean; unsubscribed: boolean; failed: boolean;
 };
 
-export async function listSent(workspaceId: string, opts: { q?: string; accountId?: string; page?: number }) {
+/** `replied` true lists only emails that got a reply, false only those still waiting for one. */
+export async function listSent(workspaceId: string, opts: { q?: string; accountId?: string; campaignId?: string; page?: number; replied?: boolean }) {
   const page = Math.max(1, Math.floor(opts.page ?? 1));
   const account = opts.accountId && z.uuid().safeParse(opts.accountId).success ? opts.accountId : null;
+  const campaign = opts.campaignId && z.uuid().safeParse(opts.campaignId).success ? opts.campaignId : null;
   const like = opts.q?.trim() ? `%${opts.q.trim().slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
   const rows = await db.execute<{
     kind: "campaign" | "direct"; id: string; to: string; subject: string; first_name: string; last_name: string; company: string;
@@ -42,7 +44,9 @@ export async function listSent(workspaceId: string, opts: { q?: string; accountI
     ) s
     where true
       ${account ? sql`and s.account_id = ${account}` : sql``}
+      ${campaign ? sql`and s.campaign_id = ${campaign}` : sql``}
       ${like ? sql`and (s."to" ilike ${like} or s.subject ilike ${like} or s.campaign ilike ${like})` : sql``}
+      ${opts.replied === true ? sql`and s.replied` : opts.replied === false ? sql`and not s.replied and not s.failed and not s.bounced` : sql``}
     order by s.sent_at desc
     limit ${SENT_PAGE + 1} offset ${(page - 1) * SENT_PAGE}`);
   const list: SentRow[] = rows.rows.map((r) => ({
@@ -76,8 +80,13 @@ export async function sentDetail(workspaceId: string, kind: string, id: string) 
   }
   const [m] = await db.select().from(inboxMessages).where(and(eq(inboxMessages.workspaceId, workspaceId), eq(inboxMessages.id, id), eq(inboxMessages.folder, "sent")));
   if (!m) return null;
+  // The first email from the person after this one is their reply.
+  const [answer] = await db.select({ at: inboxMessages.sentAt }).from(inboxMessages)
+    .where(and(eq(inboxMessages.accountId, m.accountId), eq(inboxMessages.counterpart, m.counterpart), sql`${inboxMessages.folder} <> 'sent'`, sql`${inboxMessages.sentAt} > ${m.sentAt}`))
+    .orderBy(inboxMessages.sentAt).limit(1);
   return {
     kind, to: m.toEmail, from: `${m.fromName} <${m.fromEmail}>`, accountId: m.accountId, subject: m.subject, html: null as string | null, text: m.text,
-    sentAt: m.sentAt, campaign: null, error: null, timeline: [{ label: "Sent", at: m.sentAt }], conversation: `${m.accountId}:${m.counterpart}`,
+    sentAt: m.sentAt, campaign: null, error: null, conversation: `${m.accountId}:${m.counterpart}`,
+    timeline: [{ label: "Sent", at: m.sentAt }, ...(answer ? [{ label: "Replied", at: answer.at }] : [])],
   };
 }

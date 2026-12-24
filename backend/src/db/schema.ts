@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, foreignKey, jsonb, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, customType, date, foreignKey, jsonb, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => at("created_at").notNull().defaultNow();
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 export const memberRole = pgEnum("member_role", ["owner", "admin", "member"]);
 export const workspaceStatus = pgEnum("workspace_status", ["active", "paused"]);
@@ -201,6 +202,18 @@ export const campaignAccounts = pgTable("campaign_accounts", {
   campaignId: uuid("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   accountId: uuid("account_id").notNull().references(() => sendingAccounts.id, { onDelete: "cascade" }),
 }, (t) => [primaryKey({ columns: [t.campaignId, t.accountId] })]);
+
+/** Files sent with every email of a campaign, like Gmail attachments. Kept in the database so backups include them. */
+export const campaignFiles = pgTable("campaign_files", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  campaignId: uuid("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  filename: text("filename").notNull(),
+  contentType: text("content_type").notNull(),
+  size: integer("size").notNull(),
+  data: bytea("data").notNull(),
+  createdAt: createdAt(),
+}, (t) => [index("campaign_files_campaign_idx").on(t.campaignId, t.createdAt)]);
 
 /** One row per person per campaign. The unique key is what guarantees nobody gets the same campaign twice. */
 export const campaignRecipients = pgTable("campaign_recipients", {

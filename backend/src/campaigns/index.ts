@@ -6,7 +6,8 @@ import { canSendThrough, smtpTransport, explain, warmupLimit, type Settings } fr
 import { checkMailServer } from "../accounts/network.ts";
 import { allow } from "../auth/rate-limit.ts";
 import { db } from "../db/index.ts";
-import { campaignAccounts, campaignRecipients, campaigns, contacts, events, listMembers, lists, sendingAccounts, suppressions, workspaces } from "../db/schema.ts";
+import { campaignAccounts, campaignFiles, campaignRecipients, campaigns, contacts, events, listMembers, lists, sendingAccounts, suppressions, workspaces } from "../db/schema.ts";
+import { campaignAttachments, readFiles, type FileInfo } from "../files.ts";
 import { decrypt } from "../secrets.ts";
 import { canSend, NEEDS_PLAN } from "../billing/index.ts";
 import { checkClick, readToken } from "../sending/links.ts";
@@ -14,6 +15,7 @@ import { renderEmail } from "../sending/render.ts";
 import { startDueCampaigns } from "../sending/worker.ts";
 
 export type Result = { error?: string; fields?: Record<string, string>; done?: string; id?: string };
+export type { FileInfo } from "../files.ts";
 const uuidLike = z.uuid();
 const ok = (v: unknown): v is string => uuidLike.safeParse(v).success;
 
@@ -33,6 +35,10 @@ export type Draft = z.infer<typeof draftSchema>;
 
 const EDITABLE = ["draft", "scheduled"] as const;
 
+/** A campaign is known by its subject: "Hello {{first_name|there}}" is listed as "Hello [First name]". */
+export const nameFromSubject = (subject: string) =>
+  subject.replace(/\{\{\s*(\w+)[^}]*\}\}/g, (_, key: string) => `[${key[0].toUpperCase()}${key.slice(1).toLowerCase().replace(/_/g, " ")}]`).trim().slice(0, 120) || "Untitled campaign";
+
 /* ---------- reading ---------- */
 
 const stats = {
@@ -47,15 +53,21 @@ const stats = {
   failed: sql<number>`(count(*) filter (where ${campaignRecipients.status} = 'failed'))::int`,
 };
 
-export async function listCampaigns(workspaceId: string, limit = 100) {
+type CampaignFilter = { status?: typeof campaigns.$inferSelect.status; q?: string; offset?: number };
+
+export async function listCampaigns(workspaceId: string, limit = 100, filter: CampaignFilter = {}) {
   return db.select({
     id: campaigns.id, name: campaigns.name, status: campaigns.status, listName: lists.name, scheduledAt: campaigns.scheduledAt,
     startedAt: campaigns.startedAt, completedAt: campaigns.completedAt, updatedAt: campaigns.updatedAt, ...stats,
   }).from(campaigns)
     .leftJoin(lists, eq(lists.id, campaigns.listId))
     .leftJoin(campaignRecipients, eq(campaignRecipients.campaignId, campaigns.id))
-    .where(eq(campaigns.workspaceId, workspaceId))
-    .groupBy(campaigns.id, lists.name).orderBy(desc(campaigns.createdAt)).limit(limit);
+    .where(and(
+      eq(campaigns.workspaceId, workspaceId),
+      filter.status ? eq(campaigns.status, filter.status) : undefined,
+      filter.q ? sql`strpos(lower(concat_ws(' ', ${campaigns.name}, ${campaigns.subject}, ${lists.name})), lower(${filter.q})) > 0` : undefined,
+    ))
+    .groupBy(campaigns.id, lists.name).orderBy(desc(campaigns.createdAt), desc(campaigns.id)).limit(limit).offset(filter.offset ?? 0);
 }
 
 export async function getCampaign(workspaceId: string, id: string) {
@@ -69,7 +81,7 @@ export async function getCampaign(workspaceId: string, id: string) {
       .innerJoin(sendingAccounts, eq(sendingAccounts.id, campaignRecipients.accountId))
       .where(eq(campaignRecipients.campaignId, id)).groupBy(sendingAccounts.email).orderBy(asc(sendingAccounts.email)),
   ]);
-  return { ...c, accountIds: chosen.map((a) => a.id), stats: s, perAccount };
+  return { ...c, accountIds: chosen.map((a) => a.id), stats: s, perAccount, files: await fileList(workspaceId, id) };
 }
 
 /** Recent problems for one campaign, newest first. */
@@ -115,7 +127,8 @@ export async function saveDraft(workspaceId: string, id: string | null, input: u
   if (draft.buttonUrl && !/^[a-z][a-z0-9+.-]*:/i.test(draft.buttonUrl) && /^[\w-]+(\.[\w-]+)+([/?#]\S*)?$/.test(draft.buttonUrl)) draft.buttonUrl = `https://${draft.buttonUrl}`;
   if (draft.buttonUrl && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(draft.buttonUrl)) return { fields: { buttonUrl: "Enter a full link starting with https://" } };
   const { listId, accountIds } = await ownedIds(workspaceId, draft);
-  const values = { name: draft.name, listId, subject: draft.subject, heading: draft.heading, body: draft.body, buttonText: draft.buttonText, buttonUrl: draft.buttonUrl, trackOpens: draft.trackOpens, trackClicks: draft.trackClicks, updatedAt: new Date() };
+  // Campaigns are named after their subject unless a name is given.
+  const values = { name: draft.name || nameFromSubject(draft.subject), listId, subject: draft.subject, heading: draft.heading, body: draft.body, buttonText: draft.buttonText, buttonUrl: draft.buttonUrl, trackOpens: draft.trackOpens, trackClicks: draft.trackClicks, updatedAt: new Date() };
 
   return db.transaction(async (tx) => {
     let campaignId = id;
@@ -138,7 +151,6 @@ export async function launchProblems(workspaceId: string, id: string) {
   const c = await getCampaign(workspaceId, id);
   if (!c) return ["This campaign no longer exists."];
   const problems: string[] = [];
-  if (!c.name) problems.push("Give the campaign a name.");
   if (!c.subject) problems.push("Write a subject line.");
   if (!c.body.trim()) problems.push("Write the message.");
   if (c.buttonText && !c.buttonUrl) problems.push("Add a link for the button, or remove the button text.");
@@ -214,11 +226,46 @@ export async function sendTest(workspaceId: string, id: string, to: unknown): Pr
   try {
     await (await smtpTransport({ ...account, password: decrypt(account.passwordEnc) } as Settings, server.address!)).sendMail({
       from: { name: account.fromName, address: account.email }, to: address.data, subject: mail.subject, html: mail.html, text: mail.text,
+      attachments: await campaignAttachments(c.id),
     });
   } catch (e) {
     return { error: explain("SMTP", account.smtpHost, account.smtpPort, e, account.provider) };
   }
   return { done: `Test sent to ${address.data} from ${account.email}${sample ? `, filled in with ${sample.email}’s details` : ""}.` };
+}
+
+/* ---------- attachments ---------- */
+
+async function fileList(workspaceId: string, campaignId: string): Promise<FileInfo[]> {
+  return db.select({ id: campaignFiles.id, filename: campaignFiles.filename, contentType: campaignFiles.contentType, size: campaignFiles.size })
+    .from(campaignFiles).where(and(eq(campaignFiles.workspaceId, workspaceId), eq(campaignFiles.campaignId, campaignId))).orderBy(asc(campaignFiles.createdAt));
+}
+
+/** Adds files to a campaign that hasn't started sending. Every email of the campaign carries them. */
+export async function addCampaignFiles(workspaceId: string, campaignId: unknown, uploads: unknown): Promise<Result & { files?: FileInfo[] }> {
+  if (!ok(campaignId)) return { error: "This campaign no longer exists." };
+  const problem = await db.transaction(async (tx) => {
+    // Locked, so two uploads at once can't go over the limits together.
+    const [c] = await tx.select({ status: campaigns.status }).from(campaigns).where(and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, campaignId))).for("update");
+    if (!c) return "This campaign no longer exists.";
+    if (!(EDITABLE as readonly string[]).includes(c.status)) return "This campaign has already been sent, so its files can’t be changed.";
+    const [had] = await tx.select({ count: count(), size: sql<number>`coalesce(sum(${campaignFiles.size}), 0)::int` }).from(campaignFiles).where(eq(campaignFiles.campaignId, campaignId));
+    const read = await readFiles(uploads, { count: had.count, size: had.size });
+    if (!read.files) return read.error;
+    if (read.files.length) await tx.insert(campaignFiles).values(read.files.map((f) => ({ workspaceId, campaignId, filename: f.filename, contentType: f.contentType, size: f.content.length, data: f.content })));
+    await tx.update(campaigns).set({ updatedAt: new Date() }).where(eq(campaigns.id, campaignId));
+    return null;
+  });
+  return problem ? { error: problem } : { done: "Attached.", files: await fileList(workspaceId, campaignId) };
+}
+
+export async function removeCampaignFile(workspaceId: string, campaignId: unknown, fileId: unknown): Promise<Result & { files?: FileInfo[] }> {
+  if (!ok(campaignId) || !ok(fileId)) return { error: "This file was already removed." };
+  const [c] = await db.select({ status: campaigns.status }).from(campaigns).where(and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, campaignId)));
+  if (!c) return { error: "This campaign no longer exists." };
+  if (!(EDITABLE as readonly string[]).includes(c.status)) return { error: "This campaign has already been sent, so its files can’t be changed." };
+  await db.delete(campaignFiles).where(and(eq(campaignFiles.workspaceId, workspaceId), eq(campaignFiles.campaignId, campaignId), eq(campaignFiles.id, fileId)));
+  return { done: "Removed.", files: await fileList(workspaceId, campaignId) };
 }
 
 /* ---------- workspace settings ---------- */

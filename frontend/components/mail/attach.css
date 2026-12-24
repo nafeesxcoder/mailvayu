@@ -1,0 +1,10 @@
+/* Attached files, shown as chips with their size and a remove button, like Gmail. */
+.attach-list { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.attach-list li { display: flex; align-items: center; gap: 6px; max-width: min(270px, 100%); padding: 5px 5px 5px 10px; border: 1px solid var(--line); border-radius: 10px; background: #f6f8fc; font-size: 13px; }
+.attach-list li > .icon { color: var(--blue); flex: none; }
+.attach-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 620; }
+.attach-list small { color: var(--muted); white-space: nowrap; }
+.attach-list button { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.attach-list button:hover { background: #e4ebf6; color: var(--text); }
+.attach-problem { color: #b92f41; font-size: 12.5px; }
+.attach-btn { gap: 6px; }

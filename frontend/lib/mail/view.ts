@@ -4,19 +4,23 @@ import type { IconName } from "@/components/Icon";
 
 export const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
 
-/** A mailbox link; the inbox and the first page are left out so links stay short. */
-export function mailUrl(account: string, params: { v?: string; p?: number; q?: string; done?: string } = {}) {
+/**
+ * A mailbox link; the first page is left out so links stay short. With no view the mailbox opens where Gmail does
+ * (the Primary tab), so the whole inbox is always named (v=inbox).
+ */
+export function mailUrl(account: string, params: { v?: string; p?: number; q?: string; done?: string; compose?: boolean } = {}) {
   const p = new URLSearchParams();
-  if (params.v && params.v !== "inbox") p.set("v", params.v);
+  if (params.v) p.set("v", params.v);
   if (params.p && params.p > 1) p.set("p", String(params.p));
   if (params.q) p.set("q", params.q);
   if (params.done) p.set("done", params.done);
+  if (params.compose) p.set("compose", "1");
   return `/mail/${account}${p.size ? `?${p}` : ""}`;
 }
 
 export function messageUrl(account: string, uid: number | string, params: { v?: string; images?: boolean } = {}) {
   const p = new URLSearchParams();
-  if (params.v && params.v !== "inbox") p.set("v", params.v);
+  if (params.v) p.set("v", params.v);
   if (params.images) p.set("images", "1");
   return `/mail/${account}/${uid}${p.size ? `?${p}` : ""}`;
 }

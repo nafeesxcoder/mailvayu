@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { listAccounts, PRESETS } from "@mailvanta/backend/accounts";
+import { unreadCount } from "@mailvanta/backend/inbox";
 import { Icon } from "@/components/Icon";
 import { EmptyArt, PageHead } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
 import { one } from "@/lib/mail/view";
-import "./mail.css";
 
 export const metadata: Metadata = { title: "Mailboxes" };
 
@@ -13,11 +13,15 @@ export const metadata: Metadata = { title: "Mailboxes" };
 export default async function Mailboxes({ searchParams }: PageProps<"/mail">) {
   const { workspace } = await requireUser();
   const q = one((await searchParams).q).trim().toLowerCase().slice(0, 100);
-  const accounts = await listAccounts(workspace.id);
+  const [accounts, unread] = await Promise.all([listAccounts(workspace.id), unreadCount(workspace.id).catch(() => 0)]);
   const shown = q ? accounts.filter((a) => a.email.includes(q) || a.fromName.toLowerCase().includes(q)) : accounts;
   return (
-    <>
-      <PageHead art="contact" title="Mailboxes" text="Open any connected email ID and use it right here: every folder, Gmail’s tabs, replies, stars, archive and spam, without going to Gmail or Outlook." />
+    <section className="mail-home">
+      <PageHead title="Mailboxes" text="Open one mailbox or check all your inboxes together."
+        action={accounts.length > 0 && <div className="row">
+          <Link className="btn outline" href="/accounts"><Icon name="settings" size={17} />Manage accounts</Link>
+          <Link className="btn" href="/inbox?new=1"><Icon name="write" size={17} />Compose</Link>
+        </div>} />
       {!accounts.length ? (
         <section className="panel empty">
           <EmptyArt name="inbox" />
@@ -27,6 +31,19 @@ export default async function Mailboxes({ searchParams }: PageProps<"/mail">) {
         </section>
       ) : (
         <>
+          <nav className="mail-shortcuts" aria-label="Shared mail folders">
+            <Link className="panel mailbox-card all" href="/inbox">
+              <span className="mail-avatar" aria-hidden="true"><Icon name="mailbox" size={21} /></span>
+              <span className="mailbox-who"><b>All inboxes</b><small>{unread ? `${unread.toLocaleString("en-IN")} unread` : "Incoming mail and replies"}</small></span>
+              <Icon name="arrow" size={18} />
+            </Link>
+            <Link className="panel mailbox-card" href="/sent">
+              <span className="mail-avatar" aria-hidden="true"><Icon name="sent" size={20} /></span>
+              <span className="mailbox-who"><b>Sent</b><small>Sent messages and delivery status</small></span>
+              <Icon name="arrow" size={18} />
+            </Link>
+          </nav>
+          <h2 className="section-title">Email accounts ({accounts.length})</h2>
           {accounts.length > 8 && (
             <form className="mail-search mailbox-filter" role="search">
               <input name="q" defaultValue={q} placeholder={`Find one of your ${accounts.length.toLocaleString("en-IN")} email IDs`} aria-label="Find an email ID" />
@@ -35,7 +52,7 @@ export default async function Mailboxes({ searchParams }: PageProps<"/mail">) {
           )}
           <div className="mailbox-grid">
             {shown.map((a) => a.imapHost ? (
-              <Link key={a.id} className="panel mailbox-card" href={`/mail/${a.id}`}>
+              <Link key={a.id} className="panel mailbox-card" href={`/mail/${a.id}`} title={a.email}>
                 <span className="mail-avatar" aria-hidden="true">{(a.fromName || a.email)[0].toUpperCase()}</span>
                 <span className="mailbox-who"><b>{a.email}</b><small>{a.fromName} · {PRESETS[a.provider].label}</small>
                   {a.imapError ? <small className="error">{a.imapError}</small> : null}</span>
@@ -44,7 +61,7 @@ export default async function Mailboxes({ searchParams }: PageProps<"/mail">) {
             ) : (
               <section key={a.id} className="panel mailbox-card off">
                 <span className="mail-avatar" aria-hidden="true">{(a.fromName || a.email)[0].toUpperCase()}</span>
-                <span className="mailbox-who"><b>{a.email}</b><small>Reading mail isn’t set up for this email ID.</small></span>
+                <span className="mailbox-who"><b>{a.email}</b><small>Sending only</small></span>
                 <Link className="link" href={`/accounts/${a.id}`}>Set up</Link>
               </section>
             ))}
@@ -52,6 +69,6 @@ export default async function Mailboxes({ searchParams }: PageProps<"/mail">) {
           {!shown.length && <p className="fine">No email ID matches “{q}”.</p>}
         </>
       )}
-    </>
+    </section>
   );
 }

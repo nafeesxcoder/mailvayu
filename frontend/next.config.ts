@@ -3,8 +3,9 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   transpilePackages: ["@mailvanta/backend"], // the backend is TypeScript source, not a built package
   poweredByHeader: false,
-  // CSV imports go up to 5 MB; the rest is room for the form around the file.
-  experimental: { serverActions: { bodySizeLimit: "6mb" } },
+  // Attachments go up to 15 MB and CSV imports up to 5 MB; the rest is room for the form around the files.
+  // The proxy keeps a copy of each request body, so its limit has to be as large.
+  experimental: { serverActions: { bodySizeLimit: "17mb" }, proxyClientMaxBodySize: "17mb" },
   devIndicators: false,
   headers: async () => [{
     source: "/:path*",

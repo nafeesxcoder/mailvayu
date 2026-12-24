@@ -85,6 +85,13 @@
       "when": 1798038353463,
       "tag": "0011_plans_warmup_providers",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798110715707,
+      "tag": "0012_campaign_files",
+      "breakpoints": true
     }
   ]
 }
