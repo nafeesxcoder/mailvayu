@@ -83,7 +83,7 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
               )}
             </section>
             <section className="panel thread" aria-label="Conversation">
-              {composing ? <ComposeForm accounts={accounts.filter((a) => a.status === "active").map((a) => ({ id: a.id, email: a.email }))} /> : !convo ? <div className="empty"><EmptyArt name="campaign" /><h2>{selected ? "Conversation not found" : "Choose a conversation"}</h2><p>{selected ? "It may belong to an email ID that was removed." : "Select a message to read it and reply."}</p></div> : (
+              {composing ? <ComposeForm accounts={accounts.filter((a) => a.status === "active").map((a) => ({ id: a.id, email: a.email }))} from={one(sp.from)} /> : !convo ? <div className="empty"><EmptyArt name="campaign" /><h2>{selected ? "Conversation not found" : "Choose a conversation"}</h2><p>{selected ? "It may belong to an email ID that was removed." : "Select a message to read it and reply."}</p></div> : (
                 <>
                   <header className="between">
                     <div><h2>{convo.messages.find((m) => m.folder !== "sent")?.fromName || convo.counterpart}</h2><p className="fine">{convo.counterpart} · with {convo.account.email}</p></div>

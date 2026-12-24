@@ -22,7 +22,7 @@ const uuidLike = z.uuid();
 
 /* ---------- IMAP ---------- */
 
-async function connect(account: Account) {
+export async function connect(account: Account) {
   if (!account.imapHost || !account.imapPort) throw new Error("No IMAP");
   const server = await checkMailServer(account.imapHost, account.imapPort, "imap");
   if (server.error) throw Object.assign(new Error(server.error), { code: "ECONNECTION" });

@@ -11,6 +11,7 @@ type Item = { href: string; label: string; icon: IconName };
 const main: Item[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
   { href: "/inbox", label: "Inbox", icon: "inbox" },
+  { href: "/mail", label: "Mailboxes", icon: "mailbox" },
   { href: "/sent", label: "Sent", icon: "sent" },
   { href: "/campaigns", label: "Campaigns", icon: "megaphone" },
   { href: "/contacts", label: "Contacts", icon: "contacts" },
@@ -60,7 +61,7 @@ export function Sidebar({ name, workspace, isAdmin, unread = 0, workspaces = [],
                 <select name="workspaceId" defaultValue={workspaceId} aria-label="Switch workspace" onChange={(e) => e.currentTarget.form?.requestSubmit()}>
                   {workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                 </select>
-                <noscript><button>Switch</button></noscript>
+                <noscript><button className="btn outline small">Switch</button></noscript>
               </form>
             : <b title={workspace}>{workspace}</b>}
         </div>

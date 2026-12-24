@@ -31,7 +31,7 @@ await runMigrations(process.env.DATABASE_URL);
 // A local IMAP mailbox (user sales@mailvanta.test, password test) that the test inbox can write replies into.
 const { createRequire } = await import("node:module");
 const hoodiecrow = createRequire(import.meta.url)("hoodiecrow-imap");
-const imap = hoodiecrow({ plugins: ["SPECIAL-USE", "MOVE", "UIDPLUS"], users: { "sales@mailvanta.test": { password: "test" } }, storage: { INBOX: { messages: [] }, "": { separator: "/", folders: { Spam: { "special-use": "\\Junk", messages: [] } } } } });
+const imap = hoodiecrow({ plugins: ["SPECIAL-USE", "MOVE", "UIDPLUS"], users: { "sales@mailvanta.test": { password: "test" } }, storage: { INBOX: { messages: [] }, "": { separator: "/", folders: { Sent: { "special-use": "\\Sent", messages: [] }, Drafts: { "special-use": "\\Drafts", messages: [] }, Archive: { "special-use": "\\Archive", messages: [] }, Spam: { "special-use": "\\Junk", messages: [] }, Trash: { "special-use": "\\Trash", messages: [] } } } } });
 await new Promise((ok) => imap.listen(1143, "127.0.0.1", ok));
 const inbox = await startInbox({ smtpPort: 1025, webPort: 8025, reply: { port: 1143, user: "sales@mailvanta.test", pass: "test" } });
 // The sending worker, so campaigns go out locally without a third terminal.

@@ -32,12 +32,23 @@ const paths = {
   eyeOff: "M3 3l18 18M9 5.5q1.4-.5 3-.5c6.5 0 10 7 10 7s-.8 1.7-2.6 3.5M6 7C3.3 9.1 2 12 2 12s3.5 7 10 7q3.3 0 5.8-1.8M10 10a3 3 0 0 0 4 4",
   megaphone: "M3 10a2 2 0 0 1 2-2h4l9-4v16l-9-4H5a2 2 0 0 1-2-2v-4Zm6-2v8m-4 0 1.2 5h3.5l-1.2-5M21 10a4 4 0 0 1 0 4",
   clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2",
+  // Mailbox
+  star: "m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z",
+  trash: "M4 7h16M10 11v6m4-6v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3",
+  spam: "M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7zM12 8v5m0 3h.01",
+  archive: "M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4",
+  label: "M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM7.5 7.5h.01",
+  important: "M3 5h13l5 7-5 7H3l4-7z",
+  attach: "m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7",
+  next: "M9 5l7 7-7 7",
+  mailbox: "M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm-1 9h5l2 3h4l2-3h5",
+  forum: "M21 11.5a7.5 7.5 0 0 1-11 6.6L4 20l1.6-5A7.5 7.5 0 1 1 21 11.5Z",
 };
 export type IconName = keyof typeof paths;
 
 export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   return (
-    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className="icon" data-icon={name} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={paths[name]} />
     </svg>
   );

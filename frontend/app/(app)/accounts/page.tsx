@@ -43,7 +43,7 @@ export default async function Accounts({ searchParams }: PageProps<"/accounts">)
               <p>{a.fromName} · {PRESETS[a.provider].label}</p>
               <progress value={0} max={a.todayLimit} aria-label={`Daily limit used by ${a.email}`} />
               <p className="fine">{a.status === "error" ? a.lastError : `${a.todayLimit < a.dailyLimit ? `Warming up: ${a.todayLimit.toLocaleString("en-US")} a day now, ${a.dailyLimit.toLocaleString("en-US")} after two weeks` : `Up to ${a.dailyLimit.toLocaleString("en-US")} a day`}${a.imapHost ? " · replies on" : " · sending only"}`}</p>
-              <Link className="link" href={`/accounts/${a.id}`}>Manage <Icon name="arrow" size={16} /></Link>
+              <div className="row"><Link className="link" href={`/accounts/${a.id}`}>Manage <Icon name="arrow" size={16} /></Link>{a.imapHost && <Link className="link" href={`/mail/${a.id}`}><Icon name="mailbox" size={16} />Open mailbox</Link>}</div>
             </section>
           ))}
         </div>

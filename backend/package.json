@@ -12,6 +12,7 @@
     "./campaigns": "./src/campaigns/index.ts",
     "./reports": "./src/reports.ts",
     "./inbox": "./src/inbox/index.ts",
+    "./mailbox": "./src/mailbox.ts",
     "./billing": "./src/billing/index.ts",
     "./team": "./src/team.ts",
     "./oauth": "./src/accounts/oauth.ts",
