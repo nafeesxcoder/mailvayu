@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { summary } from "@mailvanta/backend/billing";
+import { summary, syncFromRazorpay } from "@mailvanta/backend/billing";
 import { PAID_PLANS, PLANS, TRIAL_DAYS, TRIAL_PLAN, type PlanId } from "@mailvanta/backend/plans";
 import { Checkout } from "@/components/billing/Checkout";
 import { ConfirmButton } from "@/components/contacts/forms";
@@ -15,6 +15,8 @@ const day = (d: Date | null) => (d ? new Intl.DateTimeFormat("en-GB", { dateStyl
 
 export default async function Billing({ searchParams }: PageProps<"/billing">) {
   const user = await requireUser();
+  // A payment whose confirmation or webhook was missed still switches the plan on here.
+  await syncFromRazorpay(user.workspace.id).catch(() => false);
   const [s, { done, problem }] = await Promise.all([summary(user.workspace.id), searchParams]);
   const canManage = user.role !== "member";
   const current = PLANS[s.plan as PlanId];

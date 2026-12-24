@@ -125,6 +125,22 @@ describe("billing", { concurrency: 1 }, () => {
     assert.match((await B.startCheckout(u.ws, "pro", true)).error, /already used its trial/);
   });
 
+  test("a paid plan whose confirmation and webhook were missed is switched on from Razorpay", async () => {
+    const u = await freshUser();
+    const started = await B.startCheckout(u.ws, "growth", false);
+    assert.equal(await B.syncFromRazorpay(u.ws), false, "nothing to do while Razorpay hasn't been paid");
+    Object.assign(subs.get(started.subscriptionId), { status: "active", current_end: Math.floor(Date.now() / 1000) + 30 * 86400 });
+    assert.match(clean(await u.b.go("/billing")), /Renews on/, "opening Billing asks Razorpay and switches the plan on");
+    const w = await workspace(u.ws);
+    assert.deepEqual([w.billing_status, w.plan], ["active", "growth"]);
+    assert.equal(await B.syncFromRazorpay(u.ws), false, "an active plan isn't asked about again");
+    // A subscription Razorpay has cancelled is switched off too.
+    await q("update workspaces set pending_plan = 'growth' where id = $1", [u.ws]);
+    subs.get(started.subscriptionId).status = "cancelled";
+    assert.equal(await B.syncFromRazorpay(u.ws), true);
+    assert.equal((await workspace(u.ws)).billing_status, "cancelled");
+  });
+
   test("a plan Razorpay no longer knows (say, bought in test mode) can still be cancelled", async () => {
     const u = await freshUser();
     await q("update workspaces set billing_status = 'active', plan = 'starter', subscription_id = 'sub_999' where id = $1", [u.ws]);

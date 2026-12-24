@@ -137,6 +137,38 @@ export async function changePlan(workspaceId: string, plan: unknown): Promise<Re
 }
 
 /** Handles a Razorpay webhook. Returns the HTTP status to answer with. */
+/**
+ * Brings a workspace in line with its Razorpay subscription. A missed checkout confirmation (the customer closed the
+ * tab) or a webhook that never arrived would otherwise leave a paid plan switched off. Only asks Razorpay when the
+ * workspace is waiting on its subscription; never touches free plans set by an admin. Returns true when it changed.
+ */
+export async function syncFromRazorpay(workspaceId: string): Promise<boolean> {
+  if (!config().configured) return false;
+  const [w] = await db.select({ sub: workspaces.subscriptionId, status: workspaces.billingStatus, pendingPlan: workspaces.pendingPlan, trialEndsAt: workspaces.trialEndsAt })
+    .from(workspaces).where(eq(workspaces.id, workspaceId));
+  if (!w?.sub || w.status === "manual" || (w.status === "active" && !w.pendingPlan)) return false;
+  let sub: Record<string, unknown>;
+  try { sub = await razorpay("GET", `/subscriptions/${w.sub}`); } catch { return false; }
+  const notes = (sub.notes ?? {}) as Record<string, string>;
+  if (notes.workspace_id && notes.workspace_id !== workspaceId) return false;
+  const status = String(sub.status ?? "");
+  const plan = planFor(String(sub.plan_id ?? ""));
+  const periodEnd = sub.current_end ? new Date(Number(sub.current_end) * 1000) : null;
+  let set: Partial<typeof workspaces.$inferInsert> | null = null;
+  if (status === "active") {
+    set = { billingStatus: "active", plan: plan ?? w.pendingPlan ?? TRIAL_PLAN, pendingPlan: null, ...(periodEnd && { currentPeriodEnd: periodEnd }) };
+  } else if (status === "authenticated" && notes.trial === "yes" && w.status !== "trialing") {
+    set = { billingStatus: "trialing", plan: "trial", trialEndsAt: w.trialEndsAt ?? new Date(Date.now() + TRIAL_DAYS * 86_400_000) };
+  } else if ((status === "pending" || status === "halted") && w.status === "active") {
+    set = { billingStatus: "past_due" };
+  } else if (["cancelled", "completed", "expired"].includes(status) && ["active", "trialing", "past_due"].includes(w.status)) {
+    set = { billingStatus: "cancelled", cancelAtPeriodEnd: false };
+  }
+  if (!set) return false;
+  await db.update(workspaces).set(set).where(eq(workspaces.id, workspaceId));
+  return true;
+}
+
 export async function webhook(rawBody: string, signature: string | null, eventId: string | null) {
   const c = config();
   if (!c.webhookSecret || !signature || !same(hmac(c.webhookSecret, rawBody), signature)) return 400;
