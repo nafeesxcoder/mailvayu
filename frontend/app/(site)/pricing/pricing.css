@@ -1,42 +1,26 @@
-/* Pricing: each plan is a postage stamp, its price the stamp's value. Pro carries a "₹1 trial" postmark.
-   Scoped to .pricing so the in-app Billing page keeps its own plan cards. */
-.pricing .plans { gap: 30px; filter: drop-shadow(0 1px 1px #1028501f) drop-shadow(0 14px 22px #10285014); }
-.pricing .plan {
-  position: relative; padding: 30px 28px; border: 9px solid transparent; border-radius: 0; box-shadow: none;
-  background: white padding-box, white border-box;
-  -webkit-mask: radial-gradient(circle, #0000 4.5px, #000 5px) -7px -7px / 14px 14px border-box, linear-gradient(#000 0 0) padding-box;
-  mask: radial-gradient(circle, #0000 4.5px, #000 5px) -7px -7px / 14px 14px border-box, linear-gradient(#000 0 0) padding-box;
-  transition: rotate .3s cubic-bezier(.2, .8, .2, 1), translate .3s cubic-bezier(.2, .8, .2, 1);
-}
-.pricing .plan::after { content: ""; position: absolute; inset: 0; border: 1.5px dashed #c6d7f1; pointer-events: none; }
-.pricing .plan:nth-child(odd):not(.featured) { rotate: -.6deg; }
-.pricing .plan:nth-child(even):not(.featured) { rotate: .6deg; }
-.pricing .plan:hover { rotate: 0deg; translate: 0 -6px; }
-.pricing .plan.featured {
-  background: linear-gradient(165deg, #f2f7ff, #dfecff) padding-box, #f2f7ff border-box;
-  translate: 0 -10px;
-}
-.pricing .plan.featured:hover { translate: 0 -16px; }
-.pricing .plan.featured::after { border-color: #9dbbef; }
-.pricing .plan h2 { font-size: 1.35rem; letter-spacing: -.02em; }
-.pricing .plan .price b { font-size: clamp(40px, 3.6vw, 52px); color: var(--blue-dark); }
-.pricing .plan:not(.featured) .price b { color: var(--text); }
-
-/* The "₹1 trial" postmark on Pro */
-.pricing .trial-tag {
-  position: absolute; top: 14px; right: 14px; display: grid; place-items: center; align-content: center;
-  width: 78px; height: 78px; padding: 0; border-radius: 50%;
-  background: transparent; color: #1f56e0; font-size: 13px; font-weight: 800; line-height: 1.1; text-align: center;
-  box-shadow: inset 0 0 0 2px #1f56e0b3, inset 0 0 0 5px transparent, inset 0 0 0 6.5px #1f56e080;
-  rotate: 14deg; transition: rotate .4s cubic-bezier(.2, .8, .2, 1);
-}
-.pricing .trial-tag small { font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; opacity: .8; }
-.pricing .plan:hover .trial-tag { rotate: -6deg; }
-.pricing .plan.has-trial > p:first-of-type { padding-right: 72px; }
-
-@media (prefers-reduced-motion: reduce) { .pricing .plan, .pricing .trial-tag { transition: none; } }
-@media (max-width: 900px) {
-  .pricing .plan:nth-child(n), .pricing .plan.featured { rotate: none; translate: none; }
-}
-
+/* Aligned prices and actions make plans easier to compare. */
+.pricing .plans { gap: 18px; }
+.pricing .plan { padding: clamp(20px, 1.9vw, 30px); border-radius: 18px; gap: 14px; }
+.pricing .plan .between { min-height: 32px; gap: 6px; }
+.pricing .plan h2 { font-size: 22px; }
+.pricing .plan .price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; padding-top: 5px; }
+.pricing .plan .price b { font-size: clamp(32px, 2.9vw, 46px); line-height: 1.3; }
+.pricing .plan.featured .price b { color: var(--blue-dark); }
+.pricing .trial-tag { display: inline-flex; font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 8px; color: #087050; background: #e4f8ef; }
+.pricing .plan .btn { width: 100%; }
+.pricing .plan li { padding-block: 5px; }
+.pricing .plan ul { padding-top: 12px; }
 .per-id-note { margin: 30px auto 0; max-width: 760px; text-align: center; color: var(--muted); line-height: 1.7; }
+@media (min-width: 641px) and (max-width: 1180px) {
+  .pricing .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .pricing .plan { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+  .pricing .plan .between { align-self: start; }
+  .pricing .plan .price { grid-row: 1; grid-column: 2; align-self: start; margin: 0; display: grid; gap: 0; padding: 0; text-align: right; }
+  .pricing .plan .price b { font-size: 27px; }
+  .pricing .plan > :is(.btn, ul, p:not(.price)) { grid-column: 1 / -1; }
+  .pricing .plan ul { margin: 0; padding-top: 8px; }
+  .pricing .plan .btn { grid-row: 4; }
+  .per-id-note { text-align: left; font-size: 14px; }
+}

@@ -11,7 +11,7 @@ type HeroProps = {
 
 export function PageHero({ art, label, title, children }: HeroProps) {
   return (
-    <header className="page-hero">
+    <header className="page-hero" data-art={art}>
       <div className="wrap">
         <div>
           <p className="kicker">{label}</p>
@@ -19,7 +19,7 @@ export function PageHero({ art, label, title, children }: HeroProps) {
           <p className="page-intro">{children}</p>
         </div>
         <div className="postcard" aria-hidden="true">
-          <HeroStamp art={art} sizes="(max-width: 740px) 80vw, (max-width: 1380px) 38vw, 510px" />
+          <HeroStamp art={art} sizes="(max-width: 740px) 62vw, (max-width: 1380px) 33vw, 440px" />
         </div>
       </div>
     </header>

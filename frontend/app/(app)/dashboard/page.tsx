@@ -1,58 +1,148 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { listAccounts } from "@mailvanta/backend/accounts";
+import { accountsWithUsage } from "@mailvanta/backend/accounts";
 import { listCampaigns } from "@mailvanta/backend/campaigns";
 import { dashboard } from "@mailvanta/backend/reports";
 import { statusLabel } from "@/components/accounts/labels";
 import { Icon } from "@/components/Icon";
 import { SendsChart } from "@/components/SendsChart";
-import { Badge, CampaignTable, EmptyArt, num, PageHead, pct, Stats } from "@/components/ui";
+import { Badge, CampaignTable, num } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
 import { toRow } from "@/lib/campaigns/format";
+import "./dashboard.css";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-export default async function Dashboard() {
-  const { workspace } = await requireUser();
-  const [accounts, recent, { totals: t, week, scheduled }] = await Promise.all([listAccounts(workspace.id), listCampaigns(workspace.id, 5), dashboard(workspace.id)]);
+type Accounts = Awaited<ReturnType<typeof accountsWithUsage>>;
+
+type SetupProps = {
+  accounts: Accounts;
+  address: boolean;
+  audience: boolean;
+  manager: boolean;
+};
+
+function Setup({ accounts, address, audience, manager }: SetupProps) {
+  const connected = accounts.some((a) => a.status === "active");
+  const steps = [
+    { done: connected, label: connected ? "Email connected" : accounts.length ? "Review email accounts" : "Connect an email", href: accounts.length ? "/accounts" : "/accounts/new" },
+    { done: audience, label: audience ? "Contact list ready" : "Add contacts", href: audience ? "/contacts/lists" : "/contacts" },
+    { done: address, label: address ? "Address added" : manager ? "Add postal address" : "Ask an admin to add an address", href: !manager && !address ? "/team" : "/settings" },
+  ];
+  const completed = steps.filter((s) => s.done).length;
+
+  return (
+    <div className="campaign-setup">
+      <div>
+        <span className="setup-ring" aria-hidden="true" style={{ background: `conic-gradient(var(--blue) ${completed / steps.length}turn, #dbe6fc 0)` }}><Icon name="campaign" size={18} /></span>
+        <div><h2>Campaign setup</h2><p>{completed} of {steps.length} complete</p></div>
+      </div>
+      <ol>{steps.map(({ done, label, href }, i) => (
+        <li key={href}>
+          <Link href={href} data-done={done}>
+            <span>{done ? <Icon name="check" size={14} /> : i + 1}</span>
+            {label}
+            {!done && <Icon name="next" size={15} />}
+          </Link>
+        </li>
+      ))}</ol>
+    </div>
+  );
+}
+
+function AccountList({ accounts }: { accounts: Accounts }) {
+  const priority = { error: 0, paused: 1, active: 2 };
+  const shown = accounts.toSorted((a, b) => priority[a.status] - priority[b.status]).slice(0, 3);
   return (
     <>
-      <PageHead art="features" title="Dashboard" text="Campaign performance over the last 30 days." action={<Link className="btn" href="/campaigns/new"><Icon name="plus" />New campaign</Link>} />
-      <Stats items={[["Emails sent", num(t.sent), "campaign"], ["Open rate", pct(t.opened, t.sent), "open"], ["Click rate", pct(t.clicked, t.sent), "pointer"], ["Reply rate", pct(t.replied, t.sent), "reply"]]} />
-      <Stats compact items={[["Bounced", num(t.bounced)], ["Unsubscribed", num(t.unsubscribed)], ["Scheduled campaigns", num(scheduled)], ["Email IDs", num(accounts.length)]]} />
-      <div className="cols dashboard-panels">
-        <section className="panel activity">
-          <div className="panel-heading">
-            <h2>Emails sent</h2>
-            <span className="fine"><Icon name="calendar" size={16} />Last 7 days</span>
-          </div>
-          <SendsChart days={week} />
-        </section>
-        <section className="panel senders">
-          <div className="panel-heading">
-            <h2>Sending accounts</h2>
-            {accounts.length > 0 && <Link className="link" href="/accounts">{accounts.length > 5 ? `See all ${accounts.length}` : "Manage"}<Icon name="arrow" size={16} /></Link>}
-          </div>
-          {accounts.length
-            ? <ul className="mini">{accounts.slice(0, 5).map((a) => <li key={a.id}><span>{a.email}</span><Badge>{statusLabel[a.status]}</Badge></li>)}</ul>
-            : <div className="empty">
-                <EmptyArt name="inbox" />
-                <p>No email IDs connected yet.</p>
-                <Link className="link" href="/accounts">Connect an email ID <Icon name="arrow" size={16} /></Link>
-              </div>}
-        </section>
+      <div className="panel-heading">
+        <h2>Email accounts <span>{num(accounts.length)}</span></h2>
       </div>
-      <section className="panel flush recent">
-        <div className="panel-heading">
-          <h2>Recent campaigns</h2>
-          {recent.length > 0 && <Link href="/campaigns" className="link">View all <Icon name="arrow" size={16} /></Link>}
-        </div>
-        {recent.length ? <CampaignTable rows={recent.map(toRow)} /> :
-          <div className="empty">
-            <EmptyArt name="campaign" />
-            <p>No campaigns yet. <Link className="link" href="/campaigns/new">Write your first one</Link></p>
-          </div>}
-      </section>
+      <ul className="account-summary">
+        {shown.map((account) => (
+          <li key={account.id}>
+            <Link href={`/accounts/${account.id}`} title={account.email}>
+              <span className="account-initial" aria-hidden="true">{account.email[0].toUpperCase()}</span>
+              <span className="account-address">{account.email}</span>
+              <Badge>{statusLabel[account.status]}</Badge>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <Link className="accounts-action" href="/accounts">
+        {accounts.length > shown.length ? `View all ${num(accounts.length)} accounts` : "Manage accounts"}<Icon name="arrow" size={16} />
+      </Link>
     </>
+  );
+}
+
+function SendingAccounts(props: SetupProps) {
+  const active = props.accounts.filter((a) => a.status === "active");
+  const limit = active.reduce((sum, a) => sum + a.todayLimit, 0);
+  const used = active.reduce((sum, a) => sum + a.used, 0);
+  const ready = active.length > 0 && props.address && props.audience;
+  return (
+    <section className="panel daily-accounts">
+      <div className="daily-limit">
+        <h2>Today’s sending limit</h2>
+        {limit ? (
+          <>
+            <p><b>{num(used)}</b> / {num(limit)} used</p>
+            <progress value={Math.min(used, limit)} max={limit} aria-label="Daily sending limit used by active accounts" />
+            {active.length < props.accounts.length && <small>From {num(active.length)} active {active.length === 1 ? "account" : "accounts"}</small>}
+          </>
+        ) : <p>{props.accounts.length ? "No active accounts" : "No email IDs connected yet."}</p>}
+      </div>
+      {ready ? <AccountList accounts={props.accounts} /> : <Setup {...props} />}
+    </section>
+  );
+}
+
+function campaignShortcut(recent: Awaited<ReturnType<typeof listCampaigns>>, scheduled: number) {
+  if (!recent.length) return { href: "/campaigns/new", label: "Create campaign" };
+  if (scheduled) {
+    const upcoming = scheduled === 1 && recent.find((c) => c.status === "scheduled");
+    return {
+      href: "/campaigns?status=scheduled",
+      label: "View scheduled campaigns",
+      detail: upcoming && upcoming.scheduledAt
+        ? `Your campaign is scheduled for ${toRow(upcoming).when}. Results will appear here after it goes out.`
+        : scheduled > 1 ? `You have ${num(scheduled)} campaigns scheduled. Track their results here after they go out.` : undefined,
+    };
+  }
+  const draft = recent.find((c) => c.status === "draft");
+  if (draft) return { href: `/campaigns/${draft.id}`, label: "Continue draft" };
+  return { href: "/campaigns", label: "View campaigns" };
+}
+
+export default async function Dashboard() {
+  const { workspace, role } = await requireUser();
+  const [accounts, recent, { days, scheduled, address, audience }] = await Promise.all([
+    accountsWithUsage(workspace.id), listCampaigns(workspace.id, 5), dashboard(workspace.id),
+  ]);
+  return (
+    <div className="dashboard">
+      <header className="dashboard-title">
+        <h1>Dashboard</h1>
+        <div className="row">
+          {audience && <Link className="btn outline" href="/contacts/import"><Icon name="upload" size={17} />Import contacts</Link>}
+          <Link className="btn" href="/campaigns/new"><Icon name="plus" size={18} />New campaign</Link>
+        </div>
+      </header>
+      <div className="dashboard-summary">
+        <SendsChart days={days} hasCampaigns={recent.length > 0} shortcut={campaignShortcut(recent, scheduled)} />
+        <SendingAccounts accounts={accounts} address={address} audience={audience} manager={role !== "member"} />
+      </div>
+      {recent.length > 0 && (
+        <section className="panel flush recent-campaigns">
+          <div className="panel-heading">
+            <h2>Recent campaigns</h2>
+            {scheduled > 0 && <Link className="scheduled-count" href="/campaigns?status=scheduled"><Icon name="calendar" size={15} />{num(scheduled)} scheduled</Link>}
+            <Link href="/campaigns" className="link">View all <Icon name="arrow" size={16} /></Link>
+          </div>
+          <CampaignTable rows={recent.map(toRow)} />
+        </section>
+      )}
+    </div>
   );
 }

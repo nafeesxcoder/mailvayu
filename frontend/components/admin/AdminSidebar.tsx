@@ -42,10 +42,6 @@ export function AdminSidebar({ name, waiting = 0 }: { name: string; waiting?: nu
         </button>
       </div>
       <div id="admin-menu" className={open ? "sidebar-body expanded" : "sidebar-body"}>
-        <div className="admin-status">
-          <span className="admin-pulse" aria-hidden="true" />
-          <div><b>mailvayu.com</b><small>Live · you control everything here</small></div>
-        </div>
         <nav aria-label="Admin">
           {groups.map(([title, items]) => [
             <h2 key={title}>{title}</h2>,

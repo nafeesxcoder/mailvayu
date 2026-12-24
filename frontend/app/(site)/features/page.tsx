@@ -16,16 +16,16 @@ const sections: { icon: IconName; title: string; points: string[] }[] = [
     "Passwords are encrypted and never shown again.",
   ] },
   { icon: "campaign", title: "Campaign builder", points: [
-    "Three steps: details, message, review.",
-    "Personalise with first name, last name and company, with a fallback when a detail is missing.",
-    "Preview on desktop and phone, and send yourself a test with a real contact’s details filled in.",
+    "Choose a sender and a contact list on one screen.",
+    "Write the subject and message, then attach files if needed.",
+    "Save a draft and find it again using the campaign filters.",
     "Send now or schedule for later. Pause, resume or cancel at any time.",
   ] },
   { icon: "contacts", title: "Contacts and lists", points: [
     "Import a CSV from Excel, Google Sheets or your CRM, up to 50,000 contacts at a time.",
     "Repeated and invalid addresses are caught and listed with their row numbers.",
     "Group contacts into lists, search, filter and edit them.",
-    "Each contact keeps a record of how they agreed to hear from you.",
+    "Each contact keeps a record of where it came from, such as the file it was imported from.",
   ] },
   { icon: "inbox", title: "One inbox for every reply", points: [
     "Replies from all your email IDs in one place, read from each mailbox over IMAP.",
@@ -37,7 +37,7 @@ const sections: { icon: IconName; title: string; points: string[] }[] = [
   { icon: "sent", title: "Sent folder and reports", points: [
     "Every email sent, with what happened to it: opened, clicked, replied, bounced or unsubscribed.",
     "Open any sent email to see exactly what that person received.",
-    "Campaign reports by email ID, and a dashboard for the last 30 days.",
+    "View campaign reports by email ID and switch between 7 and 30 days on the dashboard.",
   ] },
   { icon: "check", title: "Sending that protects your IDs", points: [
     "Emails are spaced through the day, never fired all at once.",
@@ -51,7 +51,7 @@ const sections: { icon: IconName; title: string; points: string[] }[] = [
     "One login works on one device at a time, so accounts aren’t shared.",
   ] },
   { icon: "billing", title: "Simple billing in rupees", points: [
-    `Try Pro for ${TRIAL_DAYS} days for ₹1 with ${PLANS.trial.maxAccounts} email IDs.`,
+    `Try MailVayu for ${TRIAL_DAYS} days for ₹1 with ${PLANS.trial.maxAccounts} email IDs.`,
     "Pay by card or UPI AutoPay through Razorpay. Change plan or cancel any time.",
     "Unlimited contacts and emails on every plan. Plans differ in how many email IDs you can connect.",
   ] },

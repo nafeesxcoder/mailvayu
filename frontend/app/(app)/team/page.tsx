@@ -16,11 +16,15 @@ export default async function Team({ searchParams }: PageProps<"/team">) {
   const manager = user.role !== "member";
   return (
     <>
-      <PageHead art="people" title="Team" text={`People who work in ${user.workspace.name}. Owners and admins manage the team, billing and settings; members run campaigns and the inbox.`} />
+      <PageHead title="Team" text={`Manage access to ${user.workspace.name}.`} />
       <Done text={done} />
-      {manager && <section className="panel"><InviteForm canInviteAdmins={user.role === "owner"} /></section>}
+      {manager && <section className="panel invite-panel">
+        <h2>Invite a teammate</h2>
+        <p className="fine">Members can manage contacts, campaigns and mailboxes. Admins can also manage the team, billing and settings.</p>
+        <InviteForm canInviteAdmins={user.role === "owner"} />
+      </section>}
       <section className="panel flush">
-        <h2>Members</h2>
+        <h2>Members ({people.length})</h2>
         <div className="table-wrap" tabIndex={0} role="region" aria-label="Members"><table className="records">
           <thead><tr><th>Person</th><th>Role</th><th>Joined</th><th><span className="sr">Actions</span></th></tr></thead>
           <tbody>{people.map((p) => (
@@ -38,7 +42,7 @@ export default async function Team({ searchParams }: PageProps<"/team">) {
       </section>
       {pending.length > 0 && (
         <section className="panel flush">
-          <h2>Invitations waiting</h2>
+          <h2>Invitations waiting ({pending.length})</h2>
           <div className="table-wrap"><table className="records">
             <thead><tr><th>Email</th><th>Role</th><th>Expires</th><th><span className="sr">Actions</span></th></tr></thead>
             <tbody>{pending.map((i) => (

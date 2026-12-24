@@ -1,10 +1,9 @@
-import { HeroStamp } from "@/components/HeroStamp";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { planUsage, PRESETS } from "@mailvanta/backend/accounts";
 import { oauthConfigured } from "@mailvanta/backend/oauth";
 import { AccountForm } from "@/components/accounts/AccountForm";
-import { Icon } from "@/components/Icon";
+import { PageHead } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
 
 export const metadata: Metadata = { title: "Connect email ID" };
@@ -15,8 +14,8 @@ export default async function NewAccount({ searchParams }: PageProps<"/accounts/
   const google = oauthConfigured("google"), microsoft = oauthConfigured("microsoft");
   return (
     <div className="narrow">
-      <header className="page-head"><div><HeroStamp art="contact" /><Link className="link back" href="/accounts"><Icon name="back" size={16} />Email accounts</Link><h1>Connect email ID</h1>
-        <p>Just the email address and its password. MailVayu finds the rest and checks the login before saving. Nothing is sent.</p></div></header>
+      <PageHead back={{ href: "/accounts", label: "Email accounts" }} title="Connect email ID"
+        text="Enter your email and password. MailVayu checks the connection before saving." />
       {usage.left === 0
         ? <section className="panel empty"><h2>Plan limit reached</h2><p>The {usage.plan.name} plan allows {usage.plan.maxAccounts} email IDs. Upgrade your plan to connect more.</p><Link className="btn outline" href="/accounts">Back to email accounts</Link></section>
         : <>

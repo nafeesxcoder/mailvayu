@@ -25,10 +25,10 @@ const steps: { icon: IconName; title: string; text: string; points: string[] }[]
     "Group people into lists for each campaign.",
     "Anyone who unsubscribed or bounced is skipped automatically.",
   ] },
-  { icon: "write", title: "Write your campaign", text: "Three short steps: details, message and review.", points: [
-    "Personalise with first name, last name and company, with a fallback when a detail is missing.",
-    "Preview on desktop and phone, then send yourself a test.",
-    "Send now or schedule it for later.",
+  { icon: "write", title: "Write your campaign", text: "Open Campaigns and choose New campaign.", points: [
+    "Choose the sender accounts and the contact list.",
+    "Add a subject, write the message and attach any files.",
+    "Save a draft, send now or pick a time with Send later.",
   ] },
   { icon: "campaign", title: "Send across all your IDs", text: "MailVayu splits the campaign between the email IDs you choose and spaces the emails through the day.", points: [
     "Each ID sends only up to its own daily limit.",

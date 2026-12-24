@@ -1,11 +1,9 @@
-import { HeroStamp } from "@/components/HeroStamp";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getContact, getLists } from "@mailvanta/backend/contacts";
 import { reasonLabel } from "@/components/contacts/ContactsNav";
 import { ConfirmButton, ContactForm } from "@/components/contacts/forms";
-import { Icon } from "@/components/Icon";
+import { PageHead } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
 import { blockContact, deleteContacts, unblockEmail } from "@/lib/contacts/actions";
 
@@ -20,7 +18,7 @@ export default async function EditContact({ params }: PageProps<"/contacts/[id]"
   const back = `/contacts/${contact.id}`;
   return (
     <div className="narrow">
-      <header className="page-head"><div><HeroStamp art="people" /><Link className="link back" href="/contacts"><Icon name="back" size={16} />Contacts</Link><h1>{[contact.firstName, contact.lastName].filter(Boolean).join(" ") || contact.email}</h1></div></header>
+      <PageHead back={{ href: "/contacts", label: "Contacts" }} title={[contact.firstName, contact.lastName].filter(Boolean).join(" ") || contact.email} />
       {contact.suppressed && <p className="notice bad">This contact won’t get any emails. Reason: {reasonLabel(contact.suppressed).toLowerCase()}.</p>}
       <ContactForm contact={contact} lists={lists} />
       <section className="panel danger-zone">

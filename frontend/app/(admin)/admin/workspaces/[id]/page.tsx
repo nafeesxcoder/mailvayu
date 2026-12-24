@@ -1,4 +1,3 @@
-import { HeroStamp } from "@/components/HeroStamp";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { notesFor, workspaceDetail } from "@mailvanta/backend/admin";
@@ -6,8 +5,7 @@ import { billingLabel, dateOnly, dateTime } from "@/components/admin/AdminNav";
 import { statusLabel } from "@/components/accounts/labels";
 import { ConfirmButton } from "@/components/contacts/forms";
 import { Done } from "@/components/contacts/ContactsNav";
-import { Icon } from "@/components/Icon";
-import { Badge, num, pct, Stats } from "@/components/ui";
+import { Badge, num, pct, Stats, PageHead } from "@/components/ui";
 import { adminTitle } from "@/lib/admin/title";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { addNote, blockUser, deleteWs, extendTrial, pauseEmailId, pauseWorkspace, giveFreePlan, removeFreePlan, transferOwner } from "@/lib/admin/actions";
@@ -26,8 +24,8 @@ export default async function WorkspaceAdmin({ params, searchParams }: PageProps
   const hidden = <><input type="hidden" name="id" value={ws.id} /><input type="hidden" name="back" value={back} /></>;
   return (
     <>
-      <header className="page-head"><div><HeroStamp art="about" /><Link className="link back" href="/admin/workspaces"><Icon name="back" size={16} />Workspaces</Link><h1>{ws.name}</h1>
-        <p><Badge>{ws.status === "paused" ? "Paused" : "Active"}</Badge> <span className="fine">{ws.plan[0].toUpperCase() + ws.plan.slice(1)} plan · {billingLabel[ws.billingStatus]} · created {dateOnly(ws.createdAt)}</span></p></div></header>
+      <PageHead back={{ href: "/admin/workspaces", label: "Workspaces" }} title={ws.name}
+        text={<><Badge>{ws.status === "paused" ? "Paused" : "Active"}</Badge> <span className="fine">{ws.plan[0].toUpperCase() + ws.plan.slice(1)} plan · {billingLabel[ws.billingStatus]} · created {dateOnly(ws.createdAt)}</span></>} />
       <Done text={done} />
       {ws.status === "paused" && <p className="notice bad">Paused: {ws.pausedReason}</p>}
       <Stats items={[["Sent, 30 days", num(s.sent)], ["Bounced", pct(s.bounced, s.sent)], ["Unsubscribed", pct(s.unsubscribed, s.sent)], ["Replied", pct(s.replied, s.sent)]]} />

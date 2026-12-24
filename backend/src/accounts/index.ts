@@ -6,7 +6,7 @@ import { ImapFlow } from "imapflow";
 import * as z from "zod";
 import { allow } from "../auth/rate-limit.ts";
 import { db } from "../db/index.ts";
-import { sendingAccounts, workspaces } from "../db/schema.ts";
+import { accountDaily, sendingAccounts, workspaces } from "../db/schema.ts";
 import { PLANS, type PlanId } from "../plans.ts";
 import { decrypt, encrypt } from "../secrets.ts";
 import { canSend, NEEDS_PLAN } from "../billing/index.ts";
@@ -92,6 +92,19 @@ export type Account = Awaited<ReturnType<typeof listAccounts>>[number];
 
 export async function listAccounts(workspaceId: string) {
   return db.select(publicColumns).from(sendingAccounts).where(eq(sendingAccounts.workspaceId, workspaceId)).orderBy(asc(sendingAccounts.createdAt));
+}
+
+/** The same daily slots the campaign worker reserves, including sends in progress. */
+export async function accountsWithUsage(workspaceId: string) {
+  const today = sql`(now() at time zone ${process.env.SEND_TIMEZONE || "Asia/Kolkata"})::date`;
+  return db.select({
+    id: sendingAccounts.id, email: sendingAccounts.email, fromName: sendingAccounts.fromName,
+    provider: sendingAccounts.provider, status: sendingAccounts.status, imapHost: sendingAccounts.imapHost,
+    lastError: sendingAccounts.lastError, dailyLimit: sendingAccounts.dailyLimit, todayLimit: publicColumns.todayLimit,
+    used: sql<number>`coalesce(${accountDaily.sent}, 0)`,
+  }).from(sendingAccounts)
+    .leftJoin(accountDaily, and(eq(accountDaily.accountId, sendingAccounts.id), eq(accountDaily.day, today)))
+    .where(eq(sendingAccounts.workspaceId, workspaceId)).orderBy(asc(sendingAccounts.createdAt));
 }
 
 export async function getAccount(workspaceId: string, id: string) {

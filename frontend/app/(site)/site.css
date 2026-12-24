@@ -42,10 +42,10 @@
     #def1ff;
 }
 .hero > .wrap {
-  min-height: clamp(516px, 41.65vw, 690px);
+  min-height: clamp(476px, 39vw, 650px);
   display: flex;
   align-items: center;
-  padding-block: 44px 78px;
+  padding-block: 44px 58px;
 }
 .hero-copy { width: 49%; }
 .eyebrow {
@@ -67,7 +67,7 @@
 .hero .btn, .closing .btn { min-height: 52px; padding-inline: 25px; font-size: 16px; border-radius: 12px; }
 
 .providers, .providers ul, .providers li { display: flex; align-items: center; }
-.providers { padding-block: 38px; gap: clamp(30px, 4.5vw, 72px); border-bottom: 1px solid var(--line); }
+.providers { padding-block: 30px; gap: clamp(30px, 4.5vw, 72px); border-bottom: 1px solid var(--line); }
 .providers p { font-weight: 600; font-size: 15px; color: var(--muted); }
 .providers ul { flex: 1; flex-wrap: wrap; gap: 24px; justify-content: space-between; }
 .providers li { font: 600 clamp(18px, 1.5vw, 23px)/1.2 "Segoe UI", system-ui, sans-serif; letter-spacing: -.04em; gap: 9px; color: #455067; }
@@ -149,7 +149,7 @@
 }
 @media (max-width: 820px) {
   .hero { background: #e9f6ff; position: relative; }
-  .hero > .wrap { display: block; padding-block: 48px 0; min-height: auto; text-align: center; }
+  .hero > .wrap { display: block; padding-block: 34px 0; min-height: auto; text-align: center; }
   .hero::after {
     content: "";
     display: block;
@@ -172,10 +172,15 @@
   .site-foot h2 { margin-bottom: 6px; }
   .site-foot nav a { min-height: 41px; }
   .eyebrow { font-size: 12px; }
+  .features, .home-plans, .how, .site .home-faq { padding-block: 44px; }
+  .site .hero .row { margin-top: 22px; }
+  .site .hero h1 { margin-block: 14px; }
+  .site .providers { padding-block: 22px; }
+  .site .providers ul { row-gap: 15px; }
   .hero-copy > p:not(.eyebrow) { font-size: 16px; max-width: 37ch; }
   .hero .row { gap: 10px; }
   .hero .btn { padding-inline: 16px; font-size: 14px; }
-  .hero::after { height: 71vw; background-size: auto, 178% auto; }
+  .hero::after { height: 56vw; background-size: auto, 160% auto; }
   .providers ul { gap: 20px 24px; }
   .providers li { font-size: 16px; gap: 6px; }
   .feature-grid { grid-template-columns: 1fr; margin-top: 36px; }

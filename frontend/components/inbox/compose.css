@@ -1,0 +1,156 @@
+/* The full-page composer, separate from the floating single-mailbox window. */
+.inbox-compose {
+  --inset: clamp(20px, 2.15vw, 32px);
+  --label: 74px;
+  display: flex;
+  flex-direction: column;
+  min-height: clamp(440px, calc(100dvh - 160px), 820px);
+  border-radius: inherit;
+  overflow: clip;
+}
+.inbox-compose > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px var(--inset);
+  border-bottom: 1px solid #dfe8f6;
+  background: linear-gradient(110deg, #edf4ff, #f8fbff 72%);
+}
+.inbox-compose h1 { display: flex; gap: 12px; align-items: center; font-size: 21px; letter-spacing: -.035em; }
+.inbox-compose h1 span {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: white;
+  color: var(--blue);
+  border: 1px solid #d5e3fd;
+  border-radius: 11px;
+  box-shadow: 0 2px 4px #1e50b50c;
+}
+.compose-from, .compose-field label { font-size: 13.5px; font-weight: 660; color: #475b78; }
+.compose-from { display: flex; align-items: center; min-width: 0; max-width: 56%; gap: 12px; white-space: nowrap; }
+.compose-from > span { position: relative; display: flex; align-items: center; min-width: 0; }
+.compose-from b {
+  position: absolute;
+  left: 9px;
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: #e4edff;
+  color: var(--blue-dark);
+  font-size: 12px;
+  pointer-events: none;
+}
+.compose-from select {
+  min-height: 42px;
+  max-width: 100%;
+  padding-left: 43px;
+  border: 1px solid #d6e1f1;
+  border-radius: 12px;
+  background-color: white;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 630;
+  box-shadow: 0 1px 3px #1e366309;
+}
+.compose-from select:hover { border-color: #96b3ef; }
+.compose-from select:focus-visible { outline: 3px solid #dbe8ff; border-color: var(--blue); }
+.compose-fields { padding-inline: var(--inset); }
+.compose-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+  border-bottom: 1px solid var(--line);
+}
+.compose-field label { flex: 0 0 var(--label); cursor: text; }
+.compose-field input { flex: 1; width: 100%; min-height: 46px; border: none; background: transparent; padding: 0; font-size: 15px; }
+.compose-emails { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.compose-emails input, .compose-preview { grid-area: 1 / 1; }
+.compose-emails input:not(:focus):valid:has(+ .compose-preview) { opacity: 0; }
+.compose-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-block: 8px; pointer-events: none; }
+.compose-emails input:is(:focus,:invalid) + .compose-preview { display: none; }
+.compose-preview span { background: #eff5ff; color: #264674; border: 1px solid #dce8fb; border-radius: 9px; padding: 4px 9px; font-size: 13px; font-weight: 590; }
+.compose-field:has(input:focus) { border-color: var(--blue); box-shadow: 0 1px 0 var(--blue); }
+.compose-field:has(input:focus) label { color: var(--blue-dark); }
+.compose-field input:focus { outline: none; }
+.compose-field small { font-size: 12px; color: var(--muted); margin-right: 8px; }
+.compose-field:not(:focus-within) small { display: none; }
+.compose-copy-actions { display: flex; gap: 7px; }
+.compose-copy-actions:empty { display: none; }
+.compose-field button {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 32px;
+  padding-inline: 9px;
+  border: 1px solid #e1e8f4;
+  border-radius: 8px;
+  background-color: #f6f9fe;
+  color: #405579;
+  font-weight: 650;
+  font-size: 13px;
+}
+.compose-field button:hover { background: var(--blue-tint); border-color: #c7d9ff; color: var(--blue-dark); }
+.inbox-compose textarea {
+  flex: 1 0 auto;
+  min-height: 162px;
+  margin: 8px;
+  resize: vertical;
+  border: 0;
+  padding: 10px calc(var(--inset) - 8px);
+  background: white;
+  font-size: 15px;
+  line-height: 1.7;
+}
+.inbox-compose textarea:focus-visible { outline: 2px solid #a8c6ff; outline-offset: 0; border-radius: 9px; }
+.inbox-compose ::placeholder { color: #718199; opacity: 1; font-weight: 450; }
+.inbox-compose .notice { margin: 14px var(--inset) 0; }
+.compose-field:has([aria-invalid=true]) { border-bottom-color: #bc3749; }
+.compose-error { display: block; color: #b42338; font-size: 13px; margin: 5px 0; }
+.inbox-compose > .compose-error { margin: 8px var(--inset); }
+.inbox-compose .compose-foot {
+  border-top: 1px solid var(--line);
+  background: #fafcff;
+  padding: 17px var(--inset);
+}
+.inbox-compose .compose-foot .btn { min-height: 44px; padding-inline: 18px; font-size: 14px; }
+.inbox-compose .compose-foot .attach-btn { background: white; color: #33496b; font-weight: 640; }
+.inbox-compose .compose-foot .attach-btn:hover { color: var(--blue-dark); background: var(--blue-tint); }
+.inbox-compose .attachment-limit { margin-left: auto; color: var(--muted); font-size: 12px; }
+@media (max-width: 980px) {
+  .inbox-compose { min-height: clamp(420px, calc(100dvh - 224px), 760px); }
+}
+@media (max-width: 720px) {
+  .compose-field small { display: none; }
+}
+@media (max-width: 640px) {
+  .inbox-compose { --inset: 16px; --label: 58px; min-height: max(420px, calc(100dvh - 202px)); }
+  .inbox-compose > header { align-items: stretch; flex-direction: column; padding-block: 14px; gap: 12px; }
+  .inbox-compose h1 { font-size: 19px; gap: 9px; }
+  .inbox-compose h1 span { width: 32px; height: 32px; }
+  .compose-from { max-width: none; gap: 8px; }
+  .compose-from > span { flex: 1; }
+  .compose-from select { width: 100%; }
+  .compose-field { min-height: 54px; gap: 6px; }
+  .compose-field button { min-height: 36px; padding-inline: 7px; }
+  .compose-field input, .inbox-compose textarea { font-size: 16px; }
+  .inbox-compose .compose-foot { padding-block: 13px; gap: 8px; }
+  .inbox-compose .compose-foot .btn { padding-inline: 8px; font-size: 13px; }
+  .inbox-compose .attachment-limit { display: none; }
+}
+@media (max-width: 460px) {
+  .inbox-compose { position: relative; }
+  .compose-copy-actions { position: absolute; right: var(--inset); top: 12px; }
+  .compose-copy-actions button { background-color: white; }
+}
+@media (max-width: 380px) {
+  .inbox-compose { --inset: 12px; }
+  .compose-from b { display: none; }
+  .compose-from select { padding-left: 10px; font-size: 13px; }
+  .compose-field input::placeholder { font-size: 14px; }
+}

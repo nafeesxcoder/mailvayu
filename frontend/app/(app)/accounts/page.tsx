@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { listAccounts, planUsage, PRESETS } from "@mailvanta/backend/accounts";
+import { accountsWithUsage, planUsage, PRESETS } from "@mailvanta/backend/accounts";
 import { Done } from "@/components/contacts/ContactsNav";
 import { Icon } from "@/components/Icon";
 import { Badge, EmptyArt, PageHead } from "@/components/ui";
@@ -11,13 +11,13 @@ export const metadata: Metadata = { title: "Email accounts" };
 
 export default async function Accounts({ searchParams }: PageProps<"/accounts">) {
   const { workspace } = await requireUser();
-  const [accounts, usage, { done }] = await Promise.all([listAccounts(workspace.id), planUsage(workspace.id), searchParams]);
+  const [accounts, usage, { done }] = await Promise.all([accountsWithUsage(workspace.id), planUsage(workspace.id), searchParams]);
   const full = usage.left === 0;
   const totalDaily = accounts.filter((a) => a.status === "active").reduce((t, a) => t + a.todayLimit, 0);
 
   return (
     <>
-      <PageHead art="contact" title="Email accounts" text="The email IDs MailVayu sends from. Campaigns are shared between the connected ones."
+      <PageHead title="Email accounts" text="Connect senders, check daily limits and manage mailbox access."
         action={full ? <span className="fine">Plan limit reached</span> : accounts.length > 0 && <Link className="btn" href="/accounts/new"><Icon name="plus" />Connect email ID</Link>} />
       <Done text={done} />
       <section className="panel usage">
@@ -41,7 +41,10 @@ export default async function Accounts({ searchParams }: PageProps<"/accounts">)
             <section className="panel" key={a.id}>
               <div className="between"><h2><Icon name="account" size={20} /> <Link className="row-link" href={`/accounts/${a.id}`}>{a.email}</Link></h2><Badge>{statusLabel[a.status]}</Badge></div>
               <p>{a.fromName} · {PRESETS[a.provider].label}</p>
-              <progress value={0} max={a.todayLimit} aria-label={`Daily limit used by ${a.email}`} />
+              <div className="account-limit">
+                <div className="between"><span>Today’s usage</span><b>{a.used.toLocaleString("en-US")} / {a.todayLimit.toLocaleString("en-US")}</b></div>
+                <progress value={Math.min(a.used, a.todayLimit)} max={a.todayLimit} aria-label={`Daily limit used by ${a.email}`} />
+              </div>
               <p className="fine">{a.status === "error" ? a.lastError : `${a.todayLimit < a.dailyLimit ? `Warming up: ${a.todayLimit.toLocaleString("en-US")} a day now, ${a.dailyLimit.toLocaleString("en-US")} after two weeks` : `Up to ${a.dailyLimit.toLocaleString("en-US")} a day`}${a.imapHost ? " · replies on" : " · sending only"}`}</p>
               <div className="row"><Link className="link" href={`/accounts/${a.id}`}>Manage <Icon name="arrow" size={16} /></Link>{a.imapHost && <Link className="link" href={`/mail/${a.id}`}><Icon name="mailbox" size={16} />Open mailbox</Link>}</div>
             </section>

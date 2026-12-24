@@ -16,7 +16,7 @@ export default async function Suppressed({ searchParams }: PageProps<"/contacts/
   const rows = await getSuppressions(workspace.id, search);
   return (
     <>
-      <PageHead art="people" title="Contacts" text="These addresses never get campaigns from this workspace, even if they’re imported again." />
+      <PageHead title="Contacts" text="Campaigns skip these addresses, even after a new import." />
       <ContactsNav current="/contacts/suppressed" />
       <section className="panel"><BlockForm /></section>
       <form className="toolbar" role="search">

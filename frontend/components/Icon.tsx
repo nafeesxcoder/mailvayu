@@ -16,6 +16,7 @@ const paths = {
   back: "M15 5l-7 7 7 7",
   arrow: "M4 12h16m-7-7 7 7-7 7",
   menu: "M3 6h18M3 12h18M3 18h18",
+  sidebar: "M5 3.5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM9 4v16",
   close: "M6 6l12 12M6 18 18 6",
   exit: "M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m-1-8h12m-5-5 5 5-5 5",
   workspace: "M3 21h18M5 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16m0-12h3v12M9 7h.5m3 0h.5M9 11h.5m3 0h.5M10 21v-5h2v5",

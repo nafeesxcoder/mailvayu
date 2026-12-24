@@ -12,9 +12,9 @@ const features = [
 ] as const;
 
 const steps = [
-  ["Choose your audience", "Name your campaign, select a contact list and pick the accounts to send from."],
-  ["Write a personal message", "Add details like the recipient’s first name, then preview your email on desktop and mobile."],
-  ["Review and send", "Send a test, then launch now or schedule for later. Each email includes your postal address and an unsubscribe link."],
+  ["Choose your audience", "Select a contact list and choose which email accounts to send from."],
+  ["Write your email", "Add a subject, write your message and attach any files you want to share."],
+  ["Review and send", "Send now or choose Send later to schedule your campaign. Each email includes your postal address and an unsubscribe link."],
 ];
 
 export default function Home() {

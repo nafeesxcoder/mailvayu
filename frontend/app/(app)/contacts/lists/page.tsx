@@ -14,7 +14,7 @@ export default async function Lists({ searchParams }: PageProps<"/contacts/lists
   const [lists, { done }] = await Promise.all([getLists(workspace.id), searchParams]);
   return (
     <>
-      <PageHead art="people" title="Contacts" text="Group contacts into lists, then send a campaign to a list." />
+      <PageHead title="Contacts" text="Organize recipients into lists for your campaigns." />
       <ContactsNav current="/contacts/lists" />
       <Done text={done} />
       <section className="panel"><NewListForm /></section>

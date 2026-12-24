@@ -19,7 +19,7 @@ export default async function Users({ searchParams }: PageProps<"/admin/users">)
   const back = `/admin/users?${new URLSearchParams({ ...(q && { q }), page: String(page) })}`;
   return (
     <>
-      <PageHead art="people" title="Admin" text="Everyone with a MailVayu account." />
+      <PageHead title="Users" text="Find an account and manage access to MailVayu." />
       <Done text={sp.done} />
       <div className="between">
         <nav className="chips" aria-label="Filter">{([["", "All"], ["new", "New this week"], ["unconfirmed", "Unconfirmed"], ["blocked", "Blocked"], ["admins", "Admins"]] as const).map(([f, label]) => <Link key={f} href={`/admin/users${f ? `?f=${f}` : ""}`} aria-current={f === filter ? "page" : undefined}>{label}</Link>)}</nav>

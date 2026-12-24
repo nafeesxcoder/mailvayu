@@ -1,12 +1,10 @@
-import { HeroStamp } from "@/components/HeroStamp";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { userDetail } from "@mailvanta/backend/admin";
 import { billingLabel, dateOnly, dateTime } from "@/components/admin/AdminNav";
 import { ConfirmButton } from "@/components/contacts/forms";
 import { Done } from "@/components/contacts/ContactsNav";
-import { Icon } from "@/components/Icon";
-import { Badge, num } from "@/components/ui";
+import { Badge, num, PageHead } from "@/components/ui";
 import { adminTitle } from "@/lib/admin/title";
 import { requirePlatformAdmin } from "@/lib/auth/session";
 import { addNote, blockUser, confirmUserEmail, deleteUser, giveFreePlan, logoutUser, makeAdmin, removeFreePlan, sendReset } from "@/lib/admin/actions";
@@ -25,8 +23,8 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
   const hidden = <><input type="hidden" name="id" value={u.id} /><input type="hidden" name="back" value={back} /></>;
   return (
     <>
-      <header className="page-head"><div><HeroStamp art="people" /><Link className="link back" href="/admin/users"><Icon name="back" size={16} />Users</Link><h1>{u.name}</h1>
-        <p><span className="fine">{u.email}</span> {u.disabledAt ? <Badge>Blocked</Badge> : u.confirmed ? <Badge>Active</Badge> : <Badge>Unconfirmed</Badge>} {u.isPlatformAdmin && <Badge>Admin</Badge>}</p></div></header>
+      <PageHead back={{ href: "/admin/users", label: "Users" }} title={u.name}
+        text={<><span className="fine">{u.email}</span> {u.disabledAt ? <Badge>Blocked</Badge> : u.confirmed ? <Badge>Active</Badge> : <Badge>Unconfirmed</Badge>} {u.isPlatformAdmin && <Badge>Admin</Badge>}</>} />
       <Done text={done} />
 
       <div className="cols">

@@ -9,7 +9,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const user = await requirePlatformAdmin();
   const waiting = await messagesWaiting(user).catch(() => 0);
   return (
-    <div className="shell">
+    <div className="shell admin-shell">
       <AdminSidebar name={user.name} waiting={waiting} />
       <main className="content">{children}</main>
     </div>

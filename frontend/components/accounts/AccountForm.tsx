@@ -58,7 +58,7 @@ export function AccountForm({ presets, account, dailyCap, defaultName }: { prese
       {account?.authType === "oauth" ? <p className="notice">Connected by signing in with {account.provider === "microsoft" ? "Microsoft" : "Google"}. <a className="link" href={`/api/oauth/${account.provider === "microsoft" ? "microsoft" : "google"}/start?hint=${encodeURIComponent(account.email)}`}>Sign in again</a> if it stops working.</p> : <div className="field">
         <label htmlFor="password">{help ? "App Password" : "Password"}</label>
         <div className="password">
-          <input id="password" name="password" type={shown ? "text" : "password"} maxLength={500} autoComplete="new-password" required={!account} placeholder={account ? "Leave empty to keep the saved password" : help ? "e.g. abcd efgh ijkl mnop" : undefined} {...invalid(state, "password")} />
+          <input id="password" name="password" type={shown ? "text" : "password"} maxLength={500} autoComplete="new-password" required={!account} placeholder={account ? "Keep current password" : help ? "e.g. abcd efgh ijkl mnop" : undefined} {...invalid(state, "password")} />
           <button type="button" aria-label={shown ? "Hide password" : "Show password"} onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</button>
         </div>
         <Problem state={state} name="password" />
@@ -66,8 +66,8 @@ export function AccountForm({ presets, account, dailyCap, defaultName }: { prese
       </div>}
       {help && !account && <p className="notice">{help.text} <a className="link" href={help.link} target="_blank" rel="noopener noreferrer">{help.label}</a></p>}
 
-      <details className="advanced" open={Boolean(account) || custom || advancedProblem || undefined}>
-        <summary>Advanced settings <span className="fine">(optional: filled in for you)</span></summary>
+      <details className="advanced" open={custom || advancedProblem || undefined}>
+        <summary>Advanced settings</summary>
         <div className="form">
           <label>Sender name<input name="fromName" maxLength={80} placeholder={email.includes("@") ? `Automatic: ${senderName(email, defaultName)}` : "Automatic: from the address or your name"} defaultValue={v("fromName") ?? account?.fromName} {...invalid(state, "fromName")} /><Problem state={state} name="fromName" /><small>What people see in their inbox. Leave empty to use the name shown.</small></label>
           <label>Where is this email hosted?

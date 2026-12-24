@@ -32,8 +32,8 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
   }[s.status];
 
   return (
-    <div className="narrow wide-ish">
-      <PageHead art="pricing" title="Billing" text="Your plan and payments. Prices are per month." />
+    <div className="billing-page">
+      <PageHead title="Billing" text="Check your subscription and compare monthly plans." />
       <Done text={done} />
       {typeof problem === "string" && problem.length < 300 && <p className="notice bad" role="alert">{problem}</p>}
       {!s.configured && <p className="notice">Online payments aren’t switched on yet. MailVayu support can set up your plan.</p>}
@@ -53,6 +53,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
         </section>
       )}
 
+      <h2 className="section-title">Monthly plans</h2>
       <div className="plans compact-plans">
         {PAID_PLANS.map((p) => {
           const mine = live && s.plan === p.id;

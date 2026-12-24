@@ -9,6 +9,7 @@
   --radius: 16px;
   --shadow: 0 2px 4px #172c5505, 0 5px 16px #172c5504;
   --input-border: #cbd5e3;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235b6b83' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 9 7 7 7-7'/%3E%3C/svg%3E");
 }
 * { box-sizing: border-box; margin: 0; }
 body {
@@ -143,6 +144,17 @@ button.link:disabled { cursor: wait; color: var(--muted); text-decoration: none;
   font-weight: 500;
   color: var(--text);
 }
+:is(.form, .toolbar, .inline-form, .mail-app, td form.row) select:not([multiple], .to-pick select, [size]) {
+  appearance: none;
+  padding-inline-end: 40px;
+  text-overflow: ellipsis;
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right 13px center;
+}
+@media (forced-colors: active) {
+  :is(.form, .toolbar, .inline-form, .mail-app, td form.row) select:not([multiple], .to-pick select, [size]) { appearance: auto; padding-inline-end: 5px; }
+}
 .form textarea { resize: vertical; min-height: 100px; }
 .form input[type=file] { cursor: pointer; padding: 20px; border: 1px dashed #93abe0; background: #f7faff; }
 .form input::file-selector-button { background: white; border: 1px solid #c8d6e9; color: var(--blue-dark); padding: 8px 14px; border-radius: 10px; box-shadow: var(--shadow); font: inherit; font-weight: 700; margin-right: 12px; cursor: pointer; }
@@ -151,7 +163,7 @@ button.link:disabled { cursor: wait; color: var(--muted); text-decoration: none;
 :is(.form, .toolbar, .inline-form, td) :is(input, select, textarea):hover { border-color: #9aacc6; }
 :is(.form, .toolbar, .inline-form, td) :is(input, select, textarea):focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px #245fea20; }
 :is(.form, .inline-form) [aria-invalid=true] { border-color: #d45668; }
-.form :is(input, select, textarea):disabled { background: var(--bg); color: var(--muted); cursor: not-allowed; }
+.form :is(input, select, textarea):disabled { background-color: var(--bg); color: var(--muted); cursor: not-allowed; }
 ::placeholder { color: #65758d; opacity: 1; }
 .pair, .trio { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .trio { grid-template-columns: 2fr 1fr 1fr; }
@@ -214,7 +226,10 @@ button.link:disabled { cursor: wait; color: var(--muted); text-decoration: none;
 .missing { background: #edf7ff url("/brand/heroes/sky.webp") center bottom / cover; gap: 16px; padding: 30px 20px; text-align: center; overflow-wrap: anywhere; }
 .missing .mail-stamp { width: min(240px, 62vw); transform: rotate(4deg); border-width: 10px; margin-block: 20px; }
 .missing h1 { max-width: 26ch; font-size: clamp(28px, 3vw, 42px); }
-.missing > p { max-width: 55ch; }
+.missing > p { max-width: 55ch; text-wrap: pretty; }
+.missing .notice { background-color: #ffffffdf; }
+.missing .row { gap: 10px; }
+.missing .form { width: min(420px, 100%); border-radius: 16px; background: white; border: 1px solid var(--line); box-shadow: var(--shadow); padding: 24px; text-align: left; }
 .missing > p:not(.notice) { color: var(--muted); }
 .missing .row { justify-content: center; }
 .loader { min-height: 70dvh; }
@@ -231,9 +246,9 @@ button.link:disabled { cursor: wait; color: var(--muted); text-decoration: none;
     display: flex;
     align-items: center;
     width: 100%;
-    min-height: clamp(102px, 31vw, 146px);
-    padding: 6%;
-    background: #eaf6ff url("/brand/flight.webp") center / cover;
+    min-height: clamp(70px, 20vw, 92px);
+    padding: 4%;
+    background: #eaf6ff url("/brand/heroes/sky.webp") center / cover;
     border-radius: var(--radius);
   }
   .auth-brand a { width: 50%; }
@@ -243,7 +258,7 @@ button.link:disabled { cursor: wait; color: var(--muted); text-decoration: none;
   .pair { grid-template-columns: minmax(0, 1fr); }
   .trio { grid-template-columns: 1fr 1fr; }
   .trio label:first-child { grid-column: 1 / -1; }
-  .auth main .form { padding-block: 44px; }
+  .auth main .form { padding-block: 30px; }
   .form :is(input, select, textarea), .toolbar :is(input, select), .inline-form :is(input, select), .auth .form input { font-size: 16px; }
   .inline-form .narrow-field { flex-grow: 1; }
 }

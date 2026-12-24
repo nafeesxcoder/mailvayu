@@ -17,7 +17,24 @@
 .auth-foot a:hover { color: var(--blue-dark); }
 
 @media (max-width: 920px) {
-  .auth .auth-brand { width: 100%; }
-  .auth-foot { width: 100%; padding-inline: 4px; margin-bottom: calc(48px + env(safe-area-inset-bottom)); }
+  .auth .auth-brand { width: 100%; gap: 8px; }
+  .auth .auth-brand > a:first-child { flex: 1; min-width: 0; max-width: 164px; }
+  .auth .auth-brand .auth-back { background: #ffffffdd; font-size: 13px; }
+  .auth main .form { margin-block: auto; padding-block: 36px; }
+  .auth .form h1 { font-size: 28px; }
+  .auth-foot { width: 100%; padding-inline: 4px; margin-bottom: calc(12px + env(safe-area-inset-bottom)); flex-wrap: wrap; row-gap: 6px; }
 }
 @media (max-width: 420px) { .auth-back { font-size: 13px; padding-inline: 8px 12px; } }
+@media (max-width: 380px) {
+  .auth { padding: 14px; }
+  .auth .auth-brand .auth-back { padding-inline: 6px 10px; font-size: 12px; }
+  .auth .form h1 { font-size: 26px; }
+  .auth .auth-foot { font-size: 12px; }
+  .auth-foot nav { gap: 10px; }
+}
+@media (max-height: 760px) {
+  .auth main .form { padding-block: 26px; gap: 15px; }
+  .auth main .form > header { margin-bottom: 2px; }
+  .auth main .form > header p { margin-top: 6px; }
+  .auth .auth-foot { padding-top: 12px; }
+}

@@ -13,15 +13,15 @@ export default function Pricing() {
   return (
     <section className="pricing">
       <PageHero art="pricing" label="Pricing" title={<>Choose <span>your plan</span></>}>
-        Pick a plan by how many email IDs you have. Connect any email: Gmail, Outlook, Yahoo or your business email. Unlimited contacts on every plan, monthly, no hidden charges.
+        Choose by the number of email accounts you need. Every monthly plan includes unlimited contacts.
       </PageHero>
       <div className="wrap">
         <div className="plans">
           {PAID_PLANS.map((p) => {
             const featured = p.id === FEATURED_PLAN;
             return (
-              <section key={p.id} className={`plan${featured ? " featured" : ""}${p.id === TRIAL_PLAN ? " has-trial" : ""}`}>
-                <div className="between"><h2>{p.name}</h2>{p.id === TRIAL_PLAN && <span className="trial-tag">₹1 trial<small>7 days</small></span>}</div>
+              <section key={p.id} className={featured ? "plan featured" : "plan"}>
+                <div className="between"><h2>{p.name}</h2>{p.id === TRIAL_PLAN && <span className="trial-tag">₹1 for {TRIAL_DAYS} days</span>}</div>
                 <p>{p.blurb}</p>
                 <p className="price"><b>{inr(p.monthly)}</b> / month</p>
                 <Link className={featured ? "btn" : "btn outline"} href="/register">Choose {p.name}<Icon name="sent" size={17} /></Link>

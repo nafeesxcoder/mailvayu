@@ -15,16 +15,16 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
   const workerOk = o.workerAt && Date.now() - new Date(o.workerAt).getTime() < 5 * 60_000;
   return (
     <>
-      <PageHead art="privacy" title="Admin" text="Everything happening on MailVayu." />
+      <PageHead title="Overview" text="Everything happening on MailVayu." />
       <Done text={done} />
       {o.messagesWaiting > 0 && <p className="notice"><Link href="/admin/messages">{o.messagesWaiting} website {o.messagesWaiting === 1 ? "message is" : "messages are"} waiting for a reply.</Link></p>}
       {!workerOk && <p className="notice bad">The sending worker hasn’t run {o.workerAt ? `since ${dateTime(o.workerAt)}` : "yet"}. Campaigns and inbox reading are stopped until it runs (npm run worker).</p>}
       <h2 className="section-title">Business</h2>
-      <Stats items={[["Monthly revenue (paying)", inr(o.mrr)], ["Paying workspaces", num(o.workspaces.active)], ["In trial", num(o.workspaces.trialing)], ["Payment failed", num(o.workspaces.pastDue)]]} />
-      <Stats items={[["Users", num(o.users.total)], ["New this week", num(o.users.newWeek)], ["Workspaces", num(o.workspaces.total)], ["Paused workspaces", num(o.workspaces.paused)]]} />
+      <Stats items={[["Monthly revenue", inr(o.mrr)], ["Paying workspaces", num(o.workspaces.active)], ["In trial", num(o.workspaces.trialing)], ["Payment failed", num(o.workspaces.pastDue)]]} />
+      <Stats compact items={[["Users", num(o.users.total)], ["New this week", num(o.users.newWeek)], ["Workspaces", num(o.workspaces.total)], ["Paused workspaces", num(o.workspaces.paused)]]} />
       <h2 className="section-title">Sending</h2>
       <Stats items={[["Sent, last 24 hours", num(o.sends.today)], ["Sent, last 30 days", num(o.sends.month)], ["Waiting to send", num(o.queue)], ["Campaigns sending", num(o.campaigns.sending)]]} />
-      <Stats items={[["Bounce rate, 30 days", pct(o.sends.bounced, o.sends.month)], ["Unsubscribe rate", pct(o.sends.unsubscribed, o.sends.month)], ["Reply rate", pct(o.sends.replied, o.sends.month)], ["Email IDs needing attention", num(o.accounts.error ?? 0)]]} />
+      <Stats compact items={[["Bounce rate, 30 days", pct(o.sends.bounced, o.sends.month)], ["Unsubscribe rate", pct(o.sends.unsubscribed, o.sends.month)], ["Reply rate", pct(o.sends.replied, o.sends.month)], ["Account issues", num(o.accounts.error ?? 0)]]} />
       <div className="cols">
         <section className="panel flush"><h2>Workspaces to check</h2>
           {o.flagged.length ? <div className="table-wrap"><table className="compact records"><thead><tr><th>Workspace</th><th className="n">Sent</th><th className="n">Bounced</th><th className="n">Unsubscribed</th></tr></thead>
