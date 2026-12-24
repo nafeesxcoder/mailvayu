@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import { attachCampaignFiles, launchCampaign, removeCampaignFile, saveCampaign, type ActionState } from "@/lib/campaigns/actions";
 import { PageHead } from "./ui";
 import { Icon } from "./Icon";
@@ -22,6 +22,8 @@ type Props = {
   lists: { id: string; name: string; size: number }[];
   files?: FileInfo[];
   postalAddress: string;
+  /** Buttons for the page header, such as a scheduled campaign's "Move back to draft". */
+  actions?: ReactNode;
 };
 
 const MAX_FILES = 10;
@@ -33,7 +35,7 @@ const num = (n: number) => n.toLocaleString("en-US");
  * Writing a campaign on one screen, like Gmail's compose: which email IDs it goes from, which list it goes to,
  * the subject, the message and attachments. Send now or schedule it.
  */
-export function Builder({ id, initial, status, scheduledAt, senders, lists, files: savedFiles = [], postalAddress }: Props) {
+export function Builder({ id, initial, status, scheduledAt, senders, lists, files: savedFiles = [], postalAddress, actions }: Props) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(initial ?? {
     name: "", listId: lists[0]?.id ?? "", accountIds: senders.map((s) => s.id), subject: "", heading: "", body: "",
@@ -99,7 +101,7 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
     <>
       <PageHead back={{ href: "/campaigns", label: "Campaigns" }}
         title={status === "scheduled" ? "Scheduled campaign" : savedId ? "Edit campaign" : "New campaign"}
-        action={<span className="fine" role="status">{pending ? "Saving…" : result.done === "Draft saved." ? "Draft saved" : ""}</span>} />
+        action={<div className="row"><span className="fine" role="status">{pending ? "Saving…" : result.done === "Draft saved." ? "Draft saved" : ""}</span>{actions}</div>} />
       {status === "scheduled" && scheduledAt && <p className="notice">Scheduled for {new Date(scheduledAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}. Changes you save here are used when it sends.</p>}
       {!postalAddress && <p className="notice">Add your company’s postal address in <Link className="link" href="/settings">Settings</Link> before sending. The law requires it at the bottom of every marketing email.</p>}
 

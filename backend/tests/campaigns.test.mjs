@@ -213,9 +213,9 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.equal((await C.launch(s.ws, saved.id, null)).done, "Campaign is sending.");
     await drain();
     const m = await t.until(() => to("p1@x11.test")[0], "campaign email");
-    assert.match(m.html, /^<div dir="ltr">Hi Asha,<br><br>Are you the right person to talk to about your website\?<br><br>Thanks,<br>Rahul<\/div>/, "lines, the way Gmail writes them");
+    assert.match(m.html, /^<div style="font-family:Arial,Helvetica,sans-serif">\n<div dir="ltr">Hi Asha,<br><br>Are you the right person to talk to about your website\?<br><br>Thanks,<br>Rahul<\/div>/, "lines, the way Gmail writes them, in one plain font");
     assert.doesNotMatch(m.html, /<img|\/api\/t\//, "no hidden picture and no tracked links");
-    assert.doesNotMatch(m.html, /font-family|max-width|<p |<table|<!doctype/i, "no page layout");
+    assert.doesNotMatch(m.html, /max-width|<p |<table|<!doctype/i, "no page layout");
     // What the law and Gmail ask for stays in every email.
     assert.match(m.html, /12 MG Road[\s\S]*Unsubscribe/);
     assert.match(m.listUnsubscribe, /\/api\/unsubscribe\//);
@@ -223,6 +223,25 @@ describe("campaigns", { concurrency: 1 }, () => {
     // Opens and clicks weren't tracked, so they read Off rather than 0%.
     assert.match(clean(await s.b.go(`/campaigns/${saved.id}`)), /Opened[\s\S]*?>Off<[\s\S]*?Clicked[\s\S]*?>Off</);
     assert.match(clean(await s.b.go("/campaigns")), /data-label="Opened">Off<\/td><td class="n" data-label="Clicked">Off</);
+    const dashboard = clean(await s.b.go("/dashboard"));
+    assert.match(dashboard, /Opened<\/dt><dd>Off/, "the dashboard chart says Off too");
+    assert.match(dashboard, /Clicked<\/dt><dd>Off/);
+  });
+
+  test("a scheduled campaign paused by the MailVayu team resumes as scheduled, and then sends", async () => {
+    const s = await setup({ people: ["k1@x13.test"] });
+    const saved = await C.saveDraft(s.ws, null, draft(s, { heading: "", buttonText: "", buttonUrl: "" }));
+    await C.launch(s.ws, saved.id, new Date(Date.now() + 86_400_000).toISOString());
+    // The owner console's Pause works on scheduled campaigns too.
+    await q("update campaigns set status = 'paused' where id = $1", [saved.id]);
+    assert.equal((await C.changeStatus(s.ws, saved.id, "resume")).done, "Resumed. It starts at its scheduled time.");
+    assert.equal(await status(saved.id), "scheduled", "not finished with nobody sent");
+    // Paused again and resumed after its time: it starts at once and sends.
+    await q("update campaigns set status = 'paused', scheduled_at = now() - interval '1 minute' where id = $1", [saved.id]);
+    assert.equal((await C.changeStatus(s.ws, saved.id, "resume")).done, "Sending resumed.");
+    await drain();
+    assert.equal(to("k1@x13.test").length, 1);
+    assert.equal(await status(saved.id), "completed");
   });
 
   test("drafts have an Edit button; a finished campaign can be sent again as a new draft", async () => {

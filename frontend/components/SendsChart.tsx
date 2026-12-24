@@ -131,13 +131,16 @@ export function SendsChart({ days, hasCampaigns, shortcut }: ActivityProps) {
       <dl className="activity-metrics">
         {metrics.map(({ key, label, icon }) => {
           const value = total(key);
+          // Opens and clicks only count among emails whose campaign tracked them; with none, they read Off, not 0%.
+          const base = key === "opened" ? total("opensTracked") : key === "clicked" ? total("clicksTracked") : sent;
+          const off = sent > 0 && !base;
           return (
-            <div key={key} data-series={key} data-selected={sent > 0 && metric === key}>
+            <div key={key} data-series={key} data-selected={sent > 0 && !off && metric === key}>
               <dt><Icon name={icon} size={16} />{label}</dt>
-              <dd>{number.format(value)}
-                {sent > 0 && key !== "sent" && <small>{rate.format(value / sent)}</small>}
+              <dd>{off ? "Off" : number.format(value)}
+                {sent > 0 && !off && key !== "sent" && <small>{rate.format(value / base)}</small>}
                 {!sent && <span className="activity-baseline" aria-hidden="true" />}
-                {sent > 0 && <button type="button" aria-label={`Show ${label.toLowerCase()} by send date`} aria-pressed={metric === key} onClick={() => setMetric(key)} />}
+                {sent > 0 && !off && <button type="button" aria-label={`Show ${label.toLowerCase()} by send date`} aria-pressed={metric === key} onClick={() => setMetric(key)} />}
               </dd>
             </div>
           );

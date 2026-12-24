@@ -194,10 +194,19 @@ export async function changeStatus(workspaceId: string, id: unknown, action: "pa
   if (!ok(id)) return { error: "This campaign no longer exists." };
   const moves = { pause: [["sending"], "paused"], resume: [["paused"], "sending"], cancel: [["scheduled", "sending", "paused"], "cancelled"], unschedule: [["scheduled"], "draft"] } as const;
   const [from, to] = moves[action];
-  const [row] = await db.update(campaigns).set({ status: to, updatedAt: new Date(), ...(to === "cancelled" ? { completedAt: new Date() } : {}) })
-    .where(and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, id), inArray(campaigns.status, [...from]))).returning({ id: campaigns.id });
+  // A campaign paused before it ever started (the MailVayu team can pause a scheduled one) goes back to waiting for
+  // its time, so its recipients are still added when it starts; as "sending" it would finish at once with nobody sent.
+  const status = action === "resume" ? sql`(case when ${campaigns.startedAt} is null then 'scheduled' else 'sending' end)::campaign_status` : to;
+  const [row] = await db.update(campaigns).set({ status, updatedAt: new Date(), ...(to === "cancelled" ? { completedAt: new Date() } : {}) })
+    .where(and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, id), inArray(campaigns.status, [...from]))).returning({ id: campaigns.id, status: campaigns.status });
   if (!row) return { error: "The campaign’s status changed in the meantime. Refresh the page." };
   if (to === "cancelled") await db.update(campaignRecipients).set({ status: "skipped", lastError: "Campaign cancelled" }).where(and(eq(campaignRecipients.campaignId, id), eq(campaignRecipients.status, "pending")));
+  if (row.status === "scheduled") {
+    // Its time may already have passed: then it starts now.
+    await startDueCampaigns();
+    const [now] = await db.select({ status: campaigns.status }).from(campaigns).where(eq(campaigns.id, id));
+    return { done: now?.status === "scheduled" ? "Resumed. It starts at its scheduled time." : "Sending resumed." };
+  }
   return { done: { pause: "Campaign paused.", resume: "Sending resumed.", cancel: "Campaign cancelled. Nobody else will get it.", unschedule: "Back to draft." }[action] };
 }
 

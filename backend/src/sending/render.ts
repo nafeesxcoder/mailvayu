@@ -32,12 +32,16 @@ export function renderEmail(c: Content, p: Person, opts: { postalAddress: string
   // Written the way Gmail itself writes an email: lines in a <div dir="ltr">, with no page layout, fonts, colours
   // or pictures, so it reads as a personal email. Layout, pictures and tracked links are what make Gmail file mail
   // under Promotions, so the open-tracking picture is only added when the campaign asks for it.
+  // One plain font for the whole email, as Gmail sets when a default text style is chosen: without it, Outlook on a
+  // computer shows the email in Times New Roman.
   const html = [
+    `<div style="font-family:Arial,Helvetica,sans-serif">`,
     heading && `<div dir="ltr"><b>${esc(heading)}</b><br><br></div>`,
     `<div dir="ltr">${linkify(esc(body)).replace(/\r?\n/g, "<br>")}</div>`,
     href && button && `<div dir="ltr"><br><a href="${esc(href)}">${esc(button)}</a></div>`,
     `<div dir="ltr"><br></div>`,
     `<div dir="ltr" style="font-size:12px;color:#777">${esc(opts.fromName)} · ${esc(opts.postalAddress).replace(/\n/g, ", ")}<br>Don’t want these emails? <a href="${esc(unsubscribe)}">Unsubscribe</a></div>`,
+    `</div>`,
     c.trackOpens && !quiet && `<img src="${esc(openPixel(p.id))}" width="1" height="1" alt="">`,
   ].filter(Boolean).join("\n");
 

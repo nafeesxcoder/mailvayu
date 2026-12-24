@@ -36,8 +36,8 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
     return (
       <>
         <Done text={done} />
-        {c.status === "scheduled" && <div className="row bar"><Action id={c.id} action="unschedule" label="Move back to draft" /><Action id={c.id} action="cancel" label="Cancel campaign" confirm="Cancel this scheduled campaign? Nobody will get it." /></div>}
         <Builder id={c.id} status={c.status} scheduledAt={c.scheduledAt?.toISOString() ?? null} postalAddress={settings.postalAddress} files={c.files}
+          actions={c.status === "scheduled" && <><Action id={c.id} action="unschedule" label="Move back to draft" /><Action id={c.id} action="cancel" label="Cancel campaign" confirm="Cancel this scheduled campaign? Nobody will get it." /></>}
           initial={{ name: c.name, listId: c.listId ?? "", accountIds: c.accountIds, subject: c.subject, heading: c.heading, body: c.body, buttonText: c.buttonText, buttonUrl: c.buttonUrl, trackOpens: c.trackOpens, trackClicks: c.trackClicks }}
           senders={accounts.filter((a) => a.status === "active" || c.accountIds.includes(a.id)).map((a) => ({ id: a.id, email: a.email, dailyLimit: a.todayLimit }))}
           lists={lists.map((l) => ({ id: l.id, name: l.name, size: l.size }))} />
