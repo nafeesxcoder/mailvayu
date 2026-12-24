@@ -19,7 +19,12 @@ before(async () => {
   W = await import("../src/sending/worker.ts");
   I = await import("../src/inbox/index.ts");
 });
-after(async () => { await globalThis.mailvantaPool?.end(); });
+// Test mail servers are closed at the end even when a test fails half way, so the run can finish.
+const servers = new Set();
+after(async () => {
+  for (const server of servers) await new Promise((r) => server.close(() => r()));
+  await globalThis.mailvantaPool?.end();
+});
 
 const q = async (sql, args) => (await t.db.query(sql, args)).rows;
 const clean = (res) => res.text.replace(/<!-- -->/g, "");
@@ -29,11 +34,12 @@ let n = 0;
 async function mailbox(user, password = "pw") {
   const server = hoodiecrow({ plugins: ["SPECIAL-USE", "MOVE", "UIDPLUS"], users: { [user]: { password } }, storage: { INBOX: { messages: [] }, "": { separator: "/", folders: { Spam: { "special-use": "\\Junk", messages: [] } } } } });
   await new Promise((r) => server.listen(0, r));
+  servers.add(server);
   const port = server.server.address().port;
   const client = async () => { const c = new ImapFlow({ host: "127.0.0.1", port, secure: false, auth: { user, pass: password }, logger: false }); c.on("error", () => {}); await c.connect(); return c; };
   const deliver = async (folder, raw) => { const c = await client(); await c.append(folder, raw.replace(/\r?\n/g, "\r\n")); await c.logout(); };
   const count = async (folder) => { const c = await client(); const s = await c.status(folder, { messages: true }); await c.logout(); return s.messages; };
-  return { port, deliver, count, close: () => new Promise((r) => server.close(r)) };
+  return { port, deliver, count, close: () => new Promise((r) => { servers.delete(server); server.close(() => r()); }) };
 }
 
 async function setup(people) {
