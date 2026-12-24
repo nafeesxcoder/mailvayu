@@ -70,6 +70,8 @@ export async function mailCompose(_: ComposeState, form: FormData): Promise<Comp
   try {
     const result = await inbox.sendNew(workspace.id, values, filesOf(form));
     if (!result.done) return { ...result, values };
+    // The email ID's Sent folder has a new email, so a kept copy of it is out of date.
+    mailbox.forgetPages(values.accountId, ["sent"]);
   } catch (e) {
     unstable_rethrow(e);
     logFailure("Compose", e);

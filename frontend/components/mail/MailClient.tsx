@@ -4,12 +4,13 @@ import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import { mailForward, mailReply, type ComposeState, type MailReplyState } from "@/lib/mail/actions";
 import { AttachFiles } from "./AttachFiles";
+import { startNavigating } from "./NavProgress";
 
 export function FolderPicker({ current, children }: { current: string; children: ReactNode }) {
   const router = useRouter();
   return (
     <select className="mail-folder-picker" aria-label="Open folder" value={current}
-      onChange={(event) => router.push(event.currentTarget.value)}>
+      onChange={(event) => { startNavigating(); router.push(event.currentTarget.value); }}>
       {children}
     </select>
   );

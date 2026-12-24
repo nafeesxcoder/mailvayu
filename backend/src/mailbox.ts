@@ -1,7 +1,8 @@
 // Each email ID's own mailbox, read live from its mail server, so MailVayu shows what Gmail, Outlook or Yahoo show:
 // the folders and Gmail's inbox tabs, the messages in them, one message at a time, and the everyday actions
-// (read, star, archive, spam, delete, reply). Nothing is copied into MailVayu's database; every page asks the
-// mail server. Every function takes the caller's workspace id and only opens that workspace's email IDs.
+// (read, star, archive, spam, delete, reply). Nothing is copied into MailVayu's database: pages are read from the
+// mail server, and the ones just looked at are kept in memory for two minutes so going back to them is quick.
+// Every function takes the caller's workspace id and only opens that workspace's email IDs.
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { FetchMessageObject, ImapFlow, ListResponse, MessageStructureObject, SearchObject } from "imapflow";
@@ -89,8 +90,10 @@ export function buildViews(list: ListResponse[], gmail: boolean): View[] {
 const viewCache = new Map<string, { at: number; gmail: boolean; views: View[] }>();
 const VIEW_CACHE_MS = 5 * 60_000;
 
+const viewKey = (account: Account) => `${account.id}:${account.imapHost}:${account.username}`;
+
 async function viewsFor(account: Account, client: ImapFlow) {
-  const key = `${account.id}:${account.imapHost}:${account.username}`;
+  const key = viewKey(account);
   const hit = viewCache.get(key);
   if (hit && Date.now() - hit.at < VIEW_CACHE_MS) return hit;
   const gmail = client.capabilities.has("X-GM-EXT-1");
@@ -117,17 +120,20 @@ const kept = new Map<string, Kept>();
 /** What a connection was opened with: a changed password or server means a new connection. */
 const loginOf = (a: Account) => [a.imapHost, a.imapPort, a.imapSecurity, a.username, a.authType, a.passwordEnc].join("\n");
 
-function closeKept(accountId: string, entry: Kept) {
-  if (kept.get(accountId) === entry) kept.delete(accountId);
+function closeKept(slot: string, entry: Kept) {
+  if (kept.get(slot) === entry) kept.delete(slot);
   if (entry.timer) clearTimeout(entry.timer);
   entry.client.then((c) => c.logout().catch(() => c.close()), () => {});
 }
 
-/** The email ID's open connection, or a new one when there's none or the server closed it. */
-async function borrow(account: Account): Promise<Kept & { open: ImapFlow }> {
-  let entry = kept.get(account.id);
+/**
+ * The email ID's open connection, or a new one when there's none or the server closed it. `slot` keeps a second
+ * connection apart, the one that reads Gmail's other tabs in the background, so it never holds up what you clicked.
+ */
+async function borrow(account: Account, slot = account.id): Promise<Kept & { open: ImapFlow }> {
+  let entry = kept.get(slot);
   if (entry && entry.login !== loginOf(account)) {
-    closeKept(account.id, entry);
+    closeKept(slot, entry);
     entry = undefined;
   }
   if (entry) {
@@ -136,26 +142,26 @@ async function borrow(account: Account): Promise<Kept & { open: ImapFlow }> {
     const open = await entry.client.catch(() => null);
     if (open?.usable) return Object.assign(entry, { open });
     entry.users--;
-    closeKept(account.id, entry);
+    closeKept(slot, entry);
   }
   const fresh: Kept = { login: loginOf(account), client: connect(account), users: 1, timer: null };
-  kept.set(account.id, fresh);
+  kept.set(slot, fresh);
   try {
     const open = await fresh.client;
-    open.on("close", () => { if (kept.get(account.id) === fresh) kept.delete(account.id); });
+    open.on("close", () => { if (kept.get(slot) === fresh) kept.delete(slot); });
     return Object.assign(fresh, { open });
   } catch (e) {
-    if (kept.get(account.id) === fresh) kept.delete(account.id);
+    if (kept.get(slot) === fresh) kept.delete(slot);
     throw e;
   }
 }
 
 /** Done with the connection: it waits a few minutes for the next page, unless it broke. */
-function giveBack(accountId: string, entry: Kept, broken: boolean) {
+function giveBack(slot: string, entry: Kept, broken: boolean) {
   entry.users = Math.max(0, entry.users - 1);
-  if (broken) return closeKept(accountId, entry);
-  if (entry.users > 0 || kept.get(accountId) !== entry) return;
-  entry.timer = setTimeout(() => closeKept(accountId, entry), KEEP_OPEN_MS);
+  if (broken) return closeKept(slot, entry);
+  if (entry.users > 0 || kept.get(slot) !== entry) return;
+  entry.timer = setTimeout(() => closeKept(slot, entry), KEEP_OPEN_MS);
   entry.timer.unref?.();
 }
 
@@ -185,6 +191,108 @@ async function unreadFor(account: Account, client: ImapFlow, inbox: string) {
   const n = await unreadIn(client, inbox);
   unreadCache.set(account.id, { at: Date.now(), n });
   return n;
+}
+
+/* ---------- pages kept for a short while ---------- */
+
+// Gmail's tabs are searches that Gmail takes seconds to answer, so a page just looked at is kept for two minutes and
+// opens at once when you come back to it. Reading, starring or marking mail changes the kept pages to match; moving,
+// deleting or sending forgets them; the Refresh button always asks the mail server.
+const PAGE_CACHE_MS = 2 * 60_000;
+/**
+ * `exists` is how many messages the folder had when the page was read: a different number means new or gone mail.
+ * `sentIds` are the Message-IDs of a Sent page's emails, to look up again whether people replied.
+ */
+type Found = { messages: MailRow[]; total: number; page: number; pages: number; exists: number; sentIds?: Record<number, string> };
+type KeptPage = { at: number; view: View; found: Found };
+const pageCache = new Map<string, KeptPage>();
+const pageKey = (accountId: string, viewId: string, page: number, q: string) => [accountId, viewId, page, q].join("\n");
+
+function keepPage(accountId: string, view: View, page: number, q: string, found: Found) {
+  pageCache.set(pageKey(accountId, view.id, page, q), { at: Date.now(), view, found });
+  // A few hundred pages at most: the oldest go first.
+  while (pageCache.size > 300) pageCache.delete(pageCache.keys().next().value!);
+}
+function keptPage(accountId: string, viewId: string, page: number, q: string) {
+  const hit = pageCache.get(pageKey(accountId, viewId, page, q));
+  return hit && Date.now() - hit.at < PAGE_CACHE_MS ? hit.found : null;
+}
+
+/** Forgets an email ID's kept pages (only those of some kinds of folder when `roles` is given), e.g. after mail moved. */
+export function forgetPages(accountId: string, roles?: ViewRole[]) {
+  for (const [key, entry] of pageCache) {
+    if (key.startsWith(`${accountId}\n`) && (!roles || roles.includes(entry.view.role))) pageCache.delete(key);
+  }
+}
+
+/** Changes messages in the kept pages of one folder, so going back to the list shows them read, unread or starred. */
+function touchPages(accountId: string, path: string, uids: number[], change: Partial<Pick<MailRow, "seen" | "starred">>) {
+  for (const [key, entry] of pageCache) {
+    if (!key.startsWith(`${accountId}\n`) || entry.view.path !== path) continue;
+    for (const m of entry.found.messages) if (uids.includes(m.uid)) Object.assign(m, change);
+  }
+}
+
+/** A page looked at a moment ago, without its folder's search; null when it isn't kept. */
+function fromKept(account: Account, viewId: unknown, wanted: number, q: string): { page: MailboxPage; exists: number; sentIds?: Record<number, string> } | null {
+  const folders = viewCache.get(viewKey(account));
+  const unread = unreadCache.get(account.id);
+  if (!folders || Date.now() - folders.at >= VIEW_CACHE_MS || !unread || Date.now() - unread.at >= PAGE_CACHE_MS) return null;
+  const view = !viewId && folders.gmail ? folders.views.find((v) => v.id === "primary") : viewOf(folders.views, viewId);
+  const found = view && keptPage(account.id, view.id, wanted, q);
+  if (!view || !found) return null;
+  const { exists, sentIds, ...rest } = found;
+  return { page: { account: publicAccount(account), gmail: folders.gmail, views: folders.views, view, unread: unread.n, ...rest, q }, exists, sentIds };
+}
+
+/**
+ * How many messages a folder has right now, over the open connection: while it idles the mail server tells it about
+ * new mail, otherwise one quick NOOP or STATUS asks. Null when there's no open connection: then the page is read anew.
+ */
+async function countNow(account: Account, path: string): Promise<number | null> {
+  const entry = kept.get(account.id);
+  if (!entry || entry.login !== loginOf(account)) return null;
+  const client = await entry.client.catch(() => null);
+  if (!client?.usable) return null;
+  entry.users++;
+  if (entry.timer) { clearTimeout(entry.timer); entry.timer = null; }
+  try {
+    if (client.mailbox && client.mailbox.path === path) {
+      if (!client.idling) await client.noop();
+      return client.mailbox ? client.mailbox.exists : null;
+    }
+    const status = await client.status(path, { messages: true });
+    return status ? status.messages ?? null : null;
+  } catch {
+    return null;
+  } finally {
+    giveBack(account.id, entry, !client.usable);
+  }
+}
+
+// Reading Gmail's other inbox tabs in the background, over their own connection, at most once at a time per email ID.
+const warming = new Set<string>();
+function warmTabs(account: Account, views: View[], workspaceId: string) {
+  const tabs = views.filter((v) => (v.group === "tabs" || v.id === "inbox") && !keptPage(account.id, v.id, 1, ""));
+  if (!tabs.length || warming.has(account.id)) return;
+  warming.add(account.id);
+  const slot = `${account.id}:tabs`;
+  void (async () => {
+    let lease: (Kept & { open: ImapFlow }) | null = null;
+    try {
+      lease = await borrow(account, slot);
+      for (const view of tabs) {
+        if (keptPage(account.id, view.id, 1, "")) continue;
+        const found = await pageOf(lease.open, view, true, "", 1, workspaceId, account.id);
+        if (!("error" in found)) keepPage(account.id, view, 1, "", found);
+      }
+    } catch {
+      // Nothing lost: the tab is read when it's opened.
+    } finally {
+      if (lease) giveBack(slot, lease, !lease.open.usable);
+      warming.delete(account.id);
+    }
+  })();
 }
 
 function hasAttachment(node?: MessageStructureObject): boolean {
@@ -234,12 +342,28 @@ export type MailboxPage = Opened & { messages: MailRow[]; total: number; page: n
  * One page of a folder, tab or search, newest first. Null when the email ID isn't this workspace's. Without a view,
  * Gmail opens on the Primary tab like the Gmail app does, and other mail servers on the inbox.
  */
-export async function listMailbox(workspaceId: string, accountId: unknown, viewId: unknown, opts: { page?: unknown; q?: unknown } = {}): Promise<MailboxPage | null> {
+export async function listMailbox(workspaceId: string, accountId: unknown, viewId: unknown, opts: { page?: unknown; q?: unknown; fresh?: boolean } = {}): Promise<MailboxPage | null> {
   const account = await ownAccount(workspaceId, accountId);
   if (!account) return null;
   const q = typeof opts.q === "string" ? opts.q.trim().slice(0, 200) : "";
   const wanted = Math.max(1, Math.min(100_000, Math.floor(Number(opts.page)) || 1));
   const empty = { messages: [], total: 0, page: 1, pages: 1, q };
+  // Refresh asks the mail server again for every tab; otherwise a page seen a moment ago opens at once.
+  if (opts.fresh) {
+    forgetPages(account.id);
+    unreadCache.delete(account.id);
+  } else {
+    // Only while the folder still has the same messages: new mail always shows.
+    const kept = fromKept(account, viewId, wanted, q);
+    if (kept && (await countNow(account, kept.page.view!.path)) === kept.exists) {
+      // Whether people replied comes from MailVayu's own records, which change without the folder changing.
+      if (kept.sentIds) {
+        const status = await sentStatus(workspaceId, account.id, [...new Set(Object.values(kept.sentIds))]);
+        for (const m of kept.page.messages) m.status = status.get(kept.sentIds[m.uid] ?? "");
+      }
+      return kept.page;
+    }
+  }
   const r = await withMailbox(account, async (client, gmail, views): Promise<MailboxPage> => {
     const unread = await unreadFor(account, client, views[0].path);
     const primary = !viewId && gmail ? views.find((v) => v.id === "primary") : undefined;
@@ -250,10 +374,26 @@ export async function listMailbox(workspaceId: string, accountId: unknown, viewI
       view = views[0];
       found = await pageOf(client, view, gmail, q, wanted, workspaceId, account.id);
     }
+    if (!("error" in found)) {
+      keepPage(account.id, view, wanted, q, found);
+      // Looking at one of Gmail's inbox tabs: the others are read in the background, so switching to them is quick.
+      if (gmail && !q && wanted === 1 && (view.group === "tabs" || view.id === "inbox")) warmTabs(account, views, workspaceId);
+    }
     const base = { account: publicAccount(account), gmail, views, view, unread };
-    return "error" in found ? { ...base, ...empty, error: found.error } : { ...base, ...found, q };
+    if ("error" in found) return { ...base, ...empty, error: found.error };
+    const { exists: _exists, sentIds: _sentIds, ...shown } = found;
+    return { ...base, ...shown, q };
   });
   return r.ok ? r.value : { account: publicAccount(account), gmail: false, views: [], view: null, unread: null, error: r.error, ...empty };
+}
+
+/**
+ * Opens an email ID's mailbox ahead of time: the login, its folders and first page, and for Gmail the other tabs.
+ * The Mailboxes page does this for the first few email IDs, as logging in to Gmail takes seconds. Already open: nothing.
+ */
+export async function warmMailbox(workspaceId: string, accountId: unknown) {
+  if (typeof accountId !== "string" || kept.has(accountId)) return;
+  await listMailbox(workspaceId, accountId, undefined).catch(() => null);
 }
 
 /** One page of one view: its search (when it has one), then the messages' summaries. */
@@ -298,7 +438,7 @@ async function pageOf(client: ImapFlow, view: View, gmail: boolean, q: string, w
       const status = await sentStatus(workspaceId, accountId, [...new Set(ids.values())]);
       for (const m of messages) m.status = status.get(ids.get(m.uid) ?? "");
     }
-    return { messages, total, page, pages };
+    return { messages, total, page, pages, exists, ...(view.role === "sent" && { sentIds: Object.fromEntries(ids) }) };
   } finally {
     lock.release();
   }
@@ -352,7 +492,11 @@ export async function readMail(workspaceId: string, accountId: unknown, viewId: 
       }
       if (!head.flags?.has("\\Seen") && view.role !== "drafts") {
         await client.messageFlagsAdd(String(id.data), ["\\Seen"], { uid: true }).catch(() => {});
-        unreadCache.delete(account.id);
+        // The list it came from shows it read when you go back, without asking the mail server again.
+        touchPages(account.id, view.path, [id.data], { seen: true });
+        const unread = unreadCache.get(account.id);
+        if (unread && unread.n && view.path === views[0].path) unread.n--;
+        else if (view.path === views[0].path) unreadCache.delete(account.id);
       }
       return { ...base, message };
     } finally {
@@ -399,11 +543,9 @@ export async function mailAction(workspaceId: string, accountId: unknown, viewId
   if (!ids.success) return { error: "Choose at least one email first." };
   const account = await ownAccount(workspaceId, accountId);
   if (!account) return { error: "This email ID isn’t in your workspace." };
-  unreadCache.delete(account.id);
   const n = ids.data.length;
   const emails = n === 1 ? "Email" : `${n} emails`;
-  const r = await withMailbox(account, async (client, gmail, views): Promise<Result & { moved?: boolean }> => {
-    const view = viewOf(views, viewId);
+  const run = async (client: ImapFlow, gmail: boolean, views: View[], view: View): Promise<Result & { moved?: boolean }> => {
     const folder = (role: ViewRole) => views.find((v) => v.role === role && v.group === "main" && !v.search && !v.gmail)?.path;
     const range = ids.data.join(",");
     const move = async (to: string | undefined, done: string, missing: string) => {
@@ -447,9 +589,22 @@ export async function mailAction(workspaceId: string, accountId: unknown, viewId
           if (client.mailbox && client.mailbox.exists) await client.messageDelete("1:*");
           return { done: view.role === "trash" ? "Trash emptied." : "Spam emptied.", moved: true };
       }
+      return { error: "That action isn’t available." };
     } finally {
       lock.release();
     }
+  };
+  const r = await withMailbox(account, async (client, gmail, views): Promise<Result & { moved?: boolean }> => {
+    const view = viewOf(views, viewId);
+    const result = await run(client, gmail, views, view);
+    // Kept pages match the mail server again: flags are changed in them, anything that moved mail forgets them.
+    if (!result.error) {
+      const flags = { read: { seen: true }, unread: { seen: false }, star: { starred: true }, unstar: { starred: false } } as const;
+      if (act.data in flags) touchPages(account.id, view.path, ids.data, flags[act.data as keyof typeof flags]);
+      else forgetPages(account.id);
+    }
+    unreadCache.set(account.id, { at: Date.now(), n: await unreadIn(client, views[0].path) });
+    return result;
   });
   return r.ok ? r.value : { error: r.error };
 }
@@ -507,6 +662,7 @@ export async function replyMail(workspaceId: string, accountId: unknown, viewId:
       workspaceId, accountId: account.id, folder: "sent", uid: null, messageId, inReplyTo: mail.messageId ?? null, refs: references ?? null,
       fromName: account.fromName, fromEmail: account.email, toEmail: to[0].address, counterpart: to[0].address, subject, text, sentAt: new Date(), seen: true,
     });
+    forgetPages(account.id, ["sent"]);
     return { done: cc.length ? `Reply sent to ${to.length + cc.length} people.` : "Reply sent." };
   });
   return r.ok ? r.value : { error: r.error };
@@ -570,6 +726,7 @@ export async function forwardMail(workspaceId: string, accountId: unknown, viewI
       workspaceId, accountId: account.id, folder: "sent", uid: null, messageId, inReplyTo: null, refs: null,
       fromName: account.fromName, fromEmail: account.email, toEmail: to.list[0], counterpart: to.list[0], subject, text, sentAt: new Date(), seen: true,
     });
+    forgetPages(account.id, ["sent"]);
     return { done: to.list.length === 1 ? `Forwarded to ${to.list[0]}.` : `Forwarded to ${to.list.length} people.` };
   });
   return r.ok ? r.value : { error: r.error };

@@ -198,11 +198,58 @@ describe("campaigns", { concurrency: 1 }, () => {
     await drain();
     const got = await t.until(() => to("a1@x9.test")[0], "campaign email");
     assert.deepEqual(got.attachments.map((a) => a.filename), ["brochure.pdf"], "every email carries the file");
-    assert.match(got.html, /<a href="https:\/\/example\.com\/work" [^>]*>https:\/\/example\.com\/work<\/a>\./, "web addresses become links");
+    assert.match(got.html, /<a href="https:\/\/example\.com\/work">https:\/\/example\.com\/work<\/a>\./, "web addresses become plain links");
     assert.doesNotMatch(got.html, /border-radius/, "a plain email, like one written in Gmail");
     assert.match(got.html, /Unsubscribe/);
     assert.match(got.html, /12 MG Road/);
     assert.match((await C.addCampaignFiles(s.ws, saved.id, [pdf()])).error, /already been sent/);
+  });
+
+  test("a campaign email looks like a personal email: no tracking picture or tracked links unless asked for", async () => {
+    const s = await setup({ people: [{ email: "p1@x11.test", first: "Asha" }], limits: [50] });
+    // Written in the one-step composer, which leaves open tracking off.
+    const saved = await C.saveDraft(s.ws, null, { name: "", listId: s.listId, accountIds: s.accountIds, subject: "Quick question", heading: "", body: "Hi {{first_name|there}},\n\nAre you the right person to talk to about your website?\n\nThanks,\nRahul", buttonText: "", buttonUrl: "" });
+    assert.deepEqual(await q("select track_opens, track_clicks from campaigns where id = $1", [saved.id]), [{ track_opens: false, track_clicks: false }]);
+    assert.equal((await C.launch(s.ws, saved.id, null)).done, "Campaign is sending.");
+    await drain();
+    const m = await t.until(() => to("p1@x11.test")[0], "campaign email");
+    assert.match(m.html, /^<div dir="ltr">Hi Asha,<br><br>Are you the right person to talk to about your website\?<br><br>Thanks,<br>Rahul<\/div>/, "lines, the way Gmail writes them");
+    assert.doesNotMatch(m.html, /<img|\/api\/t\//, "no hidden picture and no tracked links");
+    assert.doesNotMatch(m.html, /font-family|max-width|<p |<table|<!doctype/i, "no page layout");
+    // What the law and Gmail ask for stays in every email.
+    assert.match(m.html, /12 MG Road[\s\S]*Unsubscribe/);
+    assert.match(m.listUnsubscribe, /\/api\/unsubscribe\//);
+    assert.match(m.text, /^Hi Asha,\n\nAre you the right person/);
+    // Opens and clicks weren't tracked, so they read Off rather than 0%.
+    assert.match(clean(await s.b.go(`/campaigns/${saved.id}`)), /Opened[\s\S]*?>Off<[\s\S]*?Clicked[\s\S]*?>Off</);
+    assert.match(clean(await s.b.go("/campaigns")), /data-label="Opened">Off<\/td><td class="n" data-label="Clicked">Off</);
+  });
+
+  test("drafts have an Edit button; a finished campaign can be sent again as a new draft", async () => {
+    const s = await setup({ people: ["r1@x12.test"], limits: [50] });
+    const plain = { heading: "", buttonText: "", buttonUrl: "" };
+    const draftId = (await C.saveDraft(s.ws, null, draft(s, { ...plain, subject: "Still a draft" }))).id;
+    const sentId = (await C.saveDraft(s.ws, null, draft(s, { ...plain, subject: "Sent one", body: "Hello again" }))).id;
+    await C.addCampaignFiles(s.ws, sentId, [new File(["%PDF-1.4 rates"], "rates.pdf", { type: "application/pdf" })]);
+    assert.equal((await C.launch(s.ws, sentId, null)).done, "Campaign is sending.");
+    await drain();
+    assert.equal(await status(sentId), "completed");
+
+    const list = clean(await s.b.go("/campaigns"));
+    assert.match(list, new RegExp(`class="btn outline small" href="/campaigns/${draftId}">[\\s\\S]*?Edit</a>`), "a draft opens to edit");
+    assert.match(clean(await s.b.go(`/campaigns/${sentId}`)), />Send again</);
+    const res = await s.b.submit("/campaigns", {}, { pick: [`value="${sentId}"`, "Send again"] });
+    const copyId = res.location?.match(/^\/campaigns\/([0-9a-f-]{36})\?done=/)?.[1];
+    assert.ok(copyId, `opens the copy: ${res.location}`);
+    const [copy] = await q("select status, subject, body, list_id from campaigns where id = $1", [copyId]);
+    assert.deepEqual(copy, { status: "draft", subject: "Sent one", body: "Hello again", list_id: s.listId }, "a new draft; nothing is sent yet");
+    assert.deepEqual((await q("select account_id from campaign_accounts where campaign_id = $1", [copyId])).map((r) => r.account_id), s.accountIds);
+    assert.deepEqual((await q("select filename from campaign_files where campaign_id = $1", [copyId])).map((r) => r.filename), ["rates.pdf"]);
+    assert.equal((await q("select count(*)::int n from campaign_recipients where campaign_id = $1", [copyId]))[0].n, 0);
+    assert.match(decodeURIComponent(res.location), /This is a copy as a new draft/);
+    // Another workspace can't copy it.
+    const other = await setup({ people: ["z@x12.test"], limits: [] });
+    assert.match((await C.copyCampaign(other.ws, sentId)).error, /no longer exists/);
   });
 
   test("pause, resume and cancel", async () => {

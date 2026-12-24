@@ -6,15 +6,17 @@ export const one = (v: string | string[] | undefined) => (typeof v === "string" 
 
 /**
  * A mailbox link; the first page is left out so links stay short. With no view the mailbox opens where Gmail does
- * (the Primary tab), so the whole inbox is always named (v=inbox).
+ * (the Primary tab), so the whole inbox is always named (v=inbox). `fresh` asks the mail server again instead of
+ * showing a page kept from a moment ago: the Refresh button.
  */
-export function mailUrl(account: string, params: { v?: string; p?: number; q?: string; done?: string; compose?: boolean } = {}) {
+export function mailUrl(account: string, params: { v?: string; p?: number; q?: string; done?: string; compose?: boolean; fresh?: boolean } = {}) {
   const p = new URLSearchParams();
   if (params.v) p.set("v", params.v);
   if (params.p && params.p > 1) p.set("p", String(params.p));
   if (params.q) p.set("q", params.q);
   if (params.done) p.set("done", params.done);
   if (params.compose) p.set("compose", "1");
+  if (params.fresh) p.set("fresh", "1");
   return `/mail/${account}${p.size ? `?${p}` : ""}`;
 }
 

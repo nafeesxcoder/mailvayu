@@ -72,6 +72,13 @@ export async function changeCampaign(form: FormData) {
   redirect(/^[\w-]+$/.test(id) ? `/campaigns/${id}?done=${encodeURIComponent(text)}` : "/campaigns");
 }
 
+/** "Send again": copies a campaign into a new draft and opens it to edit. */
+export async function copyCampaign(form: FormData) {
+  const result = await run("Copy campaign", (ws) => campaigns.copyCampaign(ws, form.get("id")));
+  if (result.id) redirect(`/campaigns/${result.id}?done=${encodeURIComponent(result.done ?? "")}`);
+  redirect(`/campaigns?done=${encodeURIComponent(result.error ?? "This campaign no longer exists.")}`);
+}
+
 export async function deleteCampaign(form: FormData) {
   let ok = false;
   await run("Delete campaign", async (ws) => { ok = await campaigns.deleteCampaign(ws, form.get("id")); return {}; });

@@ -7,10 +7,16 @@ const short = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short",
 type Listed = {
   id: string; name: string; status: keyof typeof campaignStatusLabel; listName: string | null; scheduledAt: Date | null; startedAt: Date | null;
   completedAt: Date | null; updatedAt: Date; sent: number; opened: number; clicked: number;
+  trackOpens?: boolean; trackClicks?: boolean; buttonUrl?: string;
 };
 
 export function toRow(c: Listed): CampaignRow {
   const when = c.status === "scheduled" && c.scheduledAt ? short.format(c.scheduledAt)
     : c.completedAt ? short.format(c.completedAt) : c.startedAt ? short.format(c.startedAt) : `Edited ${short.format(c.updatedAt)}`;
-  return { id: c.id, name: c.name, list: c.listName ?? "No list", status: campaignStatusLabel[c.status], sent: c.sent, opened: c.opened, clicked: c.clicked, when };
+  // Opens and clicks only count when the campaign tracked them; otherwise the table says "Off", not 0%.
+  const opened = c.trackOpens === false ? null : c.opened;
+  const clicked = c.trackClicks === false || c.buttonUrl === "" ? null : c.clicked;
+  // Drafts and scheduled campaigns can be edited; finished ones can be sent again as a copy.
+  const next = c.status === "draft" || c.status === "scheduled" ? "edit" as const : c.status === "completed" || c.status === "cancelled" ? "again" as const : undefined;
+  return { id: c.id, name: c.name, list: c.listName ?? "No list", status: campaignStatusLabel[c.status], sent: c.sent, opened, clicked, when, next };
 }

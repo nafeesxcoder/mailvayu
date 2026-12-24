@@ -38,9 +38,9 @@ export function AddContactsForm({ lists, defaultListId, defaultListName }: { lis
       <Status state={state} />
       <label>Email addresses
         <textarea name="emails" rows={6} required value={text} onChange={(e) => setTyped({ after: state, text: e.target.value })}
-          placeholder={"name@company.com\nanother@business.com"} spellCheck={false} autoComplete="off" {...invalid(state, "emails")} />
+          placeholder="Type or paste email addresses here" spellCheck={false} autoComplete="off" {...invalid(state, "emails")} />
         <Problem state={state} name="emails" />
-        <small>{n ? `${count(n, "email address", "email addresses")} ready to add.` : "Type one, or paste many: one per line or separated by commas."}</small>
+        <small>{n ? `${count(n, "email address", "email addresses")} ready to add.` : "One per line, or separated by commas."}</small>
       </label>
       {/* Hidden rather than removed while there are several addresses, so what's typed here isn't lost. */}
       <details className="advanced" hidden={n > 1}>

@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { listAccounts, PRESETS } from "@mailvanta/backend/accounts";
 import { unreadCount } from "@mailvanta/backend/inbox";
+import { warmMailbox } from "@mailvanta/backend/mailbox";
+import { after } from "next/server";
 import { Icon } from "@/components/Icon";
 import { EmptyArt, PageHead } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
@@ -15,6 +17,8 @@ export default async function Mailboxes({ searchParams }: PageProps<"/mail">) {
   const q = one((await searchParams).q).trim().toLowerCase().slice(0, 100);
   const [accounts, unread] = await Promise.all([listAccounts(workspace.id), unreadCount(workspace.id).catch(() => 0)]);
   const shown = q ? accounts.filter((a) => a.email.includes(q) || a.fromName.toLowerCase().includes(q)) : accounts;
+  // The first few mailboxes open in the background while this page is read, so clicking one is quick.
+  after(() => Promise.all(accounts.filter((a) => a.imapHost && !a.imapError).slice(0, 3).map((a) => warmMailbox(workspace.id, a.id))));
   return (
     <section className="mail-home">
       <PageHead title="Mailboxes" text="Open one mailbox or check all your inboxes together."

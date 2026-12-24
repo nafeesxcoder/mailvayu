@@ -4,12 +4,13 @@ import { notFound } from "next/navigation";
 import { listAccounts } from "@mailvanta/backend/accounts";
 import { campaignProblems, getCampaign, getSettings, waitingReason } from "@mailvanta/backend/campaigns";
 import { getLists } from "@mailvanta/backend/contacts";
+import { AutoRefresh } from "@/components/AutoRefresh";
 import { Builder } from "@/components/Builder";
 import { Done } from "@/components/contacts/ContactsNav";
 import { ConfirmButton } from "@/components/contacts/forms";
 import { Badge, num, PageHead, pct, Stats } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
-import { changeCampaign, deleteCampaign } from "@/lib/campaigns/actions";
+import { changeCampaign, copyCampaign, deleteCampaign } from "@/lib/campaigns/actions";
 import { campaignStatusLabel } from "@/lib/campaigns/format";
 
 export const metadata: Metadata = { title: "Campaign" };
@@ -55,15 +56,20 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
           {c.status === "sending" && <Action id={c.id} action="pause" label="Pause" />}
           {c.status === "paused" && <Action id={c.id} action="resume" label="Resume" />}
           {(c.status === "sending" || c.status === "paused") && <Action id={c.id} action="cancel" label="Cancel" confirm="Stop this campaign for good? People who haven’t got it yet won’t." />}
+          {(c.status === "completed" || c.status === "cancelled") && <form action={copyCampaign}><input type="hidden" name="id" value={c.id} /><button className="btn outline" title="Opens a copy as a new draft to change and send">Send again</button></form>}
           {(c.status === "completed" || c.status === "cancelled") && <form action={deleteCampaign}><input type="hidden" name="id" value={c.id} /><ConfirmButton message="Delete this campaign and its results?">Delete</ConfirmButton></form>}
         </div>} />
       <Done text={done} />
+      {/* While it sends, the numbers and the status keep up by themselves. */}
+      {c.status === "sending" && <AutoRefresh />}
       {waiting && <p className="notice">{waiting}</p>}
       {c.status === "paused" && <p className="notice">Paused. Nobody else gets this campaign until you resume it.</p>}
       <section className="panel usage">
-        <div><p><b>{num(progress)} of {num(s.total)}</b> handled{s.pending ? `, ${num(s.pending)} still to send` : ""}</p><progress value={progress} max={s.total || 1} aria-label="Campaign progress" /></div>
+        <div><p><b>{num(progress)} of {num(s.total)}</b> handled{s.pending ? `, ${num(s.pending)} still to send` : ""}</p><progress value={progress} max={s.total || 1} aria-label="Campaign progress" />
+          {c.status === "sending" && <p className="fine">This page updates by itself while the campaign sends.</p>}</div>
       </section>
-      <Stats items={[["Sent", num(s.sent), "sent"], ["Opened", pct(s.opened, s.sent), "open"], ["Clicked", pct(s.clicked, s.sent), "pointer"], ["Replied", num(s.replied), "reply"]]} />
+      {/* Opens and clicks are only counted when the campaign tracked them; otherwise they say Off, not 0%. */}
+      <Stats items={[["Sent", num(s.sent), "sent"], ["Opened", c.trackOpens ? pct(s.opened, s.sent) : "Off", "open"], ["Clicked", c.trackClicks && c.buttonUrl ? pct(s.clicked, s.sent) : "Off", "pointer"], ["Replied", num(s.replied), "reply"]]} />
       <Stats compact items={[["Bounced", num(s.bounced)], ["Unsubscribed", num(s.unsubscribed)], ["Failed", num(s.failed)], ["Still to send", num(s.pending)]]} />
       <p className="row bar"><Link className="btn outline small" href={`/sent?c=${c.id}&r=yes`}>Replies ({pct(s.replied, s.sent)})</Link> <Link className="btn outline small" href={`/sent?c=${c.id}&r=no`}>No reply yet</Link></p>
       {c.files.length > 0 && <p className="fine bar">Sent with {c.files.length === 1 ? "1 attachment" : `${c.files.length} attachments`}: {c.files.map((f) => f.filename).join(", ")}</p>}

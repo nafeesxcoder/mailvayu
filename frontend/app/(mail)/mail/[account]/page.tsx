@@ -27,7 +27,7 @@ export default async function Mailbox({ params, searchParams }: PageProps<"/mail
   const [{ account: accountId }, sp] = await Promise.all([params, searchParams]);
   const q = one(sp.q).slice(0, 200);
   // No view: Gmail opens on Primary, like the Gmail app; other mail servers on the inbox.
-  const data = await listMailbox(workspace.id, accountId, one(sp.v) || undefined, { page: one(sp.p), q });
+  const data = await listMailbox(workspace.id, accountId, one(sp.v) || undefined, { page: one(sp.p), q, fresh: one(sp.fresh) === "1" });
   if (!data) notFound();
   const { view, account } = data;
   const id = account.id;
@@ -62,7 +62,7 @@ export default async function Mailbox({ params, searchParams }: PageProps<"/mail
             <button className="btn outline small">Search</button>
             {q && <Link className="link" href={mailUrl(id, { v: view?.id })}>Clear</Link>}
           </form>
-          <Link className="btn outline small" href={here}><Icon name="refresh" size={16} />Refresh</Link>
+          <Link className="btn outline small" href={mailUrl(id, { v: view?.id, p: data.page, q, fresh: true })} title="Check the mail server for new mail"><Icon name="refresh" size={16} />Refresh</Link>
         </header>
 
         {tabs.length > 0 && (

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Icon, type IconName } from "./Icon";
+import { copyCampaign } from "@/lib/campaigns/actions";
 
 type PageHeadProps = {
   title: string;
@@ -58,22 +59,31 @@ export function SampleNote() {
 export const num = (n: number) => n.toLocaleString("en-US");
 export const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "–");
 
-export type CampaignRow = { id?: string; name: string; list: string; status: string; sent: number; opened: number; clicked: number; when: string };
+/**
+ * `opened` and `clicked` are null when the campaign didn't track them. `next` is the button on the row: Edit for a
+ * draft or scheduled campaign, Send again (a copy as a new draft) for one that has finished.
+ */
+export type CampaignRow = { id?: string; name: string; list: string; status: string; sent: number; opened: number | null; clicked: number | null; when: string; next?: "edit" | "again" };
 
 export function CampaignTable({ rows }: { rows: CampaignRow[] }) {
+  const buttons = rows.some((c) => c.id && c.next);
   return (
     <div className="table-wrap" tabIndex={0} role="region" aria-label="Campaigns">
       <table className="campaign-table">
-        <thead><tr><th>Campaign</th><th>Status</th><th className="n">Sent</th><th className="n">Opened</th><th className="n">Clicked</th><th>Date</th></tr></thead>
+        <thead><tr><th>Campaign</th><th>Status</th><th className="n">Sent</th><th className="n">Opened</th><th className="n">Clicked</th><th>Date</th>{buttons && <th><span className="sr">Actions</span></th>}</tr></thead>
         <tbody>
           {rows.map((c, i) => (
             <tr key={c.id ?? i} data-sent={c.sent > 0}>
               <td><div className="campaign-name"><Icon name="campaign" size={18} />{c.id ? <Link className="row-link" href={`/campaigns/${c.id}`}><strong>{c.name || "Untitled campaign"}</strong><small>{c.list}</small></Link> : <span><strong>{c.name}</strong><small>{c.list}</small></span>}</div></td>
               <td><Badge>{c.status}</Badge></td>
               <td className="n" data-label="Sent">{c.sent ? num(c.sent) : "–"}</td>
-              <td className="n" data-label="Opened">{pct(c.opened, c.sent)}</td>
-              <td className="n" data-label="Clicked">{pct(c.clicked, c.sent)}</td>
+              <td className="n" data-label="Opened">{c.opened === null ? "Off" : pct(c.opened, c.sent)}</td>
+              <td className="n" data-label="Clicked">{c.clicked === null ? "Off" : pct(c.clicked, c.sent)}</td>
               <td>{c.when}</td>
+              {buttons && <td className="campaign-next">
+                {c.id && c.next === "edit" && <Link className="btn outline small" href={`/campaigns/${c.id}`}><Icon name="write" size={15} />Edit</Link>}
+                {c.id && c.next === "again" && <form action={copyCampaign}><input type="hidden" name="id" value={c.id} /><button className="btn outline small" title="Opens a copy as a new draft to change and send"><Icon name="sent" size={15} />Send again</button></form>}
+              </td>}
             </tr>
           ))}
         </tbody>

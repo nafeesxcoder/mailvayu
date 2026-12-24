@@ -37,7 +37,7 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(initial ?? {
     name: "", listId: lists[0]?.id ?? "", accountIds: senders.map((s) => s.id), subject: "", heading: "", body: "",
-    buttonText: "", buttonUrl: "", trackOpens: true, trackClicks: true,
+    buttonText: "", buttonUrl: "", trackOpens: false, trackClicks: false,
   });
   const [files, setFiles] = useState<FileInfo[]>(savedFiles);
   const [result, setResult] = useState<ActionState>({});
@@ -52,7 +52,7 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => { setDraft((d) => ({ ...d, [k]: v })); setResult({}); };
   // Only the subject and message are written here: a campaign is named after its subject, and the heading and
   // button older campaigns had are left out.
-  const content = (): Draft => ({ ...draft, name: "", heading: "", buttonText: "", buttonUrl: "" });
+  const content = (): Draft => ({ ...draft, name: "", heading: "", buttonText: "", buttonUrl: "", trackClicks: false });
 
   /** After the first save the address becomes the campaign's own page, so a refresh keeps the work. */
   const after = (r: ActionState) => {
@@ -185,10 +185,12 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
             <div className="composer-schedule">
               <label><input type="checkbox" checked={later} onChange={(e) => setLater(e.target.checked)} />Send later</label>
               {later && <input className="when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Date and time to send" />}
+              <label title="Adds a hidden picture to see who opened the email"><input type="checkbox" checked={draft.trackOpens} onChange={(e) => set("trackOpens", e.target.checked)} />Track opens</label>
             </div>
           )}
           <button type="button" className="btn outline composer-save" onClick={save} disabled={pending}>Save draft</button>
         </div>
+        {draft.trackOpens && <p className="fine composer-info">Open tracking adds a hidden picture to the email, and Gmail often puts emails with one in the Promotions tab. Leave it off to look like a personal email.</p>}
         {chosen.length > 0 && list && (
           <p className="fine composer-info">Goes to {num(list.size)} {list.size === 1 ? "person" : "people"} from {chosen.length === 1 ? "1 email ID" : `${chosen.length} email IDs`}, up to {num(perDay)} emails a day{days > 1 ? `, so about ${days} days` : ""}. Each person gets one email. People who unsubscribed are skipped.</p>
         )}

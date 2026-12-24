@@ -155,6 +155,31 @@ describe("mailboxes", { concurrency: 1, timeout: 900_000 }, () => {
     assert.match(found, /1–1 of 1/);
   });
 
+  test("quick to come back to: a page just seen is kept, new mail and read mail show, Refresh asks again", async () => {
+    const s = await connected(PLAIN);
+    const rowOf = (html, text) => (html.match(/<li(?:\s[^>]*)?>[\s\S]*?<\/li>/g) ?? []).find((r) => r.includes(text)) ?? "";
+    const inbox = s.page("?v=inbox");
+    await s.box.deliver("INBOX", mail(1, { subject: "First one" }));
+    assert.match(rowOf(clean(await s.b.go(inbox)), "First one"), /^<li class="unread">/);
+    // Read in another mail app: the page seen a moment ago is shown again as it was, without a new search...
+    const other = new ImapFlow({ host: "127.0.0.1", port: s.box.port, secure: false, auth: { user: s.email, pass: "pw" }, logger: false });
+    other.on("error", () => {});
+    await other.connect();
+    const lock = await other.getMailboxLock("INBOX");
+    await other.messageFlagsAdd("1:*", ["\\Seen"]);
+    lock.release();
+    await other.logout();
+    assert.match(rowOf(clean(await s.b.go(inbox)), "First one"), /^<li class="unread">/, "kept, not searched again");
+    // ...and Refresh asks the mail server.
+    assert.match(rowOf(clean(await s.b.go(s.page("?v=inbox&fresh=1"))), "First one"), /^<li>/);
+    // New mail always shows, even with a page kept.
+    await s.box.deliver("INBOX", mail(2, { subject: "Second one" }));
+    assert.match(rowOf(clean(await s.b.go(inbox)), "Second one"), /^<li class="unread">/);
+    // An email read in MailVayu shows read in the list straight away.
+    assert.match(clean(await s.b.go(s.page("/2?v=inbox"))), /Body of email 2/);
+    assert.match(rowOf(clean(await s.b.go(inbox)), "Second one"), /^<li>/);
+  });
+
   test("replies go out in the thread, quoting the original, and land in Sent", async () => {
     const s = await connected(PLAIN);
     await s.box.deliver("INBOX", mail(1, { subject: "Pricing?", to: s.email, cc: "boss@lead.test, " + s.email, body: "What does it cost?" }));

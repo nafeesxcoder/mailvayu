@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
+import { startNavigating } from "./NavProgress";
 
 /**
  * The mail app's top bar: back to the dashboard, and the mailbox switch: All inboxes or one email ID.
@@ -23,7 +24,7 @@ export function MailTopBar({ accounts, name }: { accounts: { id: string; email: 
       <label className="mail-switch">
         <span className="sr">Open mailbox</span>
         <Icon name="mailbox" size={18} />
-        <select value={current} onChange={(e) => { const v = e.target.value; if (v) router.push(v === "all" ? "/inbox" : `/mail/${v}`); }}>
+        <select value={current} onChange={(e) => { const v = e.target.value; if (v) { startNavigating(); router.push(v === "all" ? "/inbox" : `/mail/${v}`); } }}>
           {!current && <option value="" disabled hidden>Choose a mailbox</option>}
           <option value="all">All inboxes</option>
           {accounts.map((a) => <option key={a.id} value={a.id}>{a.email}</option>)}

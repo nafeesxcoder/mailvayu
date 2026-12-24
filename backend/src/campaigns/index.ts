@@ -28,8 +28,9 @@ const draftSchema = z.object({
   body: z.string().max(20_000, "Keep the message under 20,000 characters").catch(""),
   buttonText: z.string().trim().max(60, "Use 60 characters or fewer").catch(""),
   buttonUrl: z.string().trim().max(2000).catch(""),
-  trackOpens: z.boolean().catch(true),
-  trackClicks: z.boolean().catch(true),
+  // Off unless asked for: the open-tracking picture and tracked links make Gmail file mail under Promotions.
+  trackOpens: z.boolean().catch(false),
+  trackClicks: z.boolean().catch(false),
 });
 export type Draft = z.infer<typeof draftSchema>;
 
@@ -58,7 +59,8 @@ type CampaignFilter = { status?: typeof campaigns.$inferSelect.status; q?: strin
 export async function listCampaigns(workspaceId: string, limit = 100, filter: CampaignFilter = {}) {
   return db.select({
     id: campaigns.id, name: campaigns.name, status: campaigns.status, listName: lists.name, scheduledAt: campaigns.scheduledAt,
-    startedAt: campaigns.startedAt, completedAt: campaigns.completedAt, updatedAt: campaigns.updatedAt, ...stats,
+    startedAt: campaigns.startedAt, completedAt: campaigns.completedAt, updatedAt: campaigns.updatedAt,
+    trackOpens: campaigns.trackOpens, trackClicks: campaigns.trackClicks, buttonUrl: campaigns.buttonUrl, ...stats,
   }).from(campaigns)
     .leftJoin(lists, eq(lists.id, campaigns.listId))
     .leftJoin(campaignRecipients, eq(campaignRecipients.campaignId, campaigns.id))
@@ -197,6 +199,32 @@ export async function changeStatus(workspaceId: string, id: unknown, action: "pa
   if (!row) return { error: "The campaign’s status changed in the meantime. Refresh the page." };
   if (to === "cancelled") await db.update(campaignRecipients).set({ status: "skipped", lastError: "Campaign cancelled" }).where(and(eq(campaignRecipients.campaignId, id), eq(campaignRecipients.status, "pending")));
   return { done: { pause: "Campaign paused.", resume: "Sending resumed.", cancel: "Campaign cancelled. Nobody else will get it.", unschedule: "Back to draft." }[action] };
+}
+
+/**
+ * "Send again": a new draft with the same subject, message, list, email IDs and files, to change and send.
+ * Nothing is sent until it's launched. Only email IDs and files of this workspace are copied.
+ */
+export async function copyCampaign(workspaceId: string, id: unknown): Promise<Result> {
+  if (!ok(id)) return { error: "This campaign no longer exists." };
+  return db.transaction(async (tx) => {
+    const [c] = await tx.select().from(campaigns).where(and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, id)));
+    if (!c) return { error: "This campaign no longer exists." };
+    const [copy] = await tx.insert(campaigns).values({
+      workspaceId, name: nameFromSubject(c.subject), listId: c.listId, subject: c.subject, heading: c.heading, body: c.body,
+      buttonText: c.buttonText, buttonUrl: c.buttonUrl, trackOpens: c.trackOpens, trackClicks: c.trackClicks,
+    }).returning({ id: campaigns.id });
+    await tx.execute(sql`
+      insert into campaign_accounts (campaign_id, account_id)
+      select ${copy.id}, ca.account_id from campaign_accounts ca
+      join sending_accounts a on a.id = ca.account_id and a.workspace_id = ${workspaceId}
+      where ca.campaign_id = ${c.id}`);
+    await tx.execute(sql`
+      insert into campaign_files (workspace_id, campaign_id, filename, content_type, size, data)
+      select ${workspaceId}, ${copy.id}, filename, content_type, size, data from campaign_files
+      where campaign_id = ${c.id} and workspace_id = ${workspaceId}`);
+    return { id: copy.id, done: "This is a copy as a new draft. Change anything you like, then press Send." };
+  });
 }
 
 export async function deleteCampaign(workspaceId: string, id: unknown) {
