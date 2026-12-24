@@ -276,7 +276,11 @@ export async function getConversation(workspaceId: string, key: string) {
     recipientId: s.id, isBounce: false, fromName: account.fromName, fromEmail: account.email, toEmail: counterpart, sentAt: s.sentAt!,
     subject: personalise(s.subject, s), text: personalise([s.heading, s.body].filter(Boolean).join("\n\n"), s), campaign: s.campaign,
   }));
-  const thread = [...messages.map((m) => ({ ...m, campaign: null as string | null })), ...fromCampaigns].sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime());
+  // Oldest first. An email's Date has whole seconds only, so a reply could look older than the email it answers
+  // when both fall in the same second: within one second, the emails from this email ID go first.
+  const second = (d: Date) => Math.floor(d.getTime() / 1000);
+  const thread = [...messages.map((m) => ({ ...m, campaign: null as string | null })), ...fromCampaigns]
+    .sort((a, b) => second(a.sentAt) - second(b.sentAt) || Number(a.folder !== "sent") - Number(b.folder !== "sent") || a.sentAt.getTime() - b.sentAt.getTime());
   await db.update(inboxMessages).set({ seen: true }).where(and(eq(inboxMessages.accountId, accountId), eq(inboxMessages.counterpart, counterpart), eq(inboxMessages.seen, false)));
   const [lead] = await db.select({ status: leads.status }).from(leads).where(and(eq(leads.workspaceId, workspaceId), eq(leads.email, counterpart)));
   return { account, counterpart, messages: thread, lead: lead?.status ?? null };
