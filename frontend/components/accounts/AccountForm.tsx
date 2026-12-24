@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useActionState, useState } from "react";
+import { knownProvider, senderName } from "@mailvanta/backend/address";
 import { recheckAccount, saveAccount, sendTestEmail, type ActionState } from "@/lib/accounts/actions";
 
 type Provider = "gmail" | "outlook" | "yahoo" | "google_workspace" | "microsoft" | "zoho" | "custom";
@@ -22,58 +23,72 @@ function Status({ state }: { state: ActionState }) {
   return null;
 }
 
-export function AccountForm({ presets, account, dailyCap }: { presets: Record<Provider, Preset>; account?: Account; dailyCap: number | null }) {
+const APP_PASSWORD: Partial<Record<Provider, { text: string; link: string; label: string }>> = {
+  gmail: { text: "Gmail needs an App Password, not your normal password. Turn on 2-Step Verification in your Google account, create an App Password named MailVayu, and paste the 16 letters here.", link: "https://myaccount.google.com/apppasswords", label: "Create a Gmail App Password" },
+  google_workspace: { text: "Google Workspace needs an App Password, not your normal password. Turn on 2-Step Verification, create an App Password and paste it here.", link: "https://myaccount.google.com/apppasswords", label: "Create a Google App Password" },
+  yahoo: { text: "Yahoo needs an App Password, not your normal password: Account security → Generate app password. Paste it here.", link: "https://login.yahoo.com/account/security", label: "Open Yahoo account security" },
+  outlook: { text: "Outlook and Hotmail may need an App Password: Security → Advanced security options → App passwords.", link: "https://account.live.com/proofs/AppPassword", label: "Create a Microsoft App Password" },
+};
+
+/** Connecting needs only the address and password. Everything else is worked out, and can be changed under Advanced. */
+export function AccountForm({ presets, account, dailyCap, defaultName }: { presets: Record<Provider, Preset>; account?: Account; dailyCap: number | null; defaultName?: string }) {
   const [state, action, pending] = useActionState(saveAccount, {});
   const v = (k: string) => state.values?.[k];
-  const [provider, setProvider] = useState<Provider>((v("provider") as Provider) ?? account?.provider ?? "gmail");
+  const [provider, setProvider] = useState<Provider | "auto">((v("provider") as Provider | "auto" | undefined) ?? account?.provider ?? "auto");
+  const [email, setEmail] = useState(v("email") ?? account?.email ?? "");
   const [shown, setShown] = useState(false);
-  const preset = presets[provider];
-  const max = Math.min(preset.maxDaily, dailyCap ?? Infinity);
+  // Known from the address while typing, so the right password help shows. The server checks again, and looks up company domains.
+  const guess = provider === "auto" ? knownProvider(email) : provider;
+  const preset = guess ? presets[guess] : null;
+  const max = preset ? Math.min(preset.maxDaily, dailyCap ?? Infinity) : dailyCap ?? undefined;
   const custom = provider === "custom";
+  const help = guess ? APP_PASSWORD[guess] : undefined;
+  const advancedProblem = ["provider", "fromName", "dailyLimit", "smtpHost", "smtpPort", "imapHost", "imapPort", "username"].some((k) => state.fields?.[k]);
+  const inUse = v("inUse") ?? (account?.warmupStartedAt ? "no" : "yes");
 
   return (
     <form className="panel form" action={action}>
       <Status state={state} />
       {pending && <p className="notice" role="status">Checking the login with the mail server. This can take up to 20 seconds…</p>}
       {account && <input type="hidden" name="id" value={account.id} />}
-      <label>Where is this email hosted?
-        <select name="provider" value={provider} onChange={(e) => setProvider(e.target.value as Provider)}>
-          {(Object.keys(presets) as Provider[]).map((p) => <option key={p} value={p}>{presets[p].label}</option>)}
-        </select>
+      <label>Email address
+        <input name="email" type="email" required maxLength={254} autoComplete="off" placeholder="you@gmail.com" value={email} onChange={(e) => setEmail(e.target.value)} {...invalid(state, "email")} />
+        <Problem state={state} name="email" />
       </label>
-      <p className="notice">{preset.help}</p>
-      <div className="pair">
-        <label>Email address<input name="email" type="email" required maxLength={254} autoComplete="off" defaultValue={v("email") ?? account?.email} {...invalid(state, "email")} /><Problem state={state} name="email" /></label>
-        <label>Sender name<input name="fromName" required maxLength={80} placeholder="Rahul from Acme" defaultValue={v("fromName") ?? account?.fromName} {...invalid(state, "fromName")} /><Problem state={state} name="fromName" /><small>What people see in their inbox</small></label>
-      </div>
       {account?.authType === "oauth" ? <p className="notice">Connected by signing in with {account.provider === "microsoft" ? "Microsoft" : "Google"}. <a className="link" href={`/api/oauth/${account.provider === "microsoft" ? "microsoft" : "google"}/start?hint=${encodeURIComponent(account.email)}`}>Sign in again</a> if it stops working.</p> : <div className="field">
-        <label htmlFor="password">{provider === "gmail" || provider === "google_workspace" || provider === "yahoo" ? "App Password" : "Password or App Password"}</label>
+        <label htmlFor="password">{help ? "App Password" : "Password"}</label>
         <div className="password">
-          <input id="password" name="password" type={shown ? "text" : "password"} maxLength={500} autoComplete="new-password" required={!account} placeholder={account ? "Leave empty to keep the saved password" : undefined} {...invalid(state, "password")} />
+          <input id="password" name="password" type={shown ? "text" : "password"} maxLength={500} autoComplete="new-password" required={!account} placeholder={account ? "Leave empty to keep the saved password" : help ? "e.g. abcd efgh ijkl mnop" : undefined} {...invalid(state, "password")} />
           <button type="button" aria-label={shown ? "Hide password" : "Show password"} onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</button>
         </div>
         <Problem state={state} name="password" />
         <small>Stored encrypted. MailVayu never shows it again.</small>
       </div>}
-      <label>Daily sending limit
-        <input name="dailyLimit" type="number" min={1} max={max} required defaultValue={v("dailyLimit") ?? account?.dailyLimit ?? Math.min(preset.daily, max)} key={provider} {...invalid(state, "dailyLimit")} />
-        <Problem state={state} name="dailyLimit" />
-        <small>Up to {max.toLocaleString("en-US")} a day for {preset.label}. This keeps the ID out of spam.</small>
-      </label>
+      {help && !account && <p className="notice">{help.text} <a className="link" href={help.link} target="_blank" rel="noopener noreferrer">{help.label}</a></p>}
 
-      <fieldset className="checks">
-        <legend>Is this email ID already in regular use?</legend>
-        <label><input type="radio" name="inUse" value="yes" required defaultChecked={(v("inUse") ?? (account ? (account.warmupStartedAt ? "no" : "yes") : undefined)) === "yes"} />
-          Yes, it has been in use for a month or more. Start at the full daily limit.</label>
-        <label><input type="radio" name="inUse" value="no" defaultChecked={(v("inUse") ?? (account ? (account.warmupStartedAt ? "no" : "yes") : undefined)) === "no"} />
-          No, it’s new. Warm it up safely: 40% of the limit in week one, 70% in week two, then all of it.</label>
-        <Problem state={state} name="inUse" />
-        <small>New email IDs that send their full limit from day one often get blocked by Gmail, Outlook and Yahoo.</small>
-      </fieldset>
-
-      <details className="advanced" open={custom || undefined}>
-        <summary>{custom ? "Server settings" : "Advanced settings"}</summary>
+      <details className="advanced" open={Boolean(account) || custom || advancedProblem || undefined}>
+        <summary>Advanced settings <span className="fine">(optional: filled in for you)</span></summary>
         <div className="form">
+          <label>Sender name<input name="fromName" maxLength={80} placeholder={email.includes("@") ? `Automatic: ${senderName(email, defaultName)}` : "Automatic: from the address or your name"} defaultValue={v("fromName") ?? account?.fromName} {...invalid(state, "fromName")} /><Problem state={state} name="fromName" /><small>What people see in their inbox. Leave empty to use the name shown.</small></label>
+          <label>Where is this email hosted?
+            <select name="provider" value={provider} onChange={(e) => setProvider(e.target.value as Provider | "auto")} {...invalid(state, "provider")}>
+              {!account && <option value="auto">Find it automatically (recommended)</option>}
+              {(Object.keys(presets) as Provider[]).map((p) => <option key={p} value={p}>{presets[p].label}</option>)}
+            </select>
+            <Problem state={state} name="provider" />
+          </label>
+          {provider !== "auto" && <p className="notice">{presets[provider].help}</p>}
+          <label>Daily sending limit
+            <input name="dailyLimit" type="number" min={1} max={max} key={provider} defaultValue={v("dailyLimit") ?? account?.dailyLimit ?? ""} placeholder={max ? `Automatic: ${max.toLocaleString("en-US")} a day` : "Automatic: the safe limit"} {...invalid(state, "dailyLimit")} />
+            <Problem state={state} name="dailyLimit" />
+            <small>Leave empty for the safe limit{preset ? ` of ${preset.label} (${Math.min(preset.maxDaily, dailyCap ?? Infinity).toLocaleString("en-US")} a day)` : ""}. This keeps the ID out of spam.</small>
+          </label>
+          <fieldset className="checks">
+            <legend>Is this email ID already in regular use?</legend>
+            <label><input type="radio" name="inUse" value="yes" defaultChecked={inUse === "yes"} /> Yes, for a month or more. Start at the full daily limit.</label>
+            <label><input type="radio" name="inUse" value="no" defaultChecked={inUse === "no"} /> No, it’s new. Warm it up safely: 40% of the limit in week one, 70% in week two, then all of it.</label>
+            <small>New email IDs that send their full limit from day one often get blocked by Gmail, Outlook and Yahoo.</small>
+          </fieldset>
           <label>Username<input name="username" maxLength={254} autoComplete="off" placeholder="Same as the email address" defaultValue={v("username") ?? (account && account.username !== account.email ? account.username : "")} /><small>Only if your host gives you a different login name</small></label>
           {custom && <>
             <div className="trio">
@@ -86,7 +101,7 @@ export function AccountForm({ presets, account, dailyCap }: { presets: Record<Pr
               <label>Port<input name="imapPort" inputMode="numeric" maxLength={5} placeholder="993" defaultValue={v("imapPort") ?? account?.imapPort ?? ""} {...invalid(state, "imapPort")} /><Problem state={state} name="imapPort" /></label>
               <label>Security<select name="imapSecurity" defaultValue={v("imapSecurity") ?? account?.imapSecurity ?? "ssl"}><option value="ssl">SSL</option><option value="starttls">STARTTLS</option><option value="none">None</option></select></label>
             </div>
-            <small className="fine">IMAP lets MailVayu show replies in your inbox. Leave it empty to only send.</small>
+            <small className="fine">IMAP lets MailVayu show replies and the whole mailbox. Leave it empty to only send.</small>
           </>}
         </div>
       </details>

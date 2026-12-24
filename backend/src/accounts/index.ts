@@ -10,6 +10,8 @@ import { sendingAccounts, workspaces } from "../db/schema.ts";
 import { PLANS, type PlanId } from "../plans.ts";
 import { decrypt, encrypt } from "../secrets.ts";
 import { canSend, NEEDS_PLAN } from "../billing/index.ts";
+import { cleanAppPassword, senderName } from "./address.ts";
+import { detectProvider, guessServers } from "./detect.ts";
 import { checkMailServer, type Security } from "./network.ts";
 import { accessToken, type OAuthProvider } from "./oauth.ts";
 
@@ -55,16 +57,19 @@ const security = z.enum(["ssl", "starttls", "none"]).catch("ssl");
 const host = z.string().trim().toLowerCase().max(253).regex(/^[a-z0-9.-]+$/, "Enter a server name like smtp.example.com");
 
 const accountSchema = z.object({
-  provider: z.enum(["gmail", "outlook", "yahoo", "google_workspace", "microsoft", "zoho", "custom"], { error: "Choose where this email is hosted" }),
-  /** "yes" when the ID has been in regular use for a month or more; "no" warms it up over two weeks. */
-  inUse: z.enum(["yes", "no"], { error: "Tell us whether this email ID is new" }),
-  fromName: z.string().trim().min(1, "Enter the name people will see").max(80, "Use 80 characters or fewer"),
+  /** "auto" (the default) works out the provider from the address. */
+  provider: z.enum(["auto", "gmail", "outlook", "yahoo", "google_workspace", "microsoft", "zoho", "custom"]).catch("auto"),
+  /** "yes" (the default) when the ID has been in regular use for a month or more; "no" warms it up over two weeks. */
+  inUse: z.enum(["yes", "no"]).catch("yes"),
+  /** Optional: made from the address when left empty. */
+  fromName: z.string().trim().max(80, "Use 80 characters or fewer").catch(""),
   email: z.string().trim().toLowerCase().max(254).pipe(z.email("Enter a valid email address")),
   username: z.string().trim().max(254).catch(""),
   password: z.string().max(500).catch(""),
   smtpHost: host.or(z.literal("")).catch(""), smtpPort: port.or(z.literal("")).catch(""), smtpSecurity: security,
   imapHost: host.or(z.literal("")).catch(""), imapPort: port.or(z.literal("")).catch(""), imapSecurity: security,
-  dailyLimit: z.coerce.number({ error: "Enter a number" }).int("Enter a whole number").min(1, "Use at least 1"),
+  /** Optional: the email ID's safe limit when left empty. */
+  dailyLimit: z.preprocess((v) => (v === "" || v == null ? undefined : v), z.coerce.number({ error: "Enter a number" }).int("Enter a whole number").min(1, "Use at least 1").optional()),
 });
 
 function invalid(error: z.ZodError): Result {
@@ -135,7 +140,9 @@ export function explain(kind: "SMTP" | "IMAP", host: string, port: number, e: un
   const text = String(err.message ?? "");
   if (err.code === "EAUTH" || err.authenticationFailed || err.responseCode === 535 || /auth|credentials|password|login/i.test(text)) {
     return provider === "gmail" || provider === "google_workspace"
-      ? `${kind}: Google rejected the login. Use an App Password (16 letters), not your normal password, and check the email address.`
+      ? `${kind}: Google rejected the login. Gmail needs an App Password (16 letters), not your normal password. Turn on 2-Step Verification, then create one at https://myaccount.google.com/apppasswords and paste it here.`
+      : provider === "yahoo" ? `${kind}: Yahoo rejected the login. Yahoo needs an App Password, not your normal password: Yahoo account → Account security → Generate app password.`
+      : provider === "outlook" ? `${kind}: Microsoft rejected the login. Use an App Password (Microsoft account → Security → Advanced security options → App passwords), or Sign in with Microsoft if it’s offered.`
       : `${kind}: the server rejected the username or password.`;
   }
   if (/wrong version number|ssl|tls|certificate/i.test(text) || err.code === "ETLS") return `${kind}: couldn’t start a secure connection to ${host}:${port}. Check the security setting (SSL or STARTTLS) matches the port.`;
@@ -174,51 +181,64 @@ async function verify(s: Settings, provider: Provider): Promise<string | null> {
 /* ---------- connect, edit, remove ---------- */
 
 /** Connects a new email ID, or edits one when form.id is set. The login is checked before anything is saved. */
-export async function saveAccount(workspaceId: string, form: Form): Promise<Result> {
+/** `ownerName` (the signed-in person) is the sender name when none is given and the address isn't a name. */
+export async function saveAccount(workspaceId: string, form: Form, ownerName?: string | null): Promise<Result> {
   const parsed = accountSchema.safeParse(form);
   if (!parsed.success) return invalid(parsed.error);
   const input = parsed.data;
-  const preset = PRESETS[input.provider];
   const id = typeof form.id === "string" && form.id ? form.id : null;
   if (id && !uuidLike.safeParse(id).success) return { error: "This email ID no longer exists." };
   const existing = id ? (await db.select({ passwordEnc: sendingAccounts.passwordEnc, authType: sendingAccounts.authType, warmupStartedAt: sendingAccounts.warmupStartedAt }).from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.id, id))))[0] : null;
   if (id && !existing) return { error: "This email ID no longer exists." };
 
-  const custom = input.provider === "custom";
+  // Only the address and password are needed: the provider comes from the address (or its domain's MX records),
+  // and for other hosts the usual smtp./imap./mail. servers are tried.
+  const provider: Provider = input.provider === "auto" ? (await detectProvider(input.email)) ?? "custom" : input.provider;
+  const guessed = input.provider === "auto" && provider === "custom" ? await guessServers(input.email) : null;
+  if (input.provider === "auto" && provider === "custom" && !guessed) {
+    return { error: "We couldn’t find this email’s mail server. Open Advanced settings, choose where it’s hosted, or enter its server details.", fields: { provider: "Choose where this email is hosted" } };
+  }
+  const preset = PRESETS[provider];
+  const custom = provider === "custom";
+  const server = guessed ?? {
+    smtpHost: input.smtpHost, smtpPort: input.smtpPort ? Number(input.smtpPort) : 0, smtpSecurity: input.smtpSecurity,
+    imapHost: input.imapHost || null, imapPort: input.imapHost ? Number(input.imapPort) : null, imapSecurity: input.imapHost ? input.imapSecurity : null,
+  };
   const settings: Settings = {
-    email: input.email, fromName: input.fromName,
+    email: input.email, fromName: input.fromName || senderName(input.email, ownerName),
     username: input.username || input.email,
-    authType: existing?.authType ?? "password", provider: input.provider,
+    authType: existing?.authType ?? "password", provider,
     // Leaving the password empty while editing keeps the saved one.
-    password: input.password || (existing ? decrypt(existing.passwordEnc) : ""),
-    smtpHost: custom ? input.smtpHost : preset.smtpHost,
-    smtpPort: custom ? Number(input.smtpPort) : preset.smtpPort,
-    smtpSecurity: custom ? input.smtpSecurity : preset.smtpSecurity,
-    imapHost: custom ? input.imapHost || null : preset.imapHost,
-    imapPort: custom ? (input.imapHost ? Number(input.imapPort) : null) : preset.imapPort,
-    imapSecurity: custom ? (input.imapHost ? input.imapSecurity : null) : preset.imapSecurity,
+    password: cleanAppPassword(input.password) || (existing ? decrypt(existing.passwordEnc) : ""),
+    smtpHost: custom ? server.smtpHost : preset.smtpHost,
+    smtpPort: custom ? server.smtpPort : preset.smtpPort,
+    smtpSecurity: custom ? server.smtpSecurity : preset.smtpSecurity,
+    imapHost: custom ? server.imapHost : preset.imapHost,
+    imapPort: custom ? server.imapPort : preset.imapPort,
+    imapSecurity: custom ? server.imapSecurity : preset.imapSecurity,
   };
   if (!settings.password) return { fields: { password: "Enter the password or App Password" } };
-  if (custom && !settings.smtpHost) return { fields: { smtpHost: "Enter the SMTP server" } };
-  if (custom && !input.smtpPort) return { fields: { smtpPort: "Enter the SMTP port" } };
-  if (custom && settings.imapHost && !input.imapPort) return { fields: { imapPort: "Enter the IMAP port" } };
+  if (custom && !guessed && !settings.smtpHost) return { fields: { smtpHost: "Enter the SMTP server" } };
+  if (custom && !guessed && !input.smtpPort) return { fields: { smtpPort: "Enter the SMTP port" } };
+  if (custom && !guessed && settings.imapHost && !input.imapPort) return { fields: { imapPort: "Enter the IMAP port" } };
 
   const { plan } = await planUsage(workspaceId);
-  const cap = dailyCap(input.provider, plan.id);
-  if (input.dailyLimit > cap) {
+  const cap = dailyCap(provider, plan.id);
+  const dailyLimit = input.dailyLimit ?? Math.min(preset.daily, cap);
+  if (dailyLimit > cap) {
     return { fields: { dailyLimit: plan.maxDailyPerAccount && plan.maxDailyPerAccount < preset.maxDaily ? `The ${plan.name} plan allows up to ${cap} a day per email ID.` : `${preset.label} allows about ${cap.toLocaleString("en-US")} a day. Use ${cap.toLocaleString("en-US")} or less.` } };
   }
   if (!id && !(await canSend(workspaceId))) return { error: NEEDS_PLAN };
   if (!id && !(await allow("accountCheck", workspaceId))) return { error: "Too many connection attempts. Wait a few minutes, then try again." };
 
-  const problem = await verify(settings, input.provider);
-  if (problem) return { error: problem };
+  const problem = await verify(settings, provider);
+  if (problem) return { error: guessed ? `${problem} We tried ${settings.smtpHost}; if that isn’t right, enter the server details under Advanced settings.` : problem };
 
   const values = {
-    fromName: settings.fromName, email: settings.email, provider: input.provider, username: settings.username, passwordEnc: encrypt(settings.password),
+    fromName: settings.fromName, email: settings.email, provider, username: settings.username, passwordEnc: encrypt(settings.password),
     smtpHost: settings.smtpHost, smtpPort: settings.smtpPort, smtpSecurity: settings.smtpSecurity,
     imapHost: settings.imapHost, imapPort: settings.imapPort, imapSecurity: settings.imapSecurity,
-    dailyLimit: input.dailyLimit, status: "active" as const, lastError: null, checkedAt: new Date(),
+    dailyLimit, status: "active" as const, lastError: null, checkedAt: new Date(),
     // Saying "new" starts (or keeps) the two-week warm-up; saying "in use" ends it.
     warmupStartedAt: input.inUse === "no" ? (existing?.warmupStartedAt ?? new Date()) : null,
     ...(existing?.authType === "oauth" ? { passwordEnc: existing.passwordEnc, provider: undefined, smtpHost: undefined, smtpPort: undefined, smtpSecurity: undefined, imapHost: undefined, imapPort: undefined, imapSecurity: undefined, username: undefined } : {}),

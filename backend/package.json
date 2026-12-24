@@ -8,6 +8,7 @@
     "./admin": "./src/admin.ts",
     "./contacts": "./src/contacts/index.ts",
     "./accounts": "./src/accounts/index.ts",
+    "./address": "./src/accounts/address.ts",
     "./plans": "./src/plans.ts",
     "./campaigns": "./src/campaigns/index.ts",
     "./reports": "./src/reports.ts",

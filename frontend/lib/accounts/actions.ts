@@ -27,7 +27,8 @@ async function run(where: string, form: FormData, work: (workspaceId: string, in
 const done = (path: string, text: string) => redirect(`${path}?done=${encodeURIComponent(text)}`);
 
 export async function saveAccount(_: ActionState, form: FormData) {
-  const result = await run("Save email ID", form, accounts.saveAccount);
+  const { name } = await requireUser();
+  const result = await run("Save email ID", form, (ws, input) => accounts.saveAccount(ws, input, name));
   if (result.id && result.done) done("/accounts", result.done);
   return result;
 }

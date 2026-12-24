@@ -10,13 +10,13 @@ import { requireUser } from "@/lib/auth/session";
 export const metadata: Metadata = { title: "Connect email ID" };
 
 export default async function NewAccount({ searchParams }: PageProps<"/accounts/new">) {
-  const { workspace } = await requireUser();
+  const { workspace, name } = await requireUser();
   const [usage, sp] = await Promise.all([planUsage(workspace.id), searchParams]);
   const google = oauthConfigured("google"), microsoft = oauthConfigured("microsoft");
   return (
     <div className="narrow">
       <header className="page-head"><div><HeroStamp art="contact" /><Link className="link back" href="/accounts"><Icon name="back" size={16} />Email accounts</Link><h1>Connect email ID</h1>
-        <p>MailVayu checks the login before saving. Nothing is sent.</p></div></header>
+        <p>Just the email address and its password. MailVayu finds the rest and checks the login before saving. Nothing is sent.</p></div></header>
       {usage.left === 0
         ? <section className="panel empty"><h2>Plan limit reached</h2><p>The {usage.plan.name} plan allows {usage.plan.maxAccounts} email IDs. Upgrade your plan to connect more.</p><Link className="btn outline" href="/accounts">Back to email accounts</Link></section>
         : <>
@@ -29,7 +29,7 @@ export default async function NewAccount({ searchParams }: PageProps<"/accounts/
               {microsoft && <a className="btn outline" href="/api/oauth/microsoft/start">Sign in with Microsoft</a>}
             </div>
           </section>}
-          <AccountForm presets={PRESETS} dailyCap={usage.plan.maxDailyPerAccount} />
+          <AccountForm presets={PRESETS} dailyCap={usage.plan.maxDailyPerAccount} defaultName={name} />
         </>}
     </div>
   );

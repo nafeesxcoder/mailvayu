@@ -34,7 +34,7 @@ export default async function EditAccount({ params }: PageProps<"/accounts/[id]"
       </section>
 
       <h2 className="section-title">Settings</h2>
-      <AccountForm presets={PRESETS} account={account} dailyCap={usage.plan.maxDailyPerAccount} />
+      <AccountForm presets={PRESETS} account={account} dailyCap={usage.plan.maxDailyPerAccount} defaultName={user.name} />
 
       <section className="panel danger-zone">
         <h2>Pause or remove</h2>

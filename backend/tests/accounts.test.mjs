@@ -106,12 +106,22 @@ describe("email accounts", { concurrency: 4 }, () => {
 
   test("checks the form and the daily limit", async () => {
     const b = await user();
-    const bad = await b.submit("/accounts/new", local("nope", { fromName: "", dailyLimit: "0", inUse: "" }));
+    const bad = await b.submit("/accounts/new", local("nope", { dailyLimit: "0" }));
     assert.match(bad.text, /Enter a valid email address/);
-    assert.match(bad.text, /Enter the name people will see/);
     assert.match(bad.text, /Use at least 1/);
-    assert.match(bad.text, /Tell us whether this email ID is new/);
     assert.ok(!bad.text.includes(SECRET), "the password isn't echoed back");
+
+    // Only the address and password are needed: the sender name, daily limit and "in use" are filled in.
+    const plain = `rahul.sharma${++n}@acme.test`;
+    assert.match(done(await b.submit("/accounts/new", local(plain, { fromName: "", dailyLimit: "", inUse: "" }))), /connected and working/);
+    assert.deepEqual(await q("select from_name, daily_limit, warmup_started_at from sending_accounts where email = $1", [plain]), [{ from_name: "Rahul Sharma", daily_limit: 50, warmup_started_at: null }]);
+    const team = `team${++n}@acme.test`;
+    await b.submit("/accounts/new", local(team, { fromName: "" }));
+    assert.equal((await q("select from_name from sending_accounts where email = $1", [team]))[0].from_name, "Test Person", "an address that isn't a name uses the owner's name");
+    // With "find it automatically", an address whose mail server can't be found asks for the details.
+    const unknown = await b.submit("/accounts/new", { email: `someone@no-mail-here-${n}.invalid`, password: SECRET });
+    assert.match(unknown.text, /couldn’t find this email’s mail server/);
+    assert.match(unknown.text, /Choose where this email is hosted/);
     assert.match((await b.submit("/accounts/new", local(address(), { dailyLimit: "51" }))).text, /The Trial plan allows up to 50 a day per email ID/);
     const email = address();
     await b.submit("/accounts/new", local(email));
