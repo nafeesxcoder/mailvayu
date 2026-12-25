@@ -6,10 +6,11 @@ import { Done } from "@/components/contacts/ContactsNav";
 import { Badge, PageHead } from "@/components/ui";
 import { adminTitle } from "@/lib/admin/title";
 import { requirePlatformAdmin } from "@/lib/auth/session";
-import { blockUser, makeAdmin } from "@/lib/admin/actions";
+import { blockUser, giveFreePlan, removeFreePlan } from "@/lib/admin/actions";
 
 export const generateMetadata = () => adminTitle("Users · Admin");
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
+const planName = (p: string | null) => (p === "business" || !p ? "Max" : p[0].toUpperCase() + p.slice(1));
 
 export default async function Users({ searchParams }: PageProps<"/admin/users">) {
   const user = await requirePlatformAdmin();
@@ -41,12 +42,17 @@ export default async function Users({ searchParams }: PageProps<"/admin/users">)
                 <td data-label="Status"><div className="row">{u.disabledAt ? <Badge>Blocked</Badge> : u.confirmed ? <Badge>Active</Badge> : <Badge>Unconfirmed</Badge>}{u.isPlatformAdmin && <Badge>Admin</Badge>}</div></td>
                 <td data-label="Joined">{dateOnly(u.createdAt)}</td>
                 <td data-label="Last login">{dateTime(u.lastSeen)}</td>
-                <td className="record-actions">{u.id !== user.id && <div className="row end">
-                  <form action={makeAdmin}><input type="hidden" name="id" value={u.id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="admin" value={u.isPlatformAdmin ? "false" : "true"} />
-                    {u.isPlatformAdmin ? <ConfirmButton className="btn outline small" message={`Remove admin access from ${u.email}?`}>Remove admin</ConfirmButton> : u.confirmed && <ConfirmButton className="btn outline small" message={`Give ${u.email} full admin access to every workspace?`}>Make admin</ConfirmButton>}</form>
-                  <form action={blockUser}><input type="hidden" name="id" value={u.id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="blocked" value={u.disabledAt ? "false" : "true"} />
-                    {u.disabledAt ? <button className="btn outline small">Unblock</button> : <ConfirmButton className="btn outline danger small" message={`Block ${u.email}? They are logged out and can’t log in.`}>Block</ConfirmButton>}</form>
-                </div>}</td>
+                <td className="record-actions"><div className="row end">
+                  {/* A free plan goes to the workspace they own: for family, friends or partners. */}
+                  {u.ownedId && (u.ownedBilling === "manual"
+                    ? <form action={removeFreePlan}><input type="hidden" name="workspaceId" value={u.ownedId} /><input type="hidden" name="back" value={back} />
+                      <ConfirmButton className="btn outline small" message={`Remove the free ${planName(u.ownedPlan)} plan from ${u.email}? They will need to pay to send again.`}>{`Remove free ${planName(u.ownedPlan)}`}</ConfirmButton></form>
+                    : <form action={giveFreePlan} className="row"><input type="hidden" name="workspaceId" value={u.ownedId} /><input type="hidden" name="back" value={back} />
+                      <select name="plan" defaultValue="max" aria-label={`Free plan for ${u.email}`}><option value="starter">Starter</option><option value="growth">Growth</option><option value="pro">Pro</option><option value="max">Max</option></select>
+                      <button className="btn outline small">Give free</button></form>)}
+                  {u.id !== user.id && <form action={blockUser}><input type="hidden" name="id" value={u.id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="blocked" value={u.disabledAt ? "false" : "true"} />
+                    {u.disabledAt ? <button className="btn outline small">Unblock</button> : <ConfirmButton className="btn outline danger small" message={`Block ${u.email}? They are logged out and can’t log in.`}>Block</ConfirmButton>}</form>}
+                </div></td>
               </tr>
             ))}</tbody>
           </table></div>

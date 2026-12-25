@@ -4,22 +4,28 @@
 // mandate). The trial plan starts charging after TRIAL_DAYS and renews monthly until cancelled. Razorpay sends
 // the pre-debit notice before each charge, as RBI rules require.
 //
+// Promo codes work the same way: the customer pays the plan's price for the code's days, less its discount, when the
+// plan starts, and the normal monthly price after those days. Razorpay doesn't let a UPI AutoPay or e-mandate
+// subscription change its price later, so the discount is paid up front rather than taken off each month.
+//
 // The browser never decides the outcome: the checkout result is checked with Razorpay's signature, and the
 // lasting state comes from signed webhooks, each handled once. A payment can also finish without the browser hearing
 // about it (on phones Razorpay's window often closes while the customer approves the payment in their UPI app), so
 // MailVayu asks Razorpay itself too: while a checkout is open, when Billing opens and before a new checkout starts.
 // A workspace pays for one subscription; a second one that gets paid is cancelled, so nobody is charged twice.
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 import * as z from "zod";
 import { db } from "../db/index.ts";
-import { billingEvents, heartbeats, workspaces } from "../db/schema.ts";
-import { PLANS, SALE_PLAN_IDS, TRIAL_DAYS, TRIAL_PLAN, type SalePlanId } from "../plans.ts";
+import { billingEvents, heartbeats, promoCodes, promoRedemptions, workspaces } from "../db/schema.ts";
+import { PLANS, SALE_PLAN_IDS, TRIAL_DAYS, TRIAL_PLAN, type PlanId, type SalePlanId } from "../plans.ts";
 
 export type Result = { error?: string; done?: string };
 type Paid = SalePlanId;
 /** The parts of a Razorpay subscription that billing reads. Times are Unix seconds. */
 type Sub = { id: string; status: string; plan_id?: string; notes?: Record<string, string>; current_end?: number | null; start_at?: number | null; created_at?: number };
+/** A promo code as a customer gets it. */
+export type Promo = { code: string; percentOff: number; days: number };
 
 export function config() {
   const env = process.env;
@@ -73,13 +79,28 @@ const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const isPaid = (sub: Sub) => sub.status === "authenticated" || sub.status === "active";
 /** A trial ends when Razorpay takes the first payment for the plan. */
 const trialEnd = (sub: Sub) => new Date(sub.start_at && sub.start_at * 1000 > Date.now() ? sub.start_at * 1000 : Date.now() + TRIAL_DAYS * 86_400_000);
+/** The days a promo code paid for end when Razorpay takes the first monthly payment. */
+const paidUntil = (sub: Sub) => (sub.start_at ? new Date(sub.start_at * 1000) : null);
+const day = (d: Date | null) => (d ? new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "Asia/Kolkata" }).format(d) : "the end of the time paid for");
+/** A plan cancelled to stop at the end of its paid time, once that time is over. */
+const lapsed = (w: { cancelAtPeriodEnd: boolean; currentPeriodEnd: Date | null }) => w.cancelAtPeriodEnd && Boolean(w.currentPeriodEnd) && w.currentPeriodEnd!.getTime() <= Date.now();
+/** Ends such a plan, even when Razorpay's notice is late. */
+async function endLapsed(workspaceId: string) {
+  await db.update(workspaces).set({ billingStatus: "cancelled", cancelAtPeriodEnd: false })
+    .where(and(eq(workspaces.id, workspaceId), eq(workspaces.billingStatus, "active"), eq(workspaces.cancelAtPeriodEnd, true), lt(workspaces.currentPeriodEnd, new Date())));
+}
 /** An unpaid checkout opened again within this time reuses its subscription, which keeps the trial's promised end. */
 const REUSE_MS = 60 * 60_000;
 
 /** True when the workspace may connect email IDs and send campaigns. */
 export async function canSend(workspaceId: string) {
-  const [w] = await db.select({ status: workspaces.billingStatus, trialEndsAt: workspaces.trialEndsAt }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  const [w] = await db.select({ status: workspaces.billingStatus, trialEndsAt: workspaces.trialEndsAt, cancelAtPeriodEnd: workspaces.cancelAtPeriodEnd, currentPeriodEnd: workspaces.currentPeriodEnd })
+    .from(workspaces).where(eq(workspaces.id, workspaceId));
   if (!w) return false;
+  if (w.status === "active" && lapsed(w)) {
+    await endLapsed(workspaceId);
+    return false;
+  }
   if (w.status === "active" || w.status === "manual") return true;
   // A trial keeps working a day past its end while Razorpay takes the first payment.
   return w.status === "trialing" && (!w.trialEndsAt || w.trialEndsAt.getTime() > Date.now() - 86_400_000);
@@ -87,11 +108,48 @@ export async function canSend(workspaceId: string) {
 export const NEEDS_PLAN = "Start your ₹1 trial or choose a plan on the Billing page to connect email IDs and send campaigns.";
 
 export async function summary(workspaceId: string) {
-  const [w] = await db.select({
+  let [w] = await db.select({
     plan: workspaces.plan, status: workspaces.billingStatus, subscriptionId: workspaces.subscriptionId, trialEndsAt: workspaces.trialEndsAt,
     currentPeriodEnd: workspaces.currentPeriodEnd, cancelAtPeriodEnd: workspaces.cancelAtPeriodEnd, pendingPlan: workspaces.pendingPlan,
   }).from(workspaces).where(eq(workspaces.id, workspaceId));
-  return { ...w, configured: config().configured, keyId: config().keyId, trialUsed: Boolean(w.trialEndsAt) || ["trialing", "active", "past_due", "cancelled"].includes(w.status) };
+  if (w.status === "active" && lapsed(w)) {
+    await endLapsed(workspaceId);
+    w = { ...w, status: "cancelled", cancelAtPeriodEnd: false };
+  }
+  // The promo code the running plan started with, while the days it paid for last.
+  const [promo] = w.subscriptionId
+    ? await db.select({ code: promoRedemptions.code, percentOff: promoRedemptions.percentOff, endsAt: promoRedemptions.endsAt }).from(promoRedemptions)
+      .where(and(eq(promoRedemptions.workspaceId, workspaceId), eq(promoRedemptions.subscriptionId, w.subscriptionId)))
+    : [];
+  return {
+    ...w, promo: promo && promo.endsAt.getTime() > Date.now() ? promo : null,
+    configured: config().configured, keyId: config().keyId, trialUsed: Boolean(w.trialEndsAt) || ["trialing", "active", "past_due", "cancelled"].includes(w.status),
+  };
+}
+
+/** What a promo code costs when the plan starts: the plan's price for its days, less the discount. Razorpay needs ₹1 at least. */
+export function promoPrice(plan: PlanId, promo: Pick<Promo, "percentOff" | "days">) {
+  return Math.max(1, Math.round(((PLANS[plan].monthly * promo.days) / 30) * (100 - promo.percentOff) / 100));
+}
+
+/** Checks a promo code a customer typed. Each workspace can use a code once. */
+export async function promoQuote(workspaceId: string, input: unknown): Promise<Promo | { error: string }> {
+  const code = typeof input === "string" ? input.trim().toUpperCase() : "";
+  if (!/^[A-Z0-9_-]{3,30}$/.test(code)) return { error: "Enter a valid promo code." };
+  const [p] = await db.select({ code: promoCodes.code, percentOff: promoCodes.percentOff, days: promoCodes.days, active: promoCodes.active }).from(promoCodes).where(eq(promoCodes.code, code));
+  if (!p?.active) return { error: `The code ${code} doesn’t exist or has ended.` };
+  const [used] = await db.select({ code: promoRedemptions.code }).from(promoRedemptions).where(and(eq(promoRedemptions.code, code), eq(promoRedemptions.workspaceId, workspaceId)));
+  if (used) return { error: `This workspace has already used ${code}.` };
+  return { code: p.code, percentOff: p.percentOff, days: p.days };
+}
+
+/** Notes that a workspace paid with a promo code, so it can't use the code again. */
+async function redeem(workspaceId: string, sub: Sub) {
+  const code = sub.notes?.promo, endsAt = paidUntil(sub);
+  if (!code || !endsAt) return;
+  const [p] = await db.select({ percentOff: promoCodes.percentOff }).from(promoCodes).where(eq(promoCodes.code, code));
+  if (!p) return;
+  await db.insert(promoRedemptions).values({ code, workspaceId, subscriptionId: sub.id, percentOff: p.percentOff, endsAt }).onConflictDoNothing();
 }
 
 /** What to tell the customer once a plan has switched on, or null for any other status. */
@@ -100,8 +158,10 @@ export function paidMessage(status: string) {
 }
 
 async function load(workspaceId: string) {
-  const [w] = await db.select({ id: workspaces.id, sub: workspaces.subscriptionId, status: workspaces.billingStatus, pendingPlan: workspaces.pendingPlan, trialEndsAt: workspaces.trialEndsAt })
-    .from(workspaces).where(eq(workspaces.id, workspaceId));
+  const [w] = await db.select({
+    id: workspaces.id, sub: workspaces.subscriptionId, status: workspaces.billingStatus, pendingPlan: workspaces.pendingPlan, trialEndsAt: workspaces.trialEndsAt,
+    cancelAtPeriodEnd: workspaces.cancelAtPeriodEnd, currentPeriodEnd: workspaces.currentPeriodEnd,
+  }).from(workspaces).where(eq(workspaces.id, workspaceId));
   return w ?? null;
 }
 type Workspace = NonNullable<Awaited<ReturnType<typeof load>>>;
@@ -127,9 +187,13 @@ async function apply(w: Workspace, sub: Sub): Promise<boolean> {
       set = { billingStatus: "active", plan: plan ?? w.pendingPlan ?? TRIAL_PLAN, pendingPlan: null, ...(periodEnd && { currentPeriodEnd: periodEnd }) };
       break;
     case "authenticated":
-      // A trial: ₹1 paid, and the plan charges when the trial ends. Other plans charge at once and wait for "active".
-      // Only a workspace that never had a plan starts one, so a late or repeated event can't bring back a cancelled trial.
-      if (sub.notes?.trial === "yes" && w.status === "none") set = { billingStatus: "trialing", plan: "trial", trialEndsAt: w.trialEndsAt ?? trialEnd(sub) };
+      // Paid up front, and the plan charges later: a trial (₹1), or the days a promo code paid for. Other plans charge
+      // at once and wait for "active". A trial only starts in a workspace that never had a plan.
+      if (sub.notes?.trial === "yes") {
+        if (w.status === "none") set = { billingStatus: "trialing", plan: "trial", trialEndsAt: w.trialEndsAt ?? trialEnd(sub) };
+      } else if (sub.notes?.promo && w.status !== "active" && w.status !== "trialing") {
+        set = { billingStatus: "active", plan: plan ?? w.pendingPlan ?? TRIAL_PLAN, pendingPlan: null, cancelAtPeriodEnd: false, currentPeriodEnd: paidUntil(sub) };
+      }
       break;
     case "pending":
     case "halted":
@@ -138,11 +202,14 @@ async function apply(w: Workspace, sub: Sub): Promise<boolean> {
     case "cancelled":
     case "completed":
     case "expired":
+      // A plan cancelled to stop at the end of the time paid for keeps working until then.
+      if (w.cancelAtPeriodEnd && w.currentPeriodEnd && w.currentPeriodEnd.getTime() > Date.now()) break;
       if (w.status === "active" || w.status === "trialing" || w.status === "past_due") set = { billingStatus: "cancelled", cancelAtPeriodEnd: false };
       break;
   }
   if (!set) return false;
   await db.update(workspaces).set(mine ? set : { ...set, subscriptionId: sub.id }).where(eq(workspaces.id, w.id));
+  if (set.billingStatus === "active") await redeem(w.id, sub);
   return true;
 }
 
@@ -209,7 +276,7 @@ export type Started = { subscriptionId: string; keyId: string; amount: number; d
  * never reached MailVayu switches the plan on instead (`paid`), and an unpaid checkout opened again soon after reuses
  * its subscription, so trying again never charges twice.
  */
-export async function startCheckout(workspaceId: string, plan: unknown, trial: boolean): Promise<Started | { paid: true; done: string } | { error: string }> {
+export async function startCheckout(workspaceId: string, plan: unknown, trial: boolean, promoCode?: unknown): Promise<Started | { paid: true; done: string } | { error: string }> {
   const c = config();
   if (!c.configured) return { error: "Online payments aren’t switched on yet. Ask MailVayu support to set your plan." };
   // A trial always turns into the trial plan, whatever was clicked.
@@ -218,26 +285,38 @@ export async function startCheckout(workspaceId: string, plan: unknown, trial: b
   const before = await summary(workspaceId);
   if (before.status === "active" || (before.status === "trialing" && before.subscriptionId)) return { error: "You already have a plan. Change it below instead." };
   if (trial && before.trialUsed) return { error: "This workspace has already used its trial. Choose a plan to continue." };
+  // A promo code is for a plan; the trial already costs ₹1.
+  let promo: Promo | null = null;
+  if (!trial && promoCode) {
+    const q = await promoQuote(workspaceId, promoCode);
+    if ("error" in q) return q;
+    promo = q;
+  }
   const { current } = await sync(workspaceId, true);
   const s = await summary(workspaceId);
   const done = s.status !== before.status && paidMessage(s.status);
   if (done) return { paid: true, done };
 
   const { name, monthly } = PLANS[p.data];
+  // A trial or a promo code is paid now, and the monthly price starts after its days.
+  const upFront = trial ? { days: TRIAL_DAYS, rupees: 1, item: `${TRIAL_DAYS}-day trial` }
+    : promo ? { days: promo.days, rupees: promoPrice(p.data, promo), item: `${promo.code}: ${promo.percentOff}% off for ${promo.days} days` } : null;
   const open = (id: string): Started => ({
-    subscriptionId: id, keyId: c.keyId, amount: trial ? 100 : monthly * 100,
-    description: trial ? `${TRIAL_DAYS}-day trial for ₹1, then ${name} at ${inr(monthly)} a month` : `${name} plan, ${inr(monthly)} a month`,
+    subscriptionId: id, keyId: c.keyId, amount: (upFront?.rupees ?? monthly) * 100,
+    description: trial ? `${TRIAL_DAYS}-day trial for ₹1, then ${name} at ${inr(monthly)} a month`
+      : promo ? `${name}: ${promo.percentOff}% off for ${promo.days} days (${inr(upFront!.rupees)} now), then ${inr(monthly)} a month`
+      : `${name} plan, ${inr(monthly)} a month`,
   });
   const wanted = trial ? "yes" : "no";
   if (current?.status === "created" && current.plan_id === c.planIds[p.data] && current.notes?.trial === wanted && current.notes?.workspace_id === workspaceId
-    && (current.created_at ?? 0) * 1000 > Date.now() - REUSE_MS) {
+    && (current.notes?.promo ?? "") === (promo?.code ?? "") && (current.created_at ?? 0) * 1000 > Date.now() - REUSE_MS) {
     if (s.pendingPlan !== p.data) await db.update(workspaces).set({ pendingPlan: p.data }).where(eq(workspaces.id, workspaceId));
     return open(current.id);
   }
   const sub = await razorpay("POST", "/subscriptions", {
     plan_id: c.planIds[p.data], total_count: 120, quantity: 1, customer_notify: 1,
-    notes: { workspace_id: workspaceId, plan: p.data, trial: wanted },
-    ...(trial ? { start_at: Math.floor(Date.now() / 1000) + TRIAL_DAYS * 86_400, addons: [{ item: { name: `${TRIAL_DAYS}-day trial`, amount: 100, currency: "INR" } }] } : {}),
+    notes: { workspace_id: workspaceId, plan: p.data, trial: wanted, ...(promo && { promo: promo.code }) },
+    ...(upFront ? { start_at: Math.floor(Date.now() / 1000) + upFront.days * 86_400, addons: [{ item: { name: upFront.item, amount: upFront.rupees * 100, currency: "INR" } }] } : {}),
   });
   await db.update(workspaces).set({ subscriptionId: String(sub.id), pendingPlan: p.data }).where(eq(workspaces.id, workspaceId));
   return open(String(sub.id));
@@ -257,25 +336,33 @@ export async function confirmCheckout(workspaceId: string, input: { paymentId?: 
   const trial = sub.notes?.trial === "yes";
   await db.update(workspaces).set(trial
     ? { billingStatus: "trialing", plan: "trial", trialEndsAt: w.trialEndsAt ?? trialEnd(sub) }
-    : { billingStatus: "active", plan: planFor(String(sub.plan_id ?? "")) ?? w.pendingPlan ?? TRIAL_PLAN, pendingPlan: null, currentPeriodEnd: sub.current_end ? new Date(Number(sub.current_end) * 1000) : null }).where(eq(workspaces.id, workspaceId));
+    : {
+      billingStatus: "active", plan: planFor(String(sub.plan_id ?? "")) ?? w.pendingPlan ?? TRIAL_PLAN, pendingPlan: null, cancelAtPeriodEnd: false,
+      // With a promo code, the plan is paid until its days end; otherwise until the end of this month.
+      currentPeriodEnd: sub.notes?.promo ? paidUntil(sub) : sub.current_end ? new Date(Number(sub.current_end) * 1000) : null,
+    }).where(eq(workspaces.id, workspaceId));
+  if (!trial) await redeem(workspaceId, sub);
   return { done: paidMessage(trial ? "trialing" : "active") ?? "" };
 }
 
 export async function cancel(workspaceId: string): Promise<Result> {
   const s = await summary(workspaceId);
   if (!s.subscriptionId || !["trialing", "active", "past_due"].includes(s.status)) return { error: "There’s no subscription to cancel." };
-  // During the trial nothing has been billed for the plan yet, so it ends now; otherwise at the end of the paid month.
-  const now = s.status !== "active";
-  try {
-    await razorpay("POST", `/subscriptions/${s.subscriptionId}/cancel`, { cancel_at_cycle_end: now ? 0 : 1 });
-  } catch (e) {
-    if ((await subscriptionStatus(s.subscriptionId)) !== "missing") throw e;
+  if (s.cancelAtPeriodEnd) return { error: "This plan is already cancelled. It stops at the end of the time paid for." };
+  const sub = await fetchSub(s.subscriptionId);
+  if (!sub) {
     // Razorpay has no such subscription with these keys, so nothing can be charged: end it here.
     await db.update(workspaces).set({ billingStatus: "cancelled", cancelAtPeriodEnd: false, subscriptionId: null }).where(eq(workspaces.id, workspaceId));
     return { done: "This plan isn’t in Razorpay any more (it may have been bought in test mode), so it’s cancelled here. Nothing more will be charged." };
   }
-  await db.update(workspaces).set(now ? { billingStatus: "cancelled", cancelAtPeriodEnd: false } : { cancelAtPeriodEnd: true }).where(eq(workspaces.id, workspaceId));
-  return { done: now ? "Cancelled. You won’t be charged." : "Your plan stays active until the end of this month, then stops. You won’t be charged again." };
+  // A trial or an unpaid plan ends now. A paid plan stops at the end of the time paid for; before its first monthly
+  // charge (the days a promo code paid for) Razorpay has no billing cycle to finish, so it stops charging at once.
+  const endsNow = s.status !== "active";
+  const beforeFirstCharge = sub.status === "authenticated" || sub.status === "created";
+  await razorpay("POST", `/subscriptions/${encodeURIComponent(s.subscriptionId)}/cancel`, { cancel_at_cycle_end: endsNow || beforeFirstCharge ? 0 : 1 });
+  await db.update(workspaces).set(endsNow ? { billingStatus: "cancelled", cancelAtPeriodEnd: false } : { cancelAtPeriodEnd: true }).where(eq(workspaces.id, workspaceId));
+  if (endsNow) return { done: "Cancelled. You won’t be charged." };
+  return { done: beforeFirstCharge ? `Cancelled. Your plan works until ${day(s.currentPeriodEnd)}, and you won’t be charged again.` : "Your plan stays active until the end of this month, then stops. You won’t be charged again." };
 }
 
 export async function changePlan(workspaceId: string, plan: unknown): Promise<Result> {
@@ -313,9 +400,13 @@ export async function webhook(rawBody: string, signature: string | null, eventId
   if (!found) return 200;
   // Each event is handled once, even when Razorpay delivers it again.
   const id = eventId ?? `${event.event}:${sub.id}:${String(sub.current_end ?? "")}:${String(sub.status ?? "")}`;
-  const [fresh] = await db.insert(billingEvents).values({ id, type: event.event, workspaceId: found.id }).onConflictDoNothing().returning({ id: billingEvents.id });
-  if (!fresh) return 200;
+  const [seen] = await db.select({ id: billingEvents.id }).from(billingEvents).where(eq(billingEvents.id, id));
+  if (seen) return 200;
+  // Webhooks can arrive late or out of order, so act on the subscription as Razorpay has it now. When Razorpay can't be
+  // reached this throws: the webhook gets an error, and Razorpay sends it again later.
+  const current = await fetchSub(String(sub.id));
+  await db.insert(billingEvents).values({ id, type: event.event, workspaceId: found.id }).onConflictDoNothing();
   const w = await load(found.id);
-  if (w) await apply(w, sub);
+  if (w && current) await apply(w, current);
   return 200;
 }

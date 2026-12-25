@@ -118,8 +118,8 @@ function campaignShortcut(recent: Awaited<ReturnType<typeof listCampaigns>>, sch
 
 export default async function Dashboard({ searchParams }: PageProps<"/dashboard">) {
   const { workspace, role } = await requireUser();
-  const [accounts, recent, { days, scheduled, address, audience }, { done }] = await Promise.all([
-    accountsWithUsage(workspace.id), listCampaigns(workspace.id, 5), dashboard(workspace.id), searchParams,
+  const [accounts, recent, drafts, { days, scheduled, address, audience }, { done }] = await Promise.all([
+    accountsWithUsage(workspace.id), listCampaigns(workspace.id, 5), listCampaigns(workspace.id, 5, { status: "draft" }), dashboard(workspace.id), searchParams,
   ]);
   return (
     <div className="dashboard">
@@ -136,14 +136,14 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
         <SendsChart days={days} hasCampaigns={recent.length > 0} shortcut={campaignShortcut(recent, scheduled)} />
         <SendingAccounts accounts={accounts} address={address} audience={audience} manager={role !== "member"} />
       </div>
-      {recent.length > 0 && (
+      {/* Only drafts saved to finish later; sent campaigns are on the Campaigns page. */}
+      {drafts.length > 0 && (
         <section className="panel flush recent-campaigns">
           <div className="panel-heading">
-            <h2>Recent campaigns</h2>
-            {scheduled > 0 && <Link className="scheduled-count" href="/campaigns?status=scheduled"><Icon name="calendar" size={15} />{num(scheduled)} scheduled</Link>}
-            <Link href="/campaigns" className="link">View all <Icon name="arrow" size={16} /></Link>
+            <h2>Drafts</h2>
+            <Link href="/campaigns?status=draft" className="link">View all <Icon name="arrow" size={16} /></Link>
           </div>
-          <CampaignTable rows={recent.map(toRow)} />
+          <CampaignTable rows={drafts.map(toRow)} />
         </section>
       )}
     </div>

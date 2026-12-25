@@ -23,7 +23,7 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
       <Done text={done} />
       {o.messagesWaiting > 0 && <p className="notice"><Link href="/admin/messages">{o.messagesWaiting} website {o.messagesWaiting === 1 ? "message is" : "messages are"} waiting for a reply.</Link></p>}
       {o.payments && hookRefused && <p className="notice bad">Razorpay’s last webhook was refused: its secret doesn’t match RAZORPAY_WEBHOOK_SECRET in backend/.env. Until they match, renewals, failed payments and cancellations don’t reach MailVayu.</p>}
-      {o.payments && !hookRefused && hookMissing && <p className="notice bad">Razorpay hasn’t sent any webhook yet, although workspaces are paying. In Razorpay, add a webhook for {hookUrl} with the subscription events and the secret from RAZORPAY_WEBHOOK_SECRET.</p>}
+      {o.payments && !hookRefused && hookMissing && <p className="notice bad">No webhook from Razorpay has arrived yet, although workspaces are paying. If you have just added it in Razorpay, this goes away after the next payment, renewal or cancellation. If not, add a webhook in Razorpay for {hookUrl} with the subscription events and the secret from RAZORPAY_WEBHOOK_SECRET.</p>}
       {!workerOk && <p className="notice bad">The sending worker hasn’t run {o.workerAt ? `since ${dateTime(o.workerAt)}` : "yet"}. Campaigns and inbox reading are stopped until it runs (npm run worker).</p>}
       <h2 className="section-title">Business</h2>
       <Stats items={[["Monthly revenue", inr(o.mrr)], ["Paying workspaces", num(o.workspaces.active)], ["In trial", num(o.workspaces.trialing)], ["Payment failed", num(o.workspaces.pastDue)]]} />

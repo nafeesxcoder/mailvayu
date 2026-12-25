@@ -24,11 +24,31 @@ function Status({ state }: { state: ActionState }) {
 }
 
 const APP_PASSWORD: Partial<Record<Provider, { text: string; link: string; label: string }>> = {
-  gmail: { text: "Gmail needs an App Password, not your normal password. Turn on 2-Step Verification in your Google account, create an App Password named MailVayu, and paste the 16 letters here.", link: "https://myaccount.google.com/apppasswords", label: "Create a Gmail App Password" },
-  google_workspace: { text: "Google Workspace needs an App Password, not your normal password. Turn on 2-Step Verification, create an App Password and paste it here.", link: "https://myaccount.google.com/apppasswords", label: "Create a Google App Password" },
+  gmail: { text: "Gmail needs an App Password, not your normal password.", link: "https://myaccount.google.com/apppasswords", label: "Create a Gmail App Password" },
+  google_workspace: { text: "Google Workspace needs an App Password, not your normal password.", link: "https://myaccount.google.com/apppasswords", label: "Create a Google App Password" },
   yahoo: { text: "Yahoo needs an App Password, not your normal password: Account security → Generate app password. Paste it here.", link: "https://login.yahoo.com/account/security", label: "Open Yahoo account security" },
   outlook: { text: "Outlook and Hotmail may need an App Password: Security → Advanced security options → App passwords.", link: "https://account.live.com/proofs/AppPassword", label: "Create a Microsoft App Password" },
 };
+
+/**
+ * A Google page for the email ID being connected, not whichever Google account this computer is signed in to: Google
+ * fills in the address and asks for its password if needed.
+ */
+const googleFor = (email: string, page: string) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  ? `https://accounts.google.com/AccountChooser?Email=${encodeURIComponent(email)}&continue=${encodeURIComponent(page)}`
+  : page);
+
+function GoogleHelp({ text, email }: { text: string; email: string }) {
+  const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const open = { className: "link", target: "_blank", rel: "noopener noreferrer" } as const;
+  return (
+    <p className="notice">
+      {text} <a {...open} href={googleFor(email, "https://myaccount.google.com/apppasswords")}>{valid ? `Create an App Password for ${email}` : "Create an App Password"}</a>, name it MailVayu, and paste the 16 letters here.
+      {" "}Google opens for this email ID, and asks for its password if this computer isn’t signed in to it.
+      {" "}If Google says the setting isn’t available, <a {...open} href={googleFor(email, "https://myaccount.google.com/signinoptions/two-step-verification")}>turn on 2-Step Verification</a> first.
+    </p>
+  );
+}
 
 /** Connecting needs only the address and password. Everything else is worked out, and can be changed under Advanced. */
 export function AccountForm({ presets, account, dailyCap, defaultName }: { presets: Record<Provider, Preset>; account?: Account; dailyCap: number | null; defaultName?: string }) {
@@ -64,7 +84,9 @@ export function AccountForm({ presets, account, dailyCap, defaultName }: { prese
         <Problem state={state} name="password" />
         <small>Stored encrypted. MailVayu never shows it again.</small>
       </div>}
-      {help && !account && <p className="notice">{help.text} <a className="link" href={help.link} target="_blank" rel="noopener noreferrer">{help.label}</a></p>}
+      {help && !account && (guess === "gmail" || guess === "google_workspace"
+        ? <GoogleHelp text={help.text} email={email.trim()} />
+        : <p className="notice">{help.text} <a className="link" href={help.link} target="_blank" rel="noopener noreferrer">{help.label}</a></p>)}
 
       <details className="advanced" open={custom || advancedProblem || undefined}>
         <summary>Advanced settings</summary>

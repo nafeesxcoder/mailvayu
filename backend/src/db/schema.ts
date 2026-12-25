@@ -329,6 +329,31 @@ export const auditLog = pgTable("audit_log", {
   createdAt: createdAt(),
 }, (t) => [index("audit_log_created_idx").on(t.createdAt), index("audit_log_target_idx").on(t.targetType, t.targetId)]);
 
+/**
+ * Promo codes made by platform admins: a percentage off a plan for a number of days. The customer pays the lower
+ * price for those days when the plan starts, then the plan's normal monthly price.
+ */
+export const promoCodes = pgTable("promo_codes", {
+  /** Upper case, for example LAUNCH50. */
+  code: text("code").primaryKey(),
+  percentOff: integer("percent_off").notNull(),
+  days: integer("days").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+}, (t) => [check("promo_codes_percent", sql`${t.percentOff} between 1 and 100`), check("promo_codes_days", sql`${t.days} between 1 and 365`)]);
+
+/** A promo code paid for by a workspace, with the discount it got. Each workspace can use a code once. */
+export const promoRedemptions = pgTable("promo_redemptions", {
+  code: text("code").notNull().references(() => promoCodes.code, { onDelete: "cascade" }),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  subscriptionId: text("subscription_id").notNull(),
+  percentOff: integer("percent_off").notNull(),
+  /** When the days paid for end and the normal monthly price starts. */
+  endsAt: at("ends_at").notNull(),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.code, t.workspaceId] })]);
+
 /** Webhook events already handled, so a repeated delivery changes nothing. */
 export const billingEvents = pgTable("billing_events", {
   id: text("id").primaryKey(),

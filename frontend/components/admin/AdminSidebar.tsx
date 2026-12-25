@@ -12,6 +12,7 @@ const groups: [string, Item[]][] = [
     { href: "/admin", label: "Overview", icon: "dashboard" },
     { href: "/admin/workspaces", label: "Workspaces", icon: "workspace" },
     { href: "/admin/users", label: "Users", icon: "team" },
+    { href: "/admin/promo-codes", label: "Promo codes", icon: "billing" },
   ]],
   ["Operations", [
     { href: "/admin/campaigns", label: "Live campaigns", icon: "megaphone" },
@@ -19,6 +20,7 @@ const groups: [string, Item[]][] = [
   ]],
   ["Records", [
     { href: "/admin/audit", label: "Audit log", icon: "clock" },
+    { href: "/admin/settings", label: "Settings", icon: "settings" },
   ]],
 ];
 

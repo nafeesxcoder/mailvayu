@@ -42,6 +42,10 @@ export async function blockUser(form: FormData) {
 export async function makeAdmin(form: FormData) {
   await act(form, (v) => admin.setUserAdmin(v, form.get("id"), form.get("admin") === "true"));
 }
+export async function addAdmin(form: FormData) { await act(form, (v) => admin.addAdmin(v, form.get("email"))); }
+export async function savePromoCode(form: FormData) { await act(form, (v) => admin.savePromoCode(v, form.get("code"), form.get("percentOff"), form.get("days"))); }
+export async function setPromoActive(form: FormData) { await act(form, (v) => admin.setPromoActive(v, form.get("code"), form.get("active") === "true")); }
+export async function deletePromoCode(form: FormData) { await act(form, (v) => admin.deletePromoCode(v, form.get("code"))); }
 export async function stopCampaign(form: FormData) {
   await act(form, (v) => admin.stopCampaign(v, form.get("id")));
 }

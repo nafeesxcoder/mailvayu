@@ -7,7 +7,7 @@ import { Done } from "@/components/contacts/ContactsNav";
 import { Badge, num, PageHead } from "@/components/ui";
 import { adminTitle } from "@/lib/admin/title";
 import { requirePlatformAdmin } from "@/lib/auth/session";
-import { addNote, blockUser, confirmUserEmail, deleteUser, giveFreePlan, logoutUser, makeAdmin, removeFreePlan, sendReset } from "@/lib/admin/actions";
+import { addNote, blockUser, confirmUserEmail, deleteUser, giveFreePlan, logoutUser, removeFreePlan, sendReset } from "@/lib/admin/actions";
 
 export const generateMetadata = () => adminTitle("User · Admin");
 
@@ -48,10 +48,8 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
           {!me && <div className="row">
             <form action={blockUser}>{hidden}<input type="hidden" name="blocked" value={u.disabledAt ? "false" : "true"} />
               {u.disabledAt ? <button className="btn outline small">Unblock</button> : <ConfirmButton className="btn outline danger small" message={`Block ${u.email}? They are logged out and can’t log in.`}>Block</ConfirmButton>}</form>
-            <form action={makeAdmin}>{hidden}<input type="hidden" name="admin" value={u.isPlatformAdmin ? "false" : "true"} />
-              {u.isPlatformAdmin ? <ConfirmButton className="btn outline small" message={`Remove admin access from ${u.email}?`}>Remove admin</ConfirmButton>
-                : u.confirmed && <ConfirmButton className="btn outline small" message={`Give ${u.email} full admin access to every workspace?`}>Make admin</ConfirmButton>}</form>
           </div>}
+          <p className="fine">Admin access is managed in <Link className="link" href="/admin/settings">Settings</Link>.</p>
         </section>
       </div>
 

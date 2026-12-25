@@ -3,7 +3,7 @@
 import { and, count, desc, eq, gte, ilike, inArray, isNotNull, or, sql } from "drizzle-orm";
 import * as z from "zod";
 import { db } from "./db/index.ts";
-import { adminNotes, auditLog, campaignRecipients, campaigns, contactMessages, emailTokens, heartbeats, members, sendingAccounts, sessions, users, workspaces } from "./db/schema.ts";
+import { adminNotes, auditLog, campaignRecipients, campaigns, contactMessages, emailTokens, heartbeats, members, promoCodes, promoRedemptions, sendingAccounts, sessions, users, workspaces } from "./db/schema.ts";
 import { sendResetCode } from "./auth/index.ts";
 import { PLANS, SALE_PLAN_IDS, type PlanId } from "./plans.ts";
 import { config as billingConfig, subscriptionStatus } from "./billing/index.ts";
@@ -101,7 +101,9 @@ export async function workspaceDetail(viewer: Viewer, id: string) {
     db.select({ id: sendingAccounts.id, email: sendingAccounts.email, provider: sendingAccounts.provider, status: sendingAccounts.status, dailyLimit: sendingAccounts.dailyLimit, lastError: sendingAccounts.lastError })
       .from(sendingAccounts).where(eq(sendingAccounts.workspaceId, id)),
     db.select({ id: campaigns.id, name: campaigns.name, status: campaigns.status, subject: campaigns.subject, createdAt: campaigns.createdAt,
-      sent: sql<number>`(select count(*)::int from campaign_recipients r where r.campaign_id = ${campaigns.id} and r.sent_at is not null)` })
+      // Drizzle leaves a column unqualified when a query reads one table, and inside the subquery that would mean
+      // r.id; so the outer column is named in full.
+      sent: sql<number>`(select count(*)::int from campaign_recipients r where r.campaign_id = "campaigns"."id" and r.sent_at is not null)` })
       .from(campaigns).where(eq(campaigns.workspaceId, id)).orderBy(desc(campaigns.createdAt)).limit(20),
     db.select({ sent: count(), bounced: count(campaignRecipients.bouncedAt), unsubscribed: count(campaignRecipients.unsubscribedAt), replied: count(campaignRecipients.repliedAt) })
       .from(campaignRecipients).where(and(eq(campaignRecipients.workspaceId, id), gte(campaignRecipients.sentAt, sql`now() - interval '30 days'`))),
@@ -177,10 +179,16 @@ export async function listUsers(viewer: Viewer, opts: { q?: string; page?: numbe
   }[opts.filter as Exclude<UserFilter, "">];
   const rows = await db.select({
     id: users.id, name: users.name, email: users.email, confirmed: users.emailVerifiedAt, isPlatformAdmin: users.isPlatformAdmin, disabledAt: users.disabledAt, createdAt: users.createdAt,
-    workspace: sql<string | null>`(select w.name from members m join workspaces w on w.id = m.workspace_id where m.user_id = ${users.id} limit 1)`,
-    workspaceId: sql<string | null>`(select m.workspace_id from members m where m.user_id = ${users.id} limit 1)`,
+    // The outer column is named in full: Drizzle leaves it unqualified in a one-table query, and inside a subquery
+    // that joins workspaces a bare "id" would mean w.id.
+    workspace: sql<string | null>`(select w.name from members m join workspaces w on w.id = m.workspace_id where m.user_id = "users"."id" limit 1)`,
+    workspaceId: sql<string | null>`(select m.workspace_id from members m where m.user_id = "users"."id" limit 1)`,
+    // The workspace they own, which a free plan goes to.
+    ownedId: sql<string | null>`(select m.workspace_id from members m where m.user_id = "users"."id" and m.role = 'owner' order by m.created_at limit 1)`,
+    ownedPlan: sql<string | null>`(select w.plan::text from members m join workspaces w on w.id = m.workspace_id where m.user_id = "users"."id" and m.role = 'owner' order by m.created_at limit 1)`,
+    ownedBilling: sql<string | null>`(select w.billing_status::text from members m join workspaces w on w.id = m.workspace_id where m.user_id = "users"."id" and m.role = 'owner' order by m.created_at limit 1)`,
     lastSeen: users.lastLoginAt,
-    workspaces: sql<number>`(select count(*)::int from members m where m.user_id = ${users.id})`,
+    workspaces: sql<number>`(select count(*)::int from members m where m.user_id = "users"."id")`,
   }).from(users).where(and(like ? or(ilike(users.email, like), ilike(users.name, like)) : undefined, filter))
     .orderBy(desc(users.createdAt)).limit(opts.all ? 10_000 : 51).offset(opts.all ? 0 : (page - 1) * 50);
   if (opts.all) return { rows, page: 1, hasMore: false };
@@ -206,6 +214,74 @@ export async function setUserAdmin(viewer: Viewer, id: unknown, admin: boolean):
   if (!row) return { error: admin ? "Only confirmed users can be admins." : "No such user." };
   await audit(viewer, admin ? "make admin" : "remove admin", "user", id, row.email);
   return { done: admin ? `${row.email} is now a platform admin.` : `${row.email} is no longer a platform admin.` };
+}
+
+/** Everyone who can open the owner console. */
+export async function listAdmins(viewer: Viewer) {
+  guard(viewer);
+  return db.select({ id: users.id, name: users.name, email: users.email, lastLoginAt: users.lastLoginAt }).from(users).where(eq(users.isPlatformAdmin, true)).orderBy(users.name);
+}
+
+/** Makes someone with a MailVayu account an admin, by their email. */
+export async function addAdmin(viewer: Viewer, email: unknown): Promise<Result> {
+  guard(viewer);
+  const e = z.string().trim().toLowerCase().max(254).pipe(z.email()).safeParse(email);
+  if (!e.success) return { error: "Enter their email address." };
+  const [u] = await db.select({ id: users.id, admin: users.isPlatformAdmin }).from(users).where(sql`lower(${users.email}) = ${e.data}`);
+  if (!u) return { error: `There’s no MailVayu account for ${e.data}. They need to sign up first.` };
+  if (u.admin) return { error: `${e.data} is already an admin.` };
+  return setUserAdmin(viewer, u.id, true);
+}
+
+/* ---------- promo codes ---------- */
+
+const promoCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{3,30}$/);
+
+export async function listPromoCodes(viewer: Viewer) {
+  guard(viewer);
+  return db.select({
+    code: promoCodes.code, percentOff: promoCodes.percentOff, days: promoCodes.days, active: promoCodes.active, createdAt: promoCodes.createdAt,
+    used: sql<number>`(select count(*)::int from promo_redemptions r where r.code = "promo_codes"."code")`,
+  }).from(promoCodes).orderBy(desc(promoCodes.createdAt));
+}
+
+/** Makes a promo code, or changes one. Plans started afterwards get the new discount; plans already started keep theirs. */
+export async function savePromoCode(viewer: Viewer, code: unknown, percentOff: unknown, days: unknown): Promise<Result> {
+  guard(viewer);
+  const c = promoCode.safeParse(code);
+  if (!c.success) return { error: "Use 3 to 30 letters or numbers for the code (- and _ are fine too)." };
+  const pct = z.coerce.number().int().min(1).max(100).safeParse(percentOff);
+  if (!pct.success) return { error: "The discount must be between 1% and 100%." };
+  const d = z.coerce.number().int().min(1).max(365).safeParse(days);
+  if (!d.success) return { error: "The discount must last between 1 and 365 days." };
+  const [row] = await db.insert(promoCodes).values({ code: c.data, percentOff: pct.data, days: d.data, createdBy: viewer.id })
+    .onConflictDoUpdate({ target: promoCodes.code, set: { percentOff: pct.data, days: d.data, active: true } })
+    .returning({ created: sql<boolean>`(xmax = 0)` });
+  await audit(viewer, row.created ? "make promo code" : "change promo code", "promo", c.data, `${c.data}: ${pct.data}% off for ${d.data} days`);
+  return { done: `${c.data} ${row.created ? "is ready" : "is changed"}: ${pct.data}% off for ${d.data} days.` };
+}
+
+export async function setPromoActive(viewer: Viewer, code: unknown, active: boolean): Promise<Result> {
+  guard(viewer);
+  const c = promoCode.safeParse(code);
+  if (!c.success) return { error: "No such promo code." };
+  const [row] = await db.update(promoCodes).set({ active }).where(eq(promoCodes.code, c.data)).returning({ code: promoCodes.code });
+  if (!row) return { error: "No such promo code." };
+  await audit(viewer, active ? "turn on promo code" : "turn off promo code", "promo", c.data, c.data);
+  return { done: active ? `${c.data} works again.` : `${c.data} is off. Plans already started with it keep their discount.` };
+}
+
+/** Deletes a code nobody has used. A used code stays, so the record of who used it stays too. */
+export async function deletePromoCode(viewer: Viewer, code: unknown): Promise<Result> {
+  guard(viewer);
+  const c = promoCode.safeParse(code);
+  if (!c.success) return { error: "No such promo code." };
+  const [{ n }] = await db.select({ n: count() }).from(promoRedemptions).where(eq(promoRedemptions.code, c.data));
+  if (n > 0) return { error: `${c.data} has been used, so it stays. Turn it off instead.` };
+  const [row] = await db.delete(promoCodes).where(eq(promoCodes.code, c.data)).returning({ code: promoCodes.code });
+  if (!row) return { error: "No such promo code." };
+  await audit(viewer, "delete promo code", "promo", c.data, c.data);
+  return { done: `${c.data} is deleted.` };
 }
 
 /* ---------- campaigns ---------- */
@@ -336,7 +412,7 @@ export async function deleteWorkspace(viewer: Viewer, id: unknown, confirmName: 
   if (String(confirmName ?? "").trim() !== w.name) return { error: `Type the workspace name, ${w.name}, to confirm.` };
   // People whose only workspace this is would be left with none, so they are deleted too.
   const alone = await db.select({ id: members.userId }).from(members)
-    .where(and(eq(members.workspaceId, id), sql`not exists (select 1 from members m2 where m2.user_id = ${members.userId} and m2.workspace_id <> ${id})`));
+    .where(and(eq(members.workspaceId, id), sql`not exists (select 1 from members m2 where m2.user_id = "members"."user_id" and m2.workspace_id <> ${id})`));
   const mine = alone.some((m) => m.id === viewer.id);
   if (mine) return { error: "This is your only workspace. Deleting it would delete your own account." };
   await db.transaction(async (tx) => {

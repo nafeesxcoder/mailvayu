@@ -38,7 +38,8 @@ before(async () => {
     }
     const m = url.pathname.match(/^\/v1\/subscriptions\/(sub_\w+?)(\/cancel)?$/);
     if (m && subs.has(m[1])) {
-      if (m[2]) subs.get(m[1]).status = "cancelled";
+      // Cancelling at the end of the cycle leaves it running until then, as Razorpay does.
+      if (m[2] && !json?.cancel_at_cycle_end) subs.get(m[1]).status = "cancelled";
       return send(200, subs.get(m[1]));
     }
     send(404, { error: { description: "Not found" } });
@@ -106,11 +107,13 @@ describe("billing", { concurrency: 1 }, () => {
     assert.equal(await B.canSend(u.ws), true);
     assert.match((await B.startCheckout(u.ws, "pro", true)).error, /already have a plan/);
 
-    // Webhooks: a forged one is refused; a real one makes Pro active; a repeat changes nothing.
-    const entity = { id: "sub_1", plan_id: "plan_pro", status: "active", current_end: Math.floor(Date.now() / 1000) + 30 * 86400, notes: { workspace_id: u.ws, trial: "yes" } };
+    // Webhooks: a forged one is refused; a real one makes Pro active; a repeat changes nothing. Razorpay changes its
+    // own record first, and MailVayu reads the subscription as it is now, whatever the event says.
+    const entity = { id: "sub_1", plan_id: "plan_pro", status: "active", current_end: Math.floor(Date.now() / 1000) + 30 * 86400, notes: { workspace_id: u.ws, plan: "starter", trial: "yes" } };
     const forged = await fetch(`${t.BASE}/api/billing/webhook`, { method: "POST", body: JSON.stringify({ event: "subscription.charged", payload: { subscription: { entity } } }), headers: { "X-Razorpay-Signature": "nope" } });
     assert.equal(forged.status, 400);
     assert.equal((await workspace(u.ws)).billing_status, "trialing");
+    Object.assign(subs.get("sub_1"), entity);
     assert.equal((await hook("subscription.charged", entity, "evt_charge_1")).status, 200);
     w = await workspace(u.ws);
     assert.deepEqual([w.billing_status, w.plan], ["active", "pro"]);
@@ -126,18 +129,27 @@ describe("billing", { concurrency: 1 }, () => {
     assert.deepEqual(calls.at(-1), { method: "PATCH", url: "/v1/subscriptions/sub_1", body: { plan_id: "plan_max", schedule_change_at: "now", customer_notify: 1 }, auth: calls.at(-1).auth });
     assert.equal((await workspace(u.ws)).plan, "max");
 
-    await hook("subscription.halted", { ...entity, plan_id: "plan_max", status: "halted" });
+    Object.assign(subs.get("sub_1"), { plan_id: "plan_max", status: "halted" });
+    await hook("subscription.halted", subs.get("sub_1"));
     assert.equal((await workspace(u.ws)).billing_status, "past_due");
     assert.equal(await B.canSend(u.ws), false, "sending stops when payment fails");
     assert.match(clean(await u.b.go("/dashboard")), /last payment didn’t go through/);
-    await hook("subscription.charged", { ...entity, plan_id: "plan_max" });
+    subs.get("sub_1").status = "active";
+    await hook("subscription.charged", subs.get("sub_1"));
     assert.equal((await workspace(u.ws)).billing_status, "active");
+    // A late event can't undo what Razorpay has now.
+    await hook("subscription.halted", { ...entity, status: "halted" });
+    assert.equal((await workspace(u.ws)).billing_status, "active", "the subscription is active again in Razorpay");
 
     calls.length = 0;
     assert.match((await B.cancel(u.ws)).done, /stays active until the end of this month/);
     assert.deepEqual(calls.at(-1).body, { cancel_at_cycle_end: 1 });
     assert.equal((await workspace(u.ws)).cancel_at_period_end, true);
-    await hook("subscription.cancelled", { ...entity, status: "cancelled" });
+    assert.match((await B.cancel(u.ws)).error, /already cancelled/);
+    // At the end of the month Razorpay ends it and says so.
+    subs.get("sub_1").status = "cancelled";
+    await q("update workspaces set current_period_end = now() - interval '1 minute' where id = $1", [u.ws]);
+    await hook("subscription.cancelled", subs.get("sub_1"));
     assert.equal((await workspace(u.ws)).billing_status, "cancelled");
     assert.match((await B.startCheckout(u.ws, "pro", true)).error, /already used its trial/);
   });
@@ -233,12 +245,75 @@ describe("billing", { concurrency: 1 }, () => {
     // A second checkout that gets paid is cancelled at once.
     calls.length = 0;
     assert.equal((await hook("subscription.authenticated", paidEarlier("sub_twice_1", u.ws, 60))).status, 200);
-    assert.deepEqual(calls.map((c) => [c.method, c.url, c.body]), [["POST", "/v1/subscriptions/sub_twice_1/cancel", { cancel_at_cycle_end: 0 }]]);
+    assert.deepEqual(calls.filter((c) => c.method === "POST").map((c) => [c.url, c.body]), [["/v1/subscriptions/sub_twice_1/cancel", { cancel_at_cycle_end: 0 }]]);
     assert.deepEqual(await plan(), ["trialing", s.subscriptionId]);
     // A late event for the trial itself can't start it again once cancelled.
     await B.cancel(u.ws);
     await hook("subscription.authenticated", { ...subs.get(s.subscriptionId), status: "authenticated" });
     assert.equal((await workspace(u.ws)).billing_status, "cancelled");
+  });
+
+  test("promo codes: the discount for its days is paid at the start, then the normal price, and each workspace uses a code once", async () => {
+    const A = await import("../src/admin.ts");
+    const boss = await freshUser();
+    const [{ id: bossId }] = await q("select id from users where email = $1", [boss.email]);
+    const viewer = { id: bossId, email: boss.email, isPlatformAdmin: true };
+    assert.match((await A.savePromoCode(viewer, "launch50", "50", "30")).done, /LAUNCH50 is ready: 50% off for 30 days/);
+    assert.match((await A.savePromoCode(viewer, "x", "50", "30")).error, /3 to 30 letters/);
+    assert.match((await A.savePromoCode(viewer, "FREE100", "101", "30")).error, /between 1% and 100%/);
+    assert.match((await A.savePromoCode(viewer, "FREE100", "100", "30")).done, /is ready/);
+    assert.match((await A.savePromoCode(viewer, "free100", "100", "60")).done, /FREE100 is changed: 100% off for 60 days/);
+    assert.equal(B.promoPrice("starter", { percentOff: 50, days: 30 }), 150);
+    assert.equal(B.promoPrice("max", { percentOff: 50, days: 90 }), 2999);
+    assert.equal(B.promoPrice("starter", { percentOff: 100, days: 30 }), 1, "Razorpay needs ₹1 at least");
+
+    const u = await freshUser();
+    // The Billing page takes the code and shows what each plan costs with it.
+    const page = clean(await u.b.go("/billing?code=launch50"));
+    assert.match(page, /Code LAUNCH50: 50% off for 30 days/);
+    assert.match(page, /<b>₹150<\/b> for the first 30 days with LAUNCH50, then ₹299 a month/);
+    assert.match(clean(await u.b.go("/billing?code=NOPE")), /The code NOPE doesn’t exist or has ended/);
+
+    calls.length = 0;
+    const started = await B.startCheckout(u.ws, "starter", false, " launch50 ");
+    assert.equal(started.amount, 15000);
+    assert.equal(started.description, "Starter: 50% off for 30 days (₹150 now), then ₹299 a month");
+    const sent = calls.find((c) => c.method === "POST" && c.url === "/v1/subscriptions").body;
+    assert.equal(sent.plan_id, "plan_starter");
+    assert.deepEqual(sent.addons, [{ item: { name: "LAUNCH50: 50% off for 30 days", amount: 15000, currency: "INR" } }], "₹150 now");
+    assert.ok(Math.abs(sent.start_at - (now() + 30 * 86400)) < 120, "₹299 a month starts after the 30 days");
+    assert.equal(sent.notes.promo, "LAUNCH50");
+
+    // The customer pays ₹150: Starter works for the 30 days, then renews at ₹299.
+    subs.get(started.subscriptionId).status = "authenticated";
+    assert.equal(goesTo(await u.b.go("/billing")).searchParams.get("done"), "Payment received. Your plan is active.");
+    let w = await workspace(u.ws);
+    assert.deepEqual([w.billing_status, w.plan], ["active", "starter"]);
+    assert.equal(new Date(w.current_period_end).getTime(), subs.get(started.subscriptionId).start_at * 1000);
+    assert.match(clean(await u.b.go("/billing")), /Promo code LAUNCH50: 50% off, paid until/);
+    assert.equal(await B.canSend(u.ws), true);
+    assert.deepEqual(await q("select code, percent_off from promo_redemptions where workspace_id = $1", [u.ws]), [{ code: "LAUNCH50", percent_off: 50 }]);
+    assert.equal((await A.listPromoCodes(viewer)).find((c) => c.code === "LAUNCH50").used, 1);
+
+    // Cancelling during those days stops every later charge, and the plan works until they end.
+    calls.length = 0;
+    assert.match((await B.cancel(u.ws)).done, /Your plan works until .+, and you won’t be charged again/);
+    assert.deepEqual(calls.at(-1).body, { cancel_at_cycle_end: 0 }, "before the first monthly charge Razorpay has no cycle to finish");
+    w = await workspace(u.ws);
+    assert.deepEqual([w.billing_status, w.cancel_at_period_end], ["active", true]);
+    await hook("subscription.cancelled", subs.get(started.subscriptionId));
+    assert.equal((await workspace(u.ws)).billing_status, "active", "Razorpay's notice doesn't end the days already paid for");
+    assert.equal(await B.canSend(u.ws), true);
+    await q("update workspaces set current_period_end = now() - interval '1 minute' where id = $1", [u.ws]);
+    assert.equal(await B.canSend(u.ws), false, "once they end, the plan stops");
+    assert.equal((await workspace(u.ws)).billing_status, "cancelled");
+
+    // One workspace uses a code once, a code that's off doesn't work, and a used code can't be deleted.
+    assert.match((await B.startCheckout(u.ws, "starter", false, "LAUNCH50")).error, /already used LAUNCH50/);
+    assert.match((await A.setPromoActive(viewer, "FREE100", false)).done, /FREE100 is off/);
+    assert.match((await B.startCheckout(u.ws, "growth", false, "free100")).error, /doesn’t exist or has ended/);
+    assert.match((await A.deletePromoCode(viewer, "LAUNCH50")).error, /has been used/);
+    assert.match((await A.deletePromoCode(viewer, "FREE100")).done, /FREE100 is deleted/);
   });
 
   test("one workspace's payment can't activate another", async () => {

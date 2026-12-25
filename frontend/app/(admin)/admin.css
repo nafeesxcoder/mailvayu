@@ -76,3 +76,8 @@
 @media (max-width: 350px) {
   .admin-brand .brand-logo { max-width: 105px; }
 }
+
+/* Users list: the plan picker and its Give free button stay on one line on wider screens. */
+@media (min-width: 761px) {
+  .records .record-actions form.row { flex-wrap: nowrap; }
+}

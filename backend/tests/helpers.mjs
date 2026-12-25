@@ -35,12 +35,13 @@ export function stack({ name, port, smtpPort, webPort, env: extra = {} }) {
     inbox = await startInbox({ smtpPort, webPort });
     server = spawn(process.execPath, ["scripts/next.mjs", "start", "-p", String(port)], { env, cwd: "../frontend" });
     for (const s of [server.stdout, server.stderr]) s.on("data", (d) => (t.log += d));
-    await until(() => fetch(BASE + "/login").then((r) => r.ok, () => false), "server start");
+    // Right after a build Windows may still be scanning the new files, so the first start can be slow.
+    await until(() => fetch(BASE + "/login").then((r) => r.ok, () => false), "server start", 400);
   });
   after(async () => { server?.kill(); await t.db?.end(); await inbox?.stop(); });
 
-  async function until(check, what) {
-    for (let i = 0; i < 100; i++) { const v = await check(); if (v) return v; await new Promise((r) => setTimeout(r, 100)); }
+  async function until(check, what, tries = 100) {
+    for (let i = 0; i < tries; i++) { const v = await check(); if (v) return v; await new Promise((r) => setTimeout(r, 100)); }
     throw new Error(`Timed out: ${what}\n${t.log}`);
   }
 

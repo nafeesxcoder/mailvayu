@@ -9,6 +9,8 @@ const t = stack({ name: "mailvanta_test_admin", port: 3106, smtpPort: 1033, webP
 const q = async (sql, args) => (await t.db.query(sql, args)).rows;
 const clean = (res) => res.text.replace(/<!-- -->/g, "");
 const done = (res) => decodeURIComponent(new URL(res.location ?? "/", t.BASE).searchParams.get("done") ?? "");
+/** The message an action came back with, as shown on the page (it may contain %, so it isn't decoded twice). */
+const said = (res) => new URL(res.location ?? "/", t.BASE).searchParams.get("done") ?? "";
 const run = (...args) => promisify(execFile)(process.execPath, ["scripts/admin.mjs", ...args], { env: t.env });
 
 async function user() {
@@ -30,7 +32,7 @@ describe("admin panel", { concurrency: 1 }, () => {
     const again = await b.go("/login");
     assert.match(again.location ?? again.text, /^\/admin$|NEXT_REDIRECT;replace;\/admin;/, "logged-in owner skips the login page");
     const page = clean(await b.go("/admin"));
-    for (const href of ["/admin/workspaces", "/admin/users", "/admin/campaigns", "/admin/messages", "/admin/audit"]) assert.match(page, new RegExp(`href="${href}"`));
+    for (const href of ["/admin/workspaces", "/admin/users", "/admin/promo-codes", "/admin/campaigns", "/admin/messages", "/admin/audit", "/admin/settings"]) assert.match(page, new RegExp(`href="${href}"`));
     for (const href of ["/dashboard", "/inbox", "/campaigns", "/contacts", "/billing"]) assert.doesNotMatch(page, new RegExp(`href="${href}"`), `admin panel links to ${href}`);
     assert.doesNotMatch(page, /Start your 7-day trial/);
   });
@@ -83,6 +85,28 @@ describe("admin panel", { concurrency: 1 }, () => {
     assert.match(clean(await a.b.go(userPage)), /Free Growth/);
     assert.match(done(await a.b.submit(userPage, {}, { pick: ">Remove free plan<" })), /Free plan removed/);
     assert.deepEqual(await q("select plan, billing_status from workspaces where id = $1", [family.ws]), [{ plan: "trial", billing_status: "none" }]);
+
+    // Or straight from the users list.
+    const list = `/admin/users?q=${encodeURIComponent(family.email)}`;
+    assert.match(done(await a.b.submit(list, { plan: "pro" }, { pick: [`value="${family.ws}"`, ">Give free<"] })), /Pro is now free for this workspace/);
+    assert.deepEqual(await q("select plan, billing_status from workspaces where id = $1", [family.ws]), [{ plan: "pro", billing_status: "manual" }]);
+    assert.match(clean(await a.b.go(list)), /Remove free Pro/);
+    assert.match(done(await a.b.submit(list, {}, { pick: [`value="${family.ws}"`, ">Remove free Pro<"] })), /Free plan removed/);
+  });
+
+  test("promo codes are made, changed, turned off and deleted in the owner console", async () => {
+    const a = await admin();
+    const page = "/admin/promo-codes";
+    assert.match(clean(await a.b.go(page)), /No promo codes yet/);
+    assert.match(said(await a.b.submit(page, { code: "diwali25", percentOff: "25", days: "10" })), /DIWALI25 is ready: 25% off for 10 days/);
+    let list = clean(await a.b.go(page));
+    assert.match(list, /DIWALI25[\s\S]*25% off for 10 days[\s\S]*Starter ₹75 · Growth ₹175 · Pro ₹300 · Max ₹500/);
+    assert.match(said(await a.b.submit(page, { code: "DIWALI25", percentOff: "40", days: "10" })), /DIWALI25 is changed: 40% off for 10 days/);
+    assert.match(said(await a.b.submit(page, {}, { pick: ['value="DIWALI25"', ">Turn off<"] })), /DIWALI25 is off/);
+    list = clean(await a.b.go(page));
+    assert.match(list, /40% off for 10 days[\s\S]*>Off</);
+    assert.match(said(await a.b.submit(page, {}, { pick: ['value="DIWALI25"', ">Delete<"] })), /DIWALI25 is deleted/);
+    assert.match(clean(await a.b.go("/admin/audit")), /make promo code[\s\S]*DIWALI25/);
   });
 
   test("block and unblock a user, and manage admins", async () => {
@@ -96,8 +120,13 @@ describe("admin panel", { concurrency: 1 }, () => {
     const again = new t.Browser();
     assert.equal((await again.submit("/login", { email: o.email, password: PASSWORD })).location, "/dashboard");
 
-    assert.match(done(await a.b.submit(back, {}, { pick: [`value="${o.id}"`, ">Make admin<"] })), /is now a platform admin/);
+    // Admins are made in Settings, not from the users list.
+    assert.doesNotMatch(clean(await a.b.go(back)), />Make admin</);
+    assert.match(done(await a.b.submit("/admin/settings", { email: "nobody@nowhere.test" })), /no MailVayu account for nobody@nowhere\.test/);
+    assert.match(done(await a.b.submit("/admin/settings", { email: o.email.toUpperCase() })), /is now a platform admin/);
     assert.match(clean(await again.go("/admin")), /Everything happening/);
+    assert.match(clean(await a.b.go("/admin/settings")), new RegExp(`${o.email.replace(/[.]/g, "\\.")}[\\s\\S]*Remove admin`));
+    assert.match(done(await a.b.submit("/admin/settings", { email: o.email })), /already an admin/);
     // Admins can't lock themselves out.
     // The backend module connects to the database it is given when first loaded, so set that first.
     Object.assign(process.env, { DATABASE_URL: t.env.DATABASE_URL });
@@ -108,6 +137,21 @@ describe("admin panel", { concurrency: 1 }, () => {
       assert.match((await setUserBlocked(viewer, a.id, true)).error, /can’t block yourself/);
       await globalThis.mailvantaPool?.end(); globalThis.mailvantaPool = undefined;
     }
+  });
+
+  test("the users list names each workspace, campaigns show what they sent, and deleting a workspace removes people who had only it", async () => {
+    const a = await admin();
+    const o = await user(), other = await user();
+    assert.match(clean(await a.b.go(`/admin/users?q=${encodeURIComponent(o.email)}`)), /Test Person’s workspace/);
+    const [c] = await q("insert into campaigns (workspace_id, name, subject, status) values ($1, 'Counted', 'Hi', 'completed') returning id", [o.ws]);
+    await q(`insert into campaign_recipients (workspace_id, campaign_id, email, status, sent_at) values
+      ($1, $2, 'r1@x.test', 'sent', now()), ($1, $2, 'r2@x.test', 'sent', now()), ($1, $2, 'r3@x.test', 'pending', null)`, [o.ws, c.id]);
+    assert.match(clean(await a.b.go(`/admin/workspaces/${o.ws}`)), /Counted[\s\S]*?data-label="Sent">2</);
+    // Someone else who also belongs to another workspace stays.
+    await q("insert into members (workspace_id, user_id, role) values ($1, $2, 'member')", [o.ws, other.id]);
+    const [{ name }] = await q("select name from workspaces where id = $1", [o.ws]);
+    assert.match(done(await a.b.submit(`/admin/workspaces/${o.ws}`, { confirm: name }, { pick: 'name="confirm"' })), /was deleted/);
+    assert.deepEqual(await q("select id from users where id = any($1::uuid[])", [[o.id, other.id]]), [{ id: other.id }], "its owner had no other workspace, so they're deleted too");
   });
 
   test("admin actions need admin access even when posted directly", async () => {

@@ -80,3 +80,13 @@ test("campaign search, status links and pagination stay inside the workspace", a
   assert.match(page, /Series 26/);
   assert.doesNotMatch(page, /Series 25/);
 });
+
+test("the dashboard lists drafts saved to finish later, not campaigns already sent", async () => {
+  const { ws, browser } = await workspace();
+  await q(`insert into campaigns (workspace_id, name, subject, status) values
+    ($1, 'Half-written pitch', 'Hello', 'draft'), ($1, 'Already went out', 'Hello', 'completed')`, [ws]);
+  const page = (await browser.go("/dashboard")).text.replace(/<!-- -->/g, "");
+  assert.match(page, /<h2>Drafts<\/h2>[\s\S]*Half-written pitch/);
+  assert.doesNotMatch(page, /Already went out/);
+  assert.match(page, /href="\/campaigns\?status=draft"/);
+});

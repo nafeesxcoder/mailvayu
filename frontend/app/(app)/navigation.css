@@ -60,6 +60,7 @@ form:not(:has(.pick input:checked)) .contact-actions .danger { display: none; }
 .workspace-shell .compact-plans .plan { padding: 20px; font-size: 13px; }
 .workspace-shell .compact-plans .plan ul { padding-block: 12px; border-top: 1px solid var(--line); }
 .billing-page > .notice { margin-bottom: var(--gap); }
+.billing-page .promo-form { max-width: 440px; margin-bottom: var(--gap); }
 .workspace-shell .campaign-table { min-width: 0; }
 .workspace-shell .campaign-name { min-width: 0; }
 .workspace-shell .campaign-name .row-link { overflow-wrap: anywhere; }

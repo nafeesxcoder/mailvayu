@@ -18,10 +18,10 @@ function failure(e: unknown) {
   return err.code === "RAZORPAY" ? `Razorpay said: ${err.message}` : "Something went wrong on our side. Nothing was charged.";
 }
 
-export async function startCheckout(plan: string, trial: boolean) {
+export async function startCheckout(plan: string, trial: boolean, promo?: string) {
   try {
     const user = await manager();
-    const r = await billing.startCheckout(user.workspace.id, plan, trial);
+    const r = await billing.startCheckout(user.workspace.id, plan, trial, promo);
     return { ...r, email: user.email, name: user.name };
   } catch (e) {
     return { error: failure(e) };

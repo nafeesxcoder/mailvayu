@@ -46,13 +46,13 @@ function loadScript() {
   });
 }
 
-export function Checkout({ plan, trial, label, className = "btn", enabled = true }: { plan: string; trial: boolean; label: string; className?: string; enabled?: boolean }) {
+export function Checkout({ plan, trial, promo, label, className = "btn", enabled = true }: { plan: string; trial: boolean; promo?: string; label: string; className?: string; enabled?: boolean }) {
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ ok?: boolean; text: string } | null>(null);
   const [watching, setWatching] = useState(false);
   const [resumed, setResumed] = useState(false);
   const until = useRef(0);
-  const key = trial ? "trial" : plan;
+  const key = trial ? "trial" : promo ? `${plan}:${promo}` : plan;
 
   // While a checkout is open, ask every few seconds whether it was paid, and at once when the customer comes back to
   // the page. On phones Razorpay's window can close or freeze while the customer approves the payment in their UPI
@@ -93,7 +93,7 @@ export function Checkout({ plan, trial, label, className = "btn", enabled = true
 
   const pay = () => start(async () => {
     setMessage(null);
-    const r = await startCheckout(plan, trial);
+    const r = await startCheckout(plan, trial, promo);
     if ("error" in r && r.error) return setMessage({ text: r.error });
     // An earlier payment had already gone through.
     if ("paid" in r && r.paid) return goToApp(r.done);

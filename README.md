@@ -59,7 +59,11 @@ For every email ID with IMAP set up, the worker reads INBOX and the spam folder 
 
 A payment switches the plan on as soon as Razorpay reports it to the browser, and the customer goes straight to the dashboard. When that report never comes (on phones Razorpay's window often closes while the customer approves the payment in their UPI app), MailVayu asks Razorpay itself: every few seconds while the checkout is open, when Billing opens, and before a new checkout starts. Trying again reuses the unpaid checkout, and a second subscription that gets paid for the same workspace is cancelled, so nobody pays twice. Renewals, failed payments and cancellations made in Razorpay still arrive by webhook.
 
-New workspaces start without a plan. The ₹1 trial gives 10 email IDs at up to 50 emails a day each for 7 days, then Starter renews monthly. Admins can give any workspace a free plan (Admin → Users → the person → Free plan); it is never billed. From the command line: `npm run admin -- plan <owner email> growth`.
+New workspaces start without a plan. The ₹1 trial gives 10 email IDs at up to 50 emails a day each for 7 days, then Starter renews monthly. Admins can give any workspace a free plan, for family or partners, straight from Admin → Users (Give free); it is never billed. From the command line: `npm run admin -- plan <owner email> growth`.
+
+Promo codes (Admin → Promo codes) take a percentage off a plan for a number of days. The customer types the code on Billing, pays the discounted price for those days when the plan starts, and then the normal monthly price. Razorpay doesn't let UPI AutoPay or e-mandate subscriptions change their price later, so the discount is paid up front instead of being taken off each month. Each workspace can use a code once; turning a code off doesn't change plans already started with it.
+
+Admin → Settings lists who can open the owner console, and adds or removes admins by email.
 
 Every email ID has a safe daily limit so it stays out of spam: Gmail 100, Outlook.com and Yahoo 80, business email (Google Workspace, Microsoft 365) 300, Zoho and other SMTP 200. A new email ID warms up over two weeks (40%, then 70%, then 100% of its limit).
 
