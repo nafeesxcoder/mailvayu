@@ -6,7 +6,7 @@ import { db } from "./db/index.ts";
 import { adminNotes, auditLog, campaignRecipients, campaigns, contactMessages, emailTokens, heartbeats, members, sendingAccounts, sessions, users, workspaces } from "./db/schema.ts";
 import { sendResetCode } from "./auth/index.ts";
 import { PLANS, SALE_PLAN_IDS, type PlanId } from "./plans.ts";
-import { subscriptionStatus } from "./billing/index.ts";
+import { config as billingConfig, subscriptionStatus } from "./billing/index.ts";
 
 export type Viewer = { id: string; email: string; isPlatformAdmin: boolean };
 export type Result = { error?: string; done?: string };
@@ -29,7 +29,7 @@ const FLAG = { minSent: 50, bounce: 0.05, unsubscribe: 0.01 };
 export async function overview(viewer: Viewer) {
   guard(viewer);
   const day = sql`now() - interval '1 day'`, month = sql`now() - interval '30 days'`, week = sql`now() - interval '7 days'`;
-  const [[u], [w], billing, [sends], [queue], accountsByStatus, [beat], [live]] = await Promise.all([
+  const [[u], [w], billing, [sends], [queue], accountsByStatus, [beat], [live], hooks] = await Promise.all([
     db.select({ total: count(), newWeek: sql<number>`(count(*) filter (where ${users.createdAt} > ${week}))::int`, confirmed: sql<number>`count(${users.emailVerifiedAt})::int`, blocked: sql<number>`count(${users.disabledAt})::int` }).from(users),
     db.select({ total: count(), paused: sql<number>`(count(*) filter (where ${workspaces.status} = 'paused'))::int` }).from(workspaces),
     db.select({ status: workspaces.billingStatus, plan: workspaces.plan, n: count() }).from(workspaces).groupBy(workspaces.billingStatus, workspaces.plan),
@@ -44,6 +44,7 @@ export async function overview(viewer: Viewer) {
     db.select({ status: sendingAccounts.status, n: count() }).from(sendingAccounts).groupBy(sendingAccounts.status),
     db.select({ at: heartbeats.at }).from(heartbeats).where(eq(heartbeats.name, "worker")),
     db.select({ sending: sql<number>`(count(*) filter (where ${campaigns.status} = 'sending'))::int`, scheduled: sql<number>`(count(*) filter (where ${campaigns.status} = 'scheduled'))::int` }).from(campaigns),
+    db.select({ name: heartbeats.name, at: heartbeats.at }).from(heartbeats).where(inArray(heartbeats.name, ["razorpay_webhook", "razorpay_webhook_refused"])),
   ]);
   const paying = billing.filter((b) => b.status === "active");
   const mrr = paying.reduce((t, b) => t + PLANS[b.plan as PlanId].monthly * b.n, 0);
@@ -53,6 +54,10 @@ export async function overview(viewer: Viewer) {
     mrr, sends, queue: queue.pending, campaigns: live,
     accounts: Object.fromEntries(accountsByStatus.map((a) => [a.status, a.n])) as Record<string, number>,
     workerAt: beat?.at ?? null,
+    /** When Razorpay's webhook last arrived, and last arrived with a signature that didn't match RAZORPAY_WEBHOOK_SECRET. */
+    payments: billingConfig().configured,
+    webhookAt: hooks.find((h) => h.name === "razorpay_webhook")?.at ?? null,
+    webhookRefusedAt: hooks.find((h) => h.name === "razorpay_webhook_refused")?.at ?? null,
     messagesWaiting: (await db.select({ n: count() }).from(contactMessages).where(sql`${contactMessages.handledAt} is null`))[0].n,
     flagged: (await listWorkspaces(viewer, { flaggedOnly: true })).rows.slice(0, 5),
   };

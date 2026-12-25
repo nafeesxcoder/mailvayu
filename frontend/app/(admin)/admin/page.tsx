@@ -13,11 +13,17 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
   const user = await requirePlatformAdmin();
   const [o, { done }] = await Promise.all([overview(user), searchParams]);
   const workerOk = o.workerAt && Date.now() - new Date(o.workerAt).getTime() < 5 * 60_000;
+  // Razorpay's webhook keeps plans up to date: renewals, failed payments and cancellations made in Razorpay.
+  const hookRefused = o.webhookRefusedAt && (!o.webhookAt || new Date(o.webhookRefusedAt) > new Date(o.webhookAt));
+  const hookMissing = !o.webhookAt && o.workspaces.active + o.workspaces.trialing > 0;
+  const hookUrl = `${process.env.APP_URL ?? ""}/api/billing/webhook`;
   return (
     <>
       <PageHead title="Overview" text="Everything happening on MailVayu." />
       <Done text={done} />
       {o.messagesWaiting > 0 && <p className="notice"><Link href="/admin/messages">{o.messagesWaiting} website {o.messagesWaiting === 1 ? "message is" : "messages are"} waiting for a reply.</Link></p>}
+      {o.payments && hookRefused && <p className="notice bad">Razorpay’s last webhook was refused: its secret doesn’t match RAZORPAY_WEBHOOK_SECRET in backend/.env. Until they match, renewals, failed payments and cancellations don’t reach MailVayu.</p>}
+      {o.payments && !hookRefused && hookMissing && <p className="notice bad">Razorpay hasn’t sent any webhook yet, although workspaces are paying. In Razorpay, add a webhook for {hookUrl} with the subscription events and the secret from RAZORPAY_WEBHOOK_SECRET.</p>}
       {!workerOk && <p className="notice bad">The sending worker hasn’t run {o.workerAt ? `since ${dateTime(o.workerAt)}` : "yet"}. Campaigns and inbox reading are stopped until it runs (npm run worker).</p>}
       <h2 className="section-title">Business</h2>
       <Stats items={[["Monthly revenue", inr(o.mrr)], ["Paying workspaces", num(o.workspaces.active)], ["In trial", num(o.workspaces.trialing)], ["Payment failed", num(o.workspaces.pastDue)]]} />
@@ -34,11 +40,13 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
         <section className="panel"><h2>Services</h2>
           <ul className="mini">
             <li><span>Sending worker</span><Badge>{workerOk ? "Active" : "Needs attention"}</Badge></li>
+            {o.payments && <li><span>Razorpay webhook</span><Badge>{hookRefused || hookMissing ? "Needs attention" : o.webhookAt ? "Active" : "Not received yet"}</Badge></li>}
             <li><span>Email IDs connected</span><b>{num(Object.values(o.accounts).reduce((t, n) => t + n, 0))}</b></li>
             <li><span>Campaigns scheduled</span><b>{num(o.campaigns.scheduled)}</b></li>
             <li><span>Billing set by admin</span><b>{num(o.workspaces.manual)}</b></li>
           </ul>
           <p className="fine">Last worker run: {dateTime(o.workerAt)}</p>
+          {o.payments && <p className="fine">Last Razorpay webhook: {dateTime(o.webhookAt)}</p>}
         </section>
       </div>
     </>

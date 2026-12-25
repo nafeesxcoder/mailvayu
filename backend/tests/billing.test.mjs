@@ -25,12 +25,22 @@ before(async () => {
     calls.push({ method: req.method, url: req.url, body: json, auth: req.headers.authorization });
     const send = (code, data) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
     if (req.headers.authorization !== `Basic ${Buffer.from("rzp_test_key:test_secret_123").toString("base64")}`) return send(401, { error: { description: "Authentication failed" } });
-    if (req.method === "POST" && req.url === "/v1/subscriptions") {
-      const sub = { id: `sub_${subs.size + 1}`, status: "created", plan_id: json.plan_id, notes: json.notes, current_end: null };
+    const url = new URL(req.url, "http://razorpay.test");
+    if (req.method === "POST" && url.pathname === "/v1/subscriptions") {
+      const sub = { id: `sub_${subs.size + 1}`, status: "created", plan_id: json.plan_id, notes: json.notes, current_end: null, start_at: json.start_at ?? null, created_at: Math.floor(Date.now() / 1000) };
       subs.set(sub.id, sub); return send(200, sub);
     }
-    const m = req.url.match(/^\/v1\/subscriptions\/(sub_\d+)(\/cancel)?$/);
-    if (m && subs.has(m[1])) return send(200, { ...subs.get(m[1]), ...(m[2] ? { status: "cancelled" } : {}) });
+    if (req.method === "GET" && url.pathname === "/v1/subscriptions") {
+      // Every workspace's subscriptions, newest first.
+      const from = Number(url.searchParams.get("from") ?? 0), count = Number(url.searchParams.get("count") ?? 10), skip = Number(url.searchParams.get("skip") ?? 0);
+      const items = [...subs.values()].reverse().filter((s) => s.created_at >= from).sort((a, b) => b.created_at - a.created_at).slice(skip, skip + count);
+      return send(200, { entity: "collection", count: items.length, items });
+    }
+    const m = url.pathname.match(/^\/v1\/subscriptions\/(sub_\w+?)(\/cancel)?$/);
+    if (m && subs.has(m[1])) {
+      if (m[2]) subs.get(m[1]).status = "cancelled";
+      return send(200, subs.get(m[1]));
+    }
     send(404, { error: { description: "Not found" } });
   });
   await new Promise((r) => api.listen(RZP_PORT, "127.0.0.1", r));
@@ -49,6 +59,11 @@ async function freshUser() {
   await q("update workspaces set billing_status = 'none', trial_ends_at = null where id = $1", [ws]);
   return { ...u, ws };
 }
+/** Where a page sent the browser: a redirect header, or Next's redirect inside a page that had started streaming. */
+const goesTo = (res) => new URL(res.location ?? res.text.match(/NEXT_REDIRECT;replace;([^;]+);/)?.[1] ?? "/", t.BASE);
+const now = () => Math.floor(Date.now() / 1000);
+/** A subscription Razorpay has for this workspace that MailVayu never heard about, as if paid on an earlier checkout. */
+const paidEarlier = (id, ws, ago) => subs.set(id, { id, status: "authenticated", plan_id: "plan_starter", notes: { workspace_id: ws, plan: "starter", trial: "yes" }, current_end: null, start_at: now() + 7 * 86400 - ago, created_at: now() - ago }).get(id);
 function hook(event, entity, id = `evt_${Math.random().toString(36).slice(2)}`) {
   const body = JSON.stringify({ event, payload: { subscription: { entity } } });
   return fetch(`${t.BASE}/api/billing/webhook`, { method: "POST", body, headers: { "Content-Type": "application/json", "X-Razorpay-Signature": sign(RZP.RAZORPAY_WEBHOOK_SECRET, body), "X-Razorpay-Event-Id": id } });
@@ -72,7 +87,8 @@ describe("billing", { concurrency: 1 }, () => {
     const started = await B.startCheckout(u.ws, "pro", true);
     assert.equal(started.subscriptionId, "sub_1");
     assert.equal(started.amount, 100);
-    const sent = calls.find((c) => c.url === "/v1/subscriptions").body;
+    assert.equal(started.description, "7-day trial for ₹1, then Starter at ₹299 a month", "the checkout says what the trial turns into");
+    const sent = calls.find((c) => c.method === "POST" && c.url === "/v1/subscriptions").body;
     assert.equal(sent.plan_id, "plan_starter", "a trial always turns into Starter");
     assert.deepEqual(sent.addons, [{ item: { name: "7-day trial", amount: 100, currency: "INR" } }], "₹1 now");
     assert.ok(Math.abs(sent.start_at - (Date.now() / 1000 + 7 * 86400)) < 120, "Starter starts charging in 7 days");
@@ -98,6 +114,7 @@ describe("billing", { concurrency: 1 }, () => {
     assert.equal((await hook("subscription.charged", entity, "evt_charge_1")).status, 200);
     w = await workspace(u.ws);
     assert.deepEqual([w.billing_status, w.plan], ["active", "pro"]);
+    assert.deepEqual((await q("select name from heartbeats where name like 'razorpay%' order by name")).map((r) => r.name), ["razorpay_webhook", "razorpay_webhook_refused"], "the admin overview can tell whether webhooks arrive");
     assert.ok(w.current_period_end);
     await q("update workspaces set plan = 'starter' where id = $1", [u.ws]);
     await hook("subscription.charged", entity, "evt_charge_1");
@@ -130,7 +147,10 @@ describe("billing", { concurrency: 1 }, () => {
     const started = await B.startCheckout(u.ws, "growth", false);
     assert.equal(await B.syncFromRazorpay(u.ws), false, "nothing to do while Razorpay hasn't been paid");
     Object.assign(subs.get(started.subscriptionId), { status: "active", current_end: Math.floor(Date.now() / 1000) + 30 * 86400 });
-    assert.match(clean(await u.b.go("/billing")), /Renews on/, "opening Billing asks Razorpay and switches the plan on");
+    const opened = goesTo(await u.b.go("/billing"));
+    assert.deepEqual([opened.pathname, opened.searchParams.get("done")], ["/dashboard", "Payment received. Your plan is active."], "opening Billing asks Razorpay, switches the plan on and goes into the app");
+    assert.match(clean(await u.b.go(opened.pathname + opened.search)), /Payment received\. Your plan is active\./);
+    assert.match(clean(await u.b.go("/billing")), /Renews on/);
     const w = await workspace(u.ws);
     assert.deepEqual([w.billing_status, w.plan], ["active", "growth"]);
     assert.equal(await B.syncFromRazorpay(u.ws), false, "an active plan isn't asked about again");
@@ -157,6 +177,67 @@ describe("billing", { concurrency: 1 }, () => {
     calls.length = 0;
     assert.match((await B.cancel(u.ws)).done, /won’t be charged/);
     assert.deepEqual(calls.at(-1).body, { cancel_at_cycle_end: 0 });
+    assert.equal((await workspace(u.ws)).billing_status, "cancelled");
+  });
+
+  test("a ₹1 trial paid after Razorpay's window closed is found, and the customer goes into the app", async () => {
+    const u = await freshUser();
+    calls.length = 0;
+    const first = await B.startCheckout(u.ws, "pro", true);
+    const again = await B.startCheckout(u.ws, "pro", true);
+    assert.equal(again.subscriptionId, first.subscriptionId, "trying again reuses the unpaid checkout");
+    assert.equal(calls.filter((c) => c.method === "POST" && c.url === "/v1/subscriptions").length, 1, "so there is only one subscription to pay");
+    assert.equal(await B.syncFromRazorpay(u.ws), false, "nothing to do before the payment");
+
+    // The customer approves ₹1 in their UPI app, and Razorpay's window never reports back.
+    subs.get(first.subscriptionId).status = "authenticated";
+    const opened = goesTo(await u.b.go("/billing"));
+    assert.deepEqual([opened.pathname, opened.searchParams.get("done")], ["/dashboard", "Your 7-day trial has started."]);
+    assert.match(clean(await u.b.go(opened.pathname + opened.search)), /Your 7-day trial has started\./);
+    const w = await workspace(u.ws);
+    assert.deepEqual([w.billing_status, w.plan, w.subscription_id], ["trialing", "trial", first.subscriptionId]);
+    assert.equal(new Date(w.trial_ends_at).getTime(), subs.get(first.subscriptionId).start_at * 1000, "the trial ends when Razorpay first charges");
+    assert.match(clean(await u.b.go("/billing")), /Trial until/);
+    assert.equal(await B.canSend(u.ws), true);
+    assert.match((await B.startCheckout(u.ws, "pro", true)).error, /already have a plan/);
+  });
+
+  test("a payment on an earlier checkout is switched on instead of charging again, and a second paid one is cancelled", async () => {
+    const u = await freshUser();
+    const trial = await B.startCheckout(u.ws, "pro", true);
+    // The trial's payment didn't seem to go through, so the customer chose Starter instead: a new checkout.
+    const starter = await B.startCheckout(u.ws, "starter", false);
+    assert.notEqual(starter.subscriptionId, trial.subscriptionId, "a different plan needs its own subscription");
+    assert.equal((await workspace(u.ws)).subscription_id, starter.subscriptionId);
+    // Razorpay then confirms the trial, and an even earlier checkout turns out to be paid too.
+    subs.get(trial.subscriptionId).status = "authenticated";
+    paidEarlier("sub_earlier_1", u.ws, 600);
+    calls.length = 0;
+    const r = await B.startCheckout(u.ws, "starter", false);
+    assert.deepEqual(r, { paid: true, done: "Your 7-day trial has started." }, "no second charge");
+    const w = await workspace(u.ws);
+    assert.deepEqual([w.billing_status, w.subscription_id], ["trialing", trial.subscriptionId], "the newest paid checkout is kept");
+    assert.equal(subs.get("sub_earlier_1").status, "cancelled", "the other paid one won't charge again");
+    assert.deepEqual(calls.filter((c) => c.method === "POST").map((c) => [c.url, c.body]), [["/v1/subscriptions/sub_earlier_1/cancel", { cancel_at_cycle_end: 0 }]]);
+  });
+
+  test("webhooks about another subscription don't change the plan, and a second paid one is cancelled", async () => {
+    const u = await freshUser();
+    const s = await B.startCheckout(u.ws, "pro", true);
+    await B.confirmCheckout(u.ws, { paymentId: "pay_w", subscriptionId: s.subscriptionId, signature: sign(RZP.RAZORPAY_KEY_SECRET, `pay_w|${s.subscriptionId}`) });
+    const plan = async () => { const w = await workspace(u.ws); return [w.billing_status, w.subscription_id]; };
+    assert.deepEqual(await plan(), ["trialing", s.subscriptionId]);
+    // An old checkout that ends changes nothing.
+    assert.equal((await hook("subscription.cancelled", { id: "sub_gone_1", status: "cancelled", plan_id: "plan_starter", notes: { workspace_id: u.ws, trial: "yes" } })).status, 200);
+    assert.deepEqual(await plan(), ["trialing", s.subscriptionId]);
+    // A second checkout that gets paid is cancelled at once.
+    calls.length = 0;
+    assert.equal((await hook("subscription.authenticated", paidEarlier("sub_twice_1", u.ws, 60))).status, 200);
+    assert.deepEqual(calls.map((c) => [c.method, c.url, c.body]), [["POST", "/v1/subscriptions/sub_twice_1/cancel", { cancel_at_cycle_end: 0 }]]);
+    assert.deepEqual(await plan(), ["trialing", s.subscriptionId]);
+    // A late event for the trial itself can't start it again once cancelled.
+    await B.cancel(u.ws);
+    await hook("subscription.authenticated", { ...subs.get(s.subscriptionId), status: "authenticated" });
     assert.equal((await workspace(u.ws)).billing_status, "cancelled");
   });
 

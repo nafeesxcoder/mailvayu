@@ -39,6 +39,22 @@ export async function confirmCheckout(input: { paymentId: string; subscriptionId
   }
 }
 
+/**
+ * Asks Razorpay whether the open checkout has been paid. The checkout asks every few seconds, because on phones
+ * Razorpay's window can close while the customer approves the payment in their UPI app, and then never reports back.
+ */
+export async function checkPayment(): Promise<{ paid: false } | { paid: true; done: string }> {
+  try {
+    const user = await manager();
+    await billing.syncFromRazorpay(user.workspace.id);
+    const done = billing.paidMessage((await billing.summary(user.workspace.id)).status);
+    return done ? { paid: true, done } : { paid: false };
+  } catch (e) {
+    unstable_rethrow(e);
+    return { paid: false };
+  }
+}
+
 /** Runs a billing change and shows its result on the Billing page: green when it worked, red when it didn't. */
 async function act(work: (workspaceId: string) => Promise<billing.Result>) {
   let text: string, problem = false;

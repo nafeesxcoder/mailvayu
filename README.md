@@ -55,7 +55,9 @@ For every email ID with IMAP set up, the worker reads INBOX and the spam folder 
 
 1. Create a Razorpay account and, under Subscriptions, four monthly plans: Starter ₹299 (100 email IDs), Growth ₹699 (300), Pro ₹1,199 (600) and Max ₹1,999 (1,000). No GST is added.
 2. Put the API keys, the four plan ids and a webhook secret in `backend/.env` (see `.env.example`).
-3. Add a webhook to `https://<your domain>/api/billing/webhook` with the `subscription.*` events.
+3. Add a webhook to `https://<your domain>/api/billing/webhook` with the `subscription.*` events and the same secret. Admin → Overview shows when the last webhook arrived, and warns when its secret doesn't match.
+
+A payment switches the plan on as soon as Razorpay reports it to the browser, and the customer goes straight to the dashboard. When that report never comes (on phones Razorpay's window often closes while the customer approves the payment in their UPI app), MailVayu asks Razorpay itself: every few seconds while the checkout is open, when Billing opens, and before a new checkout starts. Trying again reuses the unpaid checkout, and a second subscription that gets paid for the same workspace is cancelled, so nobody pays twice. Renewals, failed payments and cancellations made in Razorpay still arrive by webhook.
 
 New workspaces start without a plan. The ₹1 trial gives 10 email IDs at up to 50 emails a day each for 7 days, then Starter renews monthly. Admins can give any workspace a free plan (Admin → Users → the person → Free plan); it is never billed. From the command line: `npm run admin -- plan <owner email> growth`.
 

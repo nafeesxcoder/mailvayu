@@ -4,6 +4,7 @@ import { accountsWithUsage } from "@mailvanta/backend/accounts";
 import { listCampaigns } from "@mailvanta/backend/campaigns";
 import { dashboard } from "@mailvanta/backend/reports";
 import { statusLabel } from "@/components/accounts/labels";
+import { Done } from "@/components/contacts/ContactsNav";
 import { Icon } from "@/components/Icon";
 import { SendsChart } from "@/components/SendsChart";
 import { Badge, CampaignTable, num } from "@/components/ui";
@@ -115,10 +116,10 @@ function campaignShortcut(recent: Awaited<ReturnType<typeof listCampaigns>>, sch
   return { href: "/campaigns", label: "View campaigns" };
 }
 
-export default async function Dashboard() {
+export default async function Dashboard({ searchParams }: PageProps<"/dashboard">) {
   const { workspace, role } = await requireUser();
-  const [accounts, recent, { days, scheduled, address, audience }] = await Promise.all([
-    accountsWithUsage(workspace.id), listCampaigns(workspace.id, 5), dashboard(workspace.id),
+  const [accounts, recent, { days, scheduled, address, audience }, { done }] = await Promise.all([
+    accountsWithUsage(workspace.id), listCampaigns(workspace.id, 5), dashboard(workspace.id), searchParams,
   ]);
   return (
     <div className="dashboard">
@@ -129,6 +130,8 @@ export default async function Dashboard() {
           <Link className="btn" href="/campaigns/new"><Icon name="plus" size={18} />New campaign</Link>
         </div>
       </header>
+      {/* For example "Your 7-day trial has started." after a payment. */}
+      <Done text={done} />
       <div className="dashboard-summary">
         <SendsChart days={days} hasCampaigns={recent.length > 0} shortcut={campaignShortcut(recent, scheduled)} />
         <SendingAccounts accounts={accounts} address={address} audience={audience} manager={role !== "member"} />
