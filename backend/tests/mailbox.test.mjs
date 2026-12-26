@@ -236,8 +236,10 @@ describe("mailboxes", { concurrency: 1, timeout: 900_000 }, () => {
     const page = clean(await s.b.go(s.page()));
     assert.match(page, /Back to dashboard/);
     assert.doesNotMatch(page, /aria-label="Main"/, "the workspace menu makes way for the mail app");
-    assert.match(page, /<option value="all">All inboxes<\/option>/, "switch to All inboxes");
-    assert.match(page, new RegExp(`<option value="${s.id}"[^>]*>${s.email.replace(".", "\\.")}</option>`), "or another email ID");
+    // The mailbox switch is a menu of links, there before the page's script loads.
+    const menu = page.match(/<div id="mailbox-menu"[\s\S]*?<\/ul>/)?.[0] ?? "";
+    assert.match(menu, /href="\/inbox"[\s\S]*All inboxes/, "switch to All inboxes");
+    assert.match(menu, new RegExp(`href="/mail/${s.id}"[\\s\\S]*${s.email.replace(".", "\\.")}`), "or another email ID");
     const all = clean(await s.b.go("/inbox"));
     assert.match(all, />All inboxes</);
     assert.match(all, new RegExp(`href="/mail/${s.id}"`));

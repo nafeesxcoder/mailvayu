@@ -15,9 +15,30 @@
 .mail-exit { display: inline-flex; align-items: center; gap: 8px; flex: none; min-height: 40px; padding: 8px 15px 8px 12px; border: 1px solid var(--line); border-radius: 50px; background: white; color: #33445f; font-size: 13.5px; font-weight: 680; }
 .mail-exit:hover { background: var(--blue-tint); border-color: #b9d0ff; color: var(--blue-dark); }
 .mail-brand { display: flex; align-items: center; flex: none; }
-.mail-switch { display: flex; align-items: center; gap: 8px; flex: 0 1 400px; min-width: 0; margin-left: auto; min-height: 42px; padding: 0 14px; border: 1px solid var(--line); border-radius: 50px; background: #f4f7fb; color: var(--blue); }
-.mail-switch:focus-within { border-color: var(--blue); background: white; box-shadow: 0 0 0 3px #245fea20; }
-.mail-switch select { flex: 1; min-width: 0; padding: 9px 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 680; cursor: pointer; outline: none; }
+/* The mailbox switch: a pill button that opens a menu of All inboxes and every email ID. */
+.mail-switch { position: relative; flex: 0 1 400px; min-width: 0; margin-left: auto; }
+.mail-switch-button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 0 14px; border: 1px solid var(--line); border-radius: 50px; background: #f4f7fb; color: var(--blue); font: inherit; text-align: left; cursor: pointer; }
+.mail-switch-button:hover { border-color: #c9d5e8; background: #eef3fb; }
+.mail-switch-button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 14px; font-weight: 680; }
+.mail-switch-button > .icon:last-child { flex: none; color: var(--muted); rotate: 90deg; transition: rotate .15s ease; }
+.mail-switch[data-open=true] .mail-switch-button, .mail-switch-button:focus-visible { border-color: var(--blue); background: white; box-shadow: 0 0 0 3px #245fea20; outline: none; }
+.mail-switch[data-open=true] .mail-switch-button > .icon:last-child { rotate: -90deg; }
+.mail-switch-menu { position: absolute; z-index: 40; top: calc(100% + 8px); left: 0; right: 0; min-width: min(320px, calc(100vw - 24px)); padding: 6px; background: white; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 22px 48px -14px #0f172a47, 0 6px 14px -8px #0f172a29; animation: mail-switch-in .12s ease-out; }
+.mail-switch-menu[hidden] { display: none; }
+@keyframes mail-switch-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .mail-switch-menu { animation: none; } .mail-switch-button > .icon:last-child { transition: none; } }
+.mail-switch-search { width: 100%; margin: 2px 0 6px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: #f8fafd; font: inherit; font-size: 14px; }
+.mail-switch-search:focus { outline: none; border-color: var(--blue); background: white; box-shadow: 0 0 0 3px #245fea20; }
+.mail-switch-menu ul { list-style: none; margin: 0; padding: 0; max-height: min(380px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
+.mail-switch-menu li.mail-switch-all { padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.mail-switch-menu a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; color: var(--text); font-size: 14px; text-decoration: none; }
+.mail-switch-menu a:hover, .mail-switch-menu a:focus-visible { background: #f1f5ff; outline: none; }
+.mail-switch-menu a[aria-current] { background: #eaf1ff; color: var(--blue-dark); font-weight: 680; }
+.mail-switch-menu a > .icon { flex: none; color: var(--blue); }
+.mail-switch-mark { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: #eef3fb; color: #3a5a9a; font-size: 12px; font-weight: 750; }
+.mail-switch-mark[data-all=true] { background: linear-gradient(135deg, #2965f1, #184fd6); color: white; }
+.mail-switch-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-switch-none { padding: 12px 10px; color: var(--muted); font-size: 13px; }
 .mail-me { flex: none; }
 .mail-body { flex: 1; width: 100%; max-width: 1520px; margin-inline: auto; padding: 18px clamp(12px, 2vw, 24px) 76px; }
 
@@ -83,7 +104,7 @@ a.mailbox-card:hover { translate: 0 -2px; border-color: #b9cdee; box-shadow: 0 1
 
 /* All inboxes */
 .mail-main > .notice, .mail-body > .notice { margin-bottom: var(--gap); }
-.mail-main select, .mail-switch select { text-overflow: ellipsis; }
+.mail-main select { text-overflow: ellipsis; }
 .mail-main .toolbar select { width: 100%; max-width: none; }
 .sent-records .row { gap: 5px; }
 .sent-records td { overflow-wrap: anywhere; }
@@ -256,7 +277,7 @@ a.mailbox-card:hover { translate: 0 -2px; border-color: #b9cdee; box-shadow: 0 1
   .mail-meta time { grid-column: 1 / -1; }
 }
 @media (max-width: 360px) {
-  .mail-top .mail-switch { padding-inline: 9px; }
+  .mail-top .mail-switch-button { padding-inline: 9px; }
 }
 
 /* All inboxes: the same Gmail-style rows, with no tick box or star, so the text starts a little further in. */
