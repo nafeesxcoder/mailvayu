@@ -19,6 +19,7 @@ const settings: Item[] = [
   { href: "/team", label: "Team", icon: "team" },
   { href: "/billing", label: "Plan & billing", icon: "billing" },
   { href: "/settings", label: "Settings", icon: "settings" },
+  { href: "/support", label: "Support", icon: "help" },
 ];
 const admin: Item = { href: "/admin", label: "Admin", icon: "admin" };
 

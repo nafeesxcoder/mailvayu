@@ -354,6 +354,30 @@ export const promoRedemptions = pgTable("promo_redemptions", {
   createdAt: createdAt(),
 }, (t) => [primaryKey({ columns: [t.code, t.workspaceId] })]);
 
+/**
+ * Help requests from people in a workspace, answered from the owner console. Topic is one of SUPPORT_TOPICS in
+ * support.ts; status is open (waiting for MailVayu), answered (waiting for the customer) or closed.
+ */
+export const supportRequests = pgTable("support_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  topic: text("topic").notNull(),
+  status: text("status").notNull().default("open"),
+  createdAt: createdAt(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+}, (t) => [index("support_requests_workspace_idx").on(t.workspaceId, t.updatedAt), index("support_requests_status_idx").on(t.status, t.updatedAt)]);
+
+/** The conversation on a help request. `staff` marks replies from MailVayu support. */
+export const supportMessages = pgTable("support_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  requestId: uuid("request_id").notNull().references(() => supportRequests.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  staff: boolean("staff").notNull().default(false),
+  body: text("body").notNull(),
+  createdAt: createdAt(),
+}, (t) => [index("support_messages_request_idx").on(t.requestId, t.createdAt)]);
+
 /** Webhook events already handled, so a repeated delivery changes nothing. */
 export const billingEvents = pgTable("billing_events", {
   id: text("id").primaryKey(),

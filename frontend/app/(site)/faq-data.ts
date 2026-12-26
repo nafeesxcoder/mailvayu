@@ -17,7 +17,7 @@ export const faqGroups: [string, [string, string][]][] = [
   ["Plans and billing", [
     ["How much does it cost?", `${PAID_PLANS.map((p) => `${p.name} ${inr(p.monthly)} a month for ${p.maxAccounts.toLocaleString("en-IN")} email IDs`).join(", ")}. That is the full price, with no hidden charges.`],
     ["How does the ₹1 trial work?", `You pay ₹1 and set up auto-pay with your card or UPI. For ${TRIAL_DAYS} days you can use ${PLANS.trial.maxAccounts} email IDs at up to ${PLANS.trial.maxDailyPerAccount} emails a day each. After ${TRIAL_DAYS} days ${PLANS[TRIAL_PLAN].name} starts at ${inr(PLANS[TRIAL_PLAN].monthly)} a month unless you cancel. You get a reminder before every charge.`],
-    ["How do I cancel?", "Open Billing in the app and choose Cancel. During the trial nothing more is charged. On a paid plan it keeps working until the end of the month you paid for."],
+    ["How do I cancel?", "Open Support in the app and choose Cancel my plan. Cancel within 24 hours of a payment and we refund it in full. Otherwise, during the trial nothing more is charged, and a paid plan keeps working until the end of the month you paid for."],
     ["Do you give refunds?", "See our refund policy for the details."],
   ]],
   ["Security and data", [

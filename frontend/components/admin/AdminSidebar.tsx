@@ -17,6 +17,7 @@ const groups: [string, Item[]][] = [
   ["Operations", [
     { href: "/admin/campaigns", label: "Live campaigns", icon: "megaphone" },
     { href: "/admin/messages", label: "Messages", icon: "inbox" },
+    { href: "/admin/support", label: "Support", icon: "help" },
   ]],
   ["Records", [
     { href: "/admin/audit", label: "Audit log", icon: "clock" },
@@ -25,7 +26,7 @@ const groups: [string, Item[]][] = [
 ];
 
 /** The owner's menu: only admin sections, no workspace pages. Uses the same look as the app sidebar. */
-export function AdminSidebar({ name, waiting = 0 }: { name: string; waiting?: number }) {
+export function AdminSidebar({ name, waiting = 0, support = 0 }: { name: string; waiting?: number; support?: number }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -51,6 +52,7 @@ export function AdminSidebar({ name, waiting = 0 }: { name: string; waiting?: nu
               <Link key={item.href} href={item.href} aria-current={current(item.href) ? "page" : undefined} onClick={() => setOpen(false)}>
                 <Icon name={item.icon} /><span>{item.label}</span>
                 {item.href === "/admin/messages" && waiting > 0 && <span className="count" aria-label={`${waiting} waiting`}>{waiting > 99 ? "99+" : waiting}</span>}
+                {item.href === "/admin/support" && support > 0 && <span className="count" aria-label={`${support} waiting`}>{support > 99 ? "99+" : support}</span>}
               </Link>
             )),
           ])}

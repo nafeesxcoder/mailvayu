@@ -71,9 +71,6 @@ async function act(work: (workspaceId: string) => Promise<billing.Result>) {
   redirect(`/billing?${problem ? "problem" : "done"}=${encodeURIComponent(text)}`);
 }
 
-export async function cancelPlan() {
-  await act((ws) => billing.cancel(ws));
-}
 
 export async function changePlan(form: FormData) {
   await act((ws) => billing.changePlan(ws, form.get("plan")));

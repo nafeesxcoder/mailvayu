@@ -18,7 +18,8 @@
     "./team": "./src/team.ts",
     "./oauth": "./src/accounts/oauth.ts",
     "./sent": "./src/sent.ts",
-    "./site": "./src/site.ts"
+    "./site": "./src/site.ts",
+    "./support": "./src/support.ts"
   },
   "scripts": {
     "services": "node scripts/services.mjs",

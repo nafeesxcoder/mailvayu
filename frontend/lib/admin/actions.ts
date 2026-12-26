@@ -1,5 +1,6 @@
 "use server";
 import * as admin from "@mailvanta/backend/admin";
+import * as support from "@mailvanta/backend/support";
 import { revalidatePath } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/auth/session";
@@ -46,6 +47,9 @@ export async function addAdmin(form: FormData) { await act(form, (v) => admin.ad
 export async function savePromoCode(form: FormData) { await act(form, (v) => admin.savePromoCode(v, form.get("code"), form.get("percentOff"), form.get("days"))); }
 export async function setPromoActive(form: FormData) { await act(form, (v) => admin.setPromoActive(v, form.get("code"), form.get("active") === "true")); }
 export async function deletePromoCode(form: FormData) { await act(form, (v) => admin.deletePromoCode(v, form.get("code"))); }
+export async function supportReply(form: FormData) { await act(form, (v) => support.replyAsStaff(v, form.get("id"), form.get("message"), form.get("close") === "on")); }
+export async function supportOpen(form: FormData) { await act(form, (v) => support.setRequestOpen(v, form.get("id"), form.get("open") === "true")); }
+export async function supportCancel(form: FormData) { await act(form, (v) => support.cancelForRequest(v, form.get("id"), form.get("refund") === "true")); }
 export async function stopCampaign(form: FormData) {
   await act(form, (v) => admin.stopCampaign(v, form.get("id")));
 }

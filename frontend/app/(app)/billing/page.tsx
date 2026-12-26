@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { paidMessage, promoPrice, promoQuote, summary, syncFromRazorpay } from "@mailvanta/backend/billing";
+import { paidMessage, promoPrice, promoQuote, REFUND_HOURS, summary, syncFromRazorpay } from "@mailvanta/backend/billing";
 import { PAID_PLANS, PLANS, TRIAL_DAYS, TRIAL_PLAN, type PlanId } from "@mailvanta/backend/plans";
 import { Checkout } from "@/components/billing/Checkout";
-import { ConfirmButton } from "@/components/contacts/forms";
 import { Done } from "@/components/contacts/ContactsNav";
 import { Icon } from "@/components/Icon";
 import { Badge, PageHead } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
-import { cancelPlan, changePlan } from "@/lib/billing/actions";
+import { changePlan } from "@/lib/billing/actions";
 
 export const metadata: Metadata = { title: "Plan & billing" };
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
@@ -55,9 +55,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
       <section className="panel plan-now">
         <div className="between"><h2>{s.status === "none" ? "No plan yet" : `${current.name} plan`}</h2><Badge>{status.badge}</Badge></div>
         <p>{status.text}</p>
-        {canManage && s.configured && live && !s.cancelAtPeriodEnd && (
-          <form action={cancelPlan}><ConfirmButton message={s.status === "trialing" ? "Cancel the trial? You won’t be charged and sending stops." : `Cancel your plan? It works until ${s.currentPeriodEnd ? day(s.currentPeriodEnd) : "the end of this month"}, then stops.`}>{s.status === "trialing" ? "Cancel trial" : "Cancel plan"}</ConfirmButton></form>
-        )}
+        {canManage && live && !s.cancelAtPeriodEnd && <p className="fine">Want to cancel, or a problem with a payment? <Link className="link" href="/support?topic=cancel">Ask Support</Link>. Cancel within {REFUND_HOURS} hours of a payment and we refund it.</p>}
       </section>
 
       {canManage && s.status === "none" && !s.trialUsed && (

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { company } from "@mailvanta/backend/site";
 import { connection } from "next/server";
-import { PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
+import { REFUND_HOURS } from "@mailvanta/backend/billing";
+import { PLANS, TRIAL_DAYS, TRIAL_PLAN } from "@mailvanta/backend/plans";
 import { PageHero } from "../PageHero";
 
 export const metadata: Metadata = { title: "Refund and cancellation policy", description: "How cancelling and refunds work for MailVayu plans and the ₹1 trial." };
@@ -20,17 +21,16 @@ export default async function Refund() {
 
         <h2>Cancelling</h2>
         <ul>
-          <li>Cancel any time from Billing in the app. No phone call or email is needed.</li>
-          <li><b>During the {TRIAL_DAYS}-day trial:</b> the trial ends at once and the Pro plan is never charged.</li>
+          <li>Ask from Support in the app and choose <b>Cancel my plan</b>. We reply within one working day.</li>
+          <li><b>During the {TRIAL_DAYS}-day trial:</b> the trial ends and the {PLANS[TRIAL_PLAN].name} plan is never charged.</li>
           <li><b>On a paid plan:</b> it stays active until the end of the month (or year) you paid for, then stops. You won’t be charged again.</li>
         </ul>
 
         <h2>Refunds</h2>
         <ul>
-          <li>The ₹1 trial payment is not refunded.</li>
-          <li>If you were charged for a renewal you didn’t want, tell us within 7 days of the charge and haven’t sent any campaign since it; we will refund it in full.</li>
+          <li><b>Cancel within {REFUND_HOURS} hours of a payment and we refund that payment in full.</b> This includes the first payment for a plan, a renewal and the ₹1 trial.</li>
           <li>If you were charged twice, or charged after cancelling, we refund the extra amount in full.</li>
-          <li>Otherwise, monthly charges aren’t refunded for a part-used month.</li>
+          <li>After {REFUND_HOURS} hours, payments aren’t refunded for a part-used month. Your plan keeps working until the end of the time you paid for.</li>
           <li>If we close your account for breaking our <Link className="link" href="/terms">terms</Link>, no refund is due.</li>
         </ul>
 
@@ -41,7 +41,7 @@ export default async function Refund() {
         <p>MailVayu is an online service. There is nothing to ship: your plan is active as soon as the payment succeeds, and the {PLANS.trial.name.toLowerCase()} starts as soon as the ₹1 payment is confirmed.</p>
 
         <h2>Ask for a refund</h2>
-        <p>Write to {contact} with your account email and the payment date. We reply within 2 working days.</p>
+        <p>Ask from Support in the app, or write to {contact} with your account email and the payment date. We reply within one working day.</p>
       </section>
     </>
   );

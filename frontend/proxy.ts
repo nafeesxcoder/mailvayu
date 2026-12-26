@@ -6,4 +6,4 @@ export function proxy(request: NextRequest) {
   if (!request.cookies.has(SESSION_COOKIE)) return NextResponse.redirect(new URL("/login", request.url));
 }
 
-export const config = { matcher: ["/dashboard/:path*", "/campaigns/:path*", "/contacts/:path*", "/settings/:path*", "/inbox/:path*", "/billing/:path*", "/team/:path*", "/sent/:path*", "/mail/:path*", "/accounts/:path*", "/admin/:path*"] };
+export const config = { matcher: ["/dashboard/:path*", "/campaigns/:path*", "/contacts/:path*", "/settings/:path*", "/inbox/:path*", "/billing/:path*", "/team/:path*", "/sent/:path*", "/mail/:path*", "/accounts/:path*", "/admin/:path*", "/support/:path*"] };

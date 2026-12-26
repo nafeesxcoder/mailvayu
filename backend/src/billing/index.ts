@@ -14,7 +14,7 @@
 // MailVayu asks Razorpay itself too: while a checkout is open, when Billing opens and before a new checkout starts.
 // A workspace pays for one subscription; a second one that gets paid is cancelled, so nobody is charged twice.
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq, gte, inArray, lt } from "drizzle-orm";
 import * as z from "zod";
 import { db } from "../db/index.ts";
 import { billingEvents, heartbeats, promoCodes, promoRedemptions, workspaces } from "../db/schema.ts";
@@ -35,11 +35,11 @@ export function config() {
 }
 const planFor = (razorpayPlanId: string) => (Object.entries(config().planIds).find(([, id]) => id === razorpayPlanId)?.[0] ?? null) as Paid | null;
 
-async function razorpay(method: "GET" | "POST" | "PATCH", path: string, body?: unknown) {
+async function razorpay(method: "GET" | "POST" | "PATCH", path: string, body?: unknown, extra: Record<string, string> = {}) {
   const c = config();
   const res = await fetch(`${c.api}${path}`, {
     method, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15_000),
-    headers: { "Content-Type": "application/json", Authorization: `Basic ${Buffer.from(`${c.keyId}:${c.keySecret}`).toString("base64")}` },
+    headers: { "Content-Type": "application/json", Authorization: `Basic ${Buffer.from(`${c.keyId}:${c.keySecret}`).toString("base64")}`, ...extra },
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown> & { error?: { description?: string } };
   if (!res.ok) {
@@ -333,6 +333,7 @@ export async function confirmCheckout(workspaceId: string, input: { paymentId?: 
   if (!same(hmac(c.keySecret, `${paymentId}|${subscriptionId}`), signature)) return { error: "We couldn’t verify this payment. If money was taken, contact support." };
   const sub = await fetchSub(subscriptionId);
   if (!sub) return { error: "Razorpay doesn’t know this payment. If money was taken, contact support." };
+  await recordPayment(workspaceId, paymentId);
   const trial = sub.notes?.trial === "yes";
   await db.update(workspaces).set(trial
     ? { billingStatus: "trialing", plan: "trial", trialEndsAt: w.trialEndsAt ?? trialEnd(sub) }
@@ -376,6 +377,70 @@ export async function changePlan(workspaceId: string, plan: unknown): Promise<Re
   return { done: `Switched to ${PLANS[p.data].name}. Razorpay adjusts the charge for the rest of the month.` };
 }
 
+/** A payment is refunded when the plan is cancelled within this many hours of it (the refund policy). */
+export const REFUND_HOURS = 24;
+
+/** Remembers a payment a workspace made, so it can be found for a refund. */
+async function recordPayment(workspaceId: string, paymentId: string) {
+  if (/^pay_\w{6,40}$/.test(paymentId)) await db.insert(billingEvents).values({ id: paymentId, type: "payment", workspaceId }).onConflictDoNothing();
+}
+
+export type Refundable = { id: string; rupees: number; at: Date };
+
+/**
+ * The workspace's payments since `since` that can still be refunded, newest first: those on its subscription's
+ * invoices, and those MailVayu saw at checkout or in a webhook.
+ */
+export async function refundablePayments(workspaceId: string, since: Date): Promise<Refundable[]> {
+  if (!config().configured) return [];
+  const w = await load(workspaceId);
+  const ids = new Set<string>();
+  if (w?.sub) {
+    const list = (await razorpay("GET", `/invoices?subscription_id=${encodeURIComponent(w.sub)}&count=100`).catch(() => null)) as { items?: { payment_id?: string; status?: string; paid_at?: number }[] } | null;
+    const invoices = list?.items ?? [];
+    for (const i of invoices) if (i.status === "paid" && i.payment_id && (i.paid_at ?? 0) * 1000 >= since.getTime()) ids.add(i.payment_id);
+  }
+  const seen = await db.select({ id: billingEvents.id }).from(billingEvents)
+    .where(and(eq(billingEvents.workspaceId, workspaceId), eq(billingEvents.type, "payment"), gte(billingEvents.createdAt, new Date(since.getTime() - 3_600_000))));
+  for (const p of seen) ids.add(p.id);
+  const out: Refundable[] = [];
+  for (const id of ids) {
+    const p = (await razorpay("GET", `/payments/${encodeURIComponent(id)}`).catch(() => null)) as { id: string; amount: number; amount_refunded?: number; status: string; created_at: number } | null;
+    if (!p || p.status !== "captured" || p.created_at * 1000 < since.getTime()) continue;
+    const left = p.amount - (p.amount_refunded ?? 0);
+    if (left > 0) out.push({ id: p.id, rupees: left / 100, at: new Date(p.created_at * 1000) });
+  }
+  return out.sort((a, b) => b.at.getTime() - a.at.getTime());
+}
+
+/**
+ * Ends a plan now and refunds what it paid since `since`, for a cancellation asked for within REFUND_HOURS of a
+ * payment. `ref` names the request, so asking twice never refunds twice.
+ */
+export async function cancelAndRefund(workspaceId: string, since: Date, ref: string): Promise<{ refunded: number; failed: string[] }> {
+  const payments = await refundablePayments(workspaceId, since);
+  const s = await summary(workspaceId);
+  if (s.subscriptionId) {
+    const sub = await fetchSub(s.subscriptionId);
+    if (sub && !["cancelled", "completed", "expired"].includes(sub.status)) await razorpay("POST", `/subscriptions/${encodeURIComponent(s.subscriptionId)}/cancel`, { cancel_at_cycle_end: 0 });
+  }
+  await db.update(workspaces).set({ billingStatus: "cancelled", cancelAtPeriodEnd: false })
+    .where(and(eq(workspaces.id, workspaceId), inArray(workspaces.billingStatus, ["active", "trialing", "past_due"])));
+  let refunded = 0;
+  const failed: string[] = [];
+  for (const p of payments) {
+    try {
+      const r = await razorpay("POST", `/payments/${encodeURIComponent(p.id)}/refund`, { amount: Math.round(p.rupees * 100), speed: "normal", notes: { workspace_id: workspaceId, reason: ref } },
+        { "X-Refund-Idempotency": `${ref}-${p.id}`.replace(/[^\w-]/g, "").slice(0, 100) });
+      await db.insert(billingEvents).values({ id: String(r.id), type: "refund", workspaceId }).onConflictDoNothing();
+      refunded += p.rupees;
+    } catch (e) {
+      failed.push(`${inr(p.rupees)} (${p.id}): ${(e as Error).message}`);
+    }
+  }
+  return { refunded, failed };
+}
+
 /** Notes when webhooks last arrived, and when one was refused, for the admin overview. */
 const beat = (name: string) => db.insert(heartbeats).values({ name, at: new Date() }).onConflictDoUpdate({ target: heartbeats.name, set: { at: new Date() } });
 
@@ -390,7 +455,7 @@ export async function webhook(rawBody: string, signature: string | null, eventId
     return 400;
   }
   await beat("razorpay_webhook");
-  let event: { event?: string; payload?: { subscription?: { entity?: Sub } } };
+  let event: { event?: string; payload?: { subscription?: { entity?: Sub }; payment?: { entity?: { id?: string } } } };
   try { event = JSON.parse(rawBody); } catch { return 400; }
   const sub = event.payload?.subscription?.entity;
   if (!sub?.id || typeof event.event !== "string") return 200;
@@ -398,6 +463,8 @@ export async function webhook(rawBody: string, signature: string | null, eventId
   const [found] = await db.select({ id: workspaces.id }).from(workspaces)
     .where(z.uuid().safeParse(notes.workspace_id).success ? eq(workspaces.id, notes.workspace_id) : eq(workspaces.subscriptionId, String(sub.id)));
   if (!found) return 200;
+  const paymentId = event.payload?.payment?.entity?.id;
+  if (paymentId) await recordPayment(found.id, paymentId);
   // Each event is handled once, even when Razorpay delivers it again.
   const id = eventId ?? `${event.event}:${sub.id}:${String(sub.current_end ?? "")}:${String(sub.status ?? "")}`;
   const [seen] = await db.select({ id: billingEvents.id }).from(billingEvents).where(eq(billingEvents.id, id));

@@ -11,13 +11,13 @@ import { config as billingConfig, subscriptionStatus } from "./billing/index.ts"
 export type Viewer = { id: string; email: string; isPlatformAdmin: boolean };
 export type Result = { error?: string; done?: string };
 
-function guard(viewer: Viewer) {
+export function guard(viewer: Viewer) {
   if (!viewer.isPlatformAdmin) throw new Error("Platform admins only");
 }
 const ok = (v: unknown): v is string => z.uuid().safeParse(v).success;
 const likeOf = (q?: string) => (q?.trim() ? `%${q.trim().slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null);
 
-async function audit(viewer: Viewer, action: string, targetType: string, targetId: string, detail = "") {
+export async function audit(viewer: Viewer, action: string, targetType: string, targetId: string, detail = "") {
   await db.insert(auditLog).values({ actorId: viewer.id, actorEmail: viewer.email, action, targetType, targetId, detail: detail.slice(0, 500) });
 }
 

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { company } from "@mailvanta/backend/site";
 import { connection } from "next/server";
-import { PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
+import { REFUND_HOURS } from "@mailvanta/backend/billing";
+import { PLANS, TRIAL_DAYS, TRIAL_PLAN } from "@mailvanta/backend/plans";
 import { PageHero } from "../PageHero";
 
 export const metadata: Metadata = { title: "Terms of service", description: "The terms for using MailVayu." };
@@ -47,14 +48,14 @@ export default async function Terms() {
         <h2>5. Plans, trial and payment</h2>
         <ul>
           <li>Prices are in Indian rupees per month, as shown on the <Link className="link" href="/pricing">pricing page</Link>.</li>
-          <li>The trial costs ₹1 and lasts {TRIAL_DAYS} days, with {PLANS.trial.maxAccounts} email IDs. When you start it you set up auto-pay. Unless you cancel before it ends, the Pro plan begins and is charged automatically every month.</li>
+          <li>The trial costs ₹1 and lasts {TRIAL_DAYS} days, with {PLANS.trial.maxAccounts} email IDs. When you start it you set up auto-pay. Unless you cancel before it ends, the {PLANS[TRIAL_PLAN].name} plan begins and is charged automatically every month.</li>
           <li>Paid plans renew automatically each month (or year) until cancelled. You receive a notice before each automatic charge.</li>
           <li>Payments are processed by Razorpay. We never see or store your card or UPI details.</li>
           <li>If a payment fails, sending stops until it is paid. We may change prices with 30 days’ notice; the new price applies from your next renewal.</li>
         </ul>
 
         <h2>6. Cancelling</h2>
-        <p>You can cancel any time from the Billing page. Cancelling during the trial ends it at once and nothing more is charged. On a paid plan the service keeps working until the end of the period you paid for. Refunds are covered by our <Link className="link" href="/refund">refund policy</Link>.</p>
+        <p>You can cancel any time by asking from Support in the app. Cancelling during the trial ends it and nothing more is charged. On a paid plan the service keeps working until the end of the period you paid for. Cancel within {REFUND_HOURS} hours of a payment and we refund that payment; see our <Link className="link" href="/refund">refund policy</Link>.</p>
 
         <h2>7. Availability</h2>
         <p>We work to keep MailVayu running and your data safe, but the service is provided “as is”. Delivery of email also depends on your email providers and the receiving servers, which we don’t control, so we can’t promise that every email arrives or lands in the inbox.</p>
