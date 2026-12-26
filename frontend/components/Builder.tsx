@@ -99,8 +99,8 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
 
   return (
     <>
-      <PageHead back={{ href: "/campaigns", label: "Campaigns" }}
-        title={status === "scheduled" ? "Scheduled campaign" : savedId ? "Edit campaign" : "New campaign"}
+      <PageHead back={{ href: "/campaigns", label: "Send emails" }}
+        title={status === "scheduled" ? "Scheduled email" : savedId ? "Edit email" : "Write new email"}
         action={<div className="row"><span className="fine" role="status">{pending ? "Saving…" : result.done === "Draft saved." ? "Draft saved" : ""}</span>{actions}</div>} />
       {status === "scheduled" && scheduledAt && <p className="notice">Scheduled for {new Date(scheduledAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}. Changes you save here are used when it sends.</p>}
       {!postalAddress && <p className="notice">Add your company’s postal address in <Link className="link" href="/settings">Settings</Link> before sending. The law requires it at the bottom of every marketing email.</p>}

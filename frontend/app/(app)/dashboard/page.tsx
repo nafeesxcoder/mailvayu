@@ -36,7 +36,7 @@ function Setup({ accounts, address, audience, manager }: SetupProps) {
     <div className="campaign-setup">
       <div>
         <span className="setup-ring" aria-hidden="true" style={{ background: `conic-gradient(var(--blue) ${completed / steps.length}turn, #dbe6fc 0)` }}><Icon name="campaign" size={18} /></span>
-        <div><h2>Campaign setup</h2><p>{completed} of {steps.length} complete</p></div>
+        <div><h2>Before you send</h2><p>{completed} of {steps.length} complete</p></div>
       </div>
       <ol>{steps.map(({ done, label, href }, i) => (
         <li key={href}>
@@ -57,7 +57,7 @@ function AccountList({ accounts }: { accounts: Accounts }) {
   return (
     <>
       <div className="panel-heading">
-        <h2>Email accounts <span>{num(accounts.length)}</span></h2>
+        <h2>Email IDs <span>{num(accounts.length)}</span></h2>
       </div>
       <ul className="account-summary">
         {shown.map((account) => (
@@ -71,7 +71,7 @@ function AccountList({ accounts }: { accounts: Accounts }) {
         ))}
       </ul>
       <Link className="accounts-action" href="/accounts">
-        {accounts.length > shown.length ? `View all ${num(accounts.length)} accounts` : "Manage accounts"}<Icon name="arrow" size={16} />
+        {accounts.length > shown.length ? `View all ${num(accounts.length)} email IDs` : "Manage email IDs"}<Icon name="arrow" size={16} />
       </Link>
     </>
   );
@@ -100,12 +100,12 @@ function SendingAccounts(props: SetupProps) {
 }
 
 function campaignShortcut(recent: Awaited<ReturnType<typeof listCampaigns>>, scheduled: number) {
-  if (!recent.length) return { href: "/campaigns/new", label: "Create campaign" };
+  if (!recent.length) return { href: "/campaigns/new", label: "Write new email" };
   if (scheduled) {
     const upcoming = scheduled === 1 && recent.find((c) => c.status === "scheduled");
     return {
       href: "/campaigns?status=scheduled",
-      label: "View scheduled campaigns",
+      label: "View scheduled emails",
       detail: upcoming && upcoming.scheduledAt
         ? `Your campaign is scheduled for ${toRow(upcoming).when}. Results will appear here after it goes out.`
         : scheduled > 1 ? `You have ${num(scheduled)} campaigns scheduled. Track their results here after they go out.` : undefined,
@@ -113,7 +113,7 @@ function campaignShortcut(recent: Awaited<ReturnType<typeof listCampaigns>>, sch
   }
   const draft = recent.find((c) => c.status === "draft");
   if (draft) return { href: `/campaigns/${draft.id}`, label: "Continue draft" };
-  return { href: "/campaigns", label: "View campaigns" };
+  return { href: "/campaigns/new", label: "Write new email" };
 }
 
 export default async function Dashboard({ searchParams }: PageProps<"/dashboard">) {
@@ -127,7 +127,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
         <h1>Dashboard</h1>
         <div className="row">
           {audience && <Link className="btn outline" href="/contacts/import"><Icon name="upload" size={17} />Import contacts</Link>}
-          <Link className="btn" href="/campaigns/new"><Icon name="plus" size={18} />New campaign</Link>
+          <Link className="btn" href="/campaigns/new"><Icon name="plus" size={18} />Write new email</Link>
         </div>
       </header>
       {/* For example "Your 7-day trial has started." after a payment. */}

@@ -10,7 +10,7 @@ import { Badge, PageHead } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
 import { cancelPlan, changePlan } from "@/lib/billing/actions";
 
-export const metadata: Metadata = { title: "Billing" };
+export const metadata: Metadata = { title: "Plan & billing" };
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const day = (d: Date | null) => (d ? new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "Asia/Kolkata" }).format(d) : "");
 
@@ -48,7 +48,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
 
   return (
     <div className="billing-page">
-      <PageHead title="Billing" text="Check your subscription and compare monthly plans." />
+      <PageHead title="Plan & billing" text="Check your plan, start the ₹1 trial or a monthly plan, and use a promo code." />
       <Done text={done} />
       {typeof problem === "string" && problem.length < 300 && <p className="notice bad" role="alert">{problem}</p>}
       {!s.configured && <p className="notice">Online payments aren’t switched on yet. MailVayu support can set up your plan.</p>}

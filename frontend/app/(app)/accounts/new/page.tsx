@@ -14,7 +14,7 @@ export default async function NewAccount({ searchParams }: PageProps<"/accounts/
   const google = oauthConfigured("google"), microsoft = oauthConfigured("microsoft");
   return (
     <div className="narrow">
-      <PageHead back={{ href: "/accounts", label: "Email accounts" }} title="Connect email ID"
+      <PageHead back={{ href: "/accounts", label: "Email IDs" }} title="Connect email ID"
         text="Enter your email and password. MailVayu checks the connection before saving." />
       {usage.left === 0
         ? <section className="panel empty"><h2>Plan limit reached</h2><p>The {usage.plan.name} plan allows {usage.plan.maxAccounts} email IDs. Upgrade your plan to connect more.</p><Link className="btn outline" href="/accounts">Back to email accounts</Link></section>

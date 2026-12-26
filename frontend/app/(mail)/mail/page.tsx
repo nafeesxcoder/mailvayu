@@ -9,7 +9,7 @@ import { EmptyArt, PageHead } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
 import { one } from "@/lib/mail/view";
 
-export const metadata: Metadata = { title: "Mailboxes" };
+export const metadata: Metadata = { title: "Inbox" };
 
 /** Every connected email ID; opening one shows its whole mailbox, like Gmail or Outlook, inside MailVayu. */
 export default async function Mailboxes({ searchParams }: PageProps<"/mail">) {
@@ -21,9 +21,9 @@ export default async function Mailboxes({ searchParams }: PageProps<"/mail">) {
   after(() => Promise.all(accounts.filter((a) => a.imapHost && !a.imapError).slice(0, 3).map((a) => warmMailbox(workspace.id, a.id))));
   return (
     <section className="mail-home">
-      <PageHead title="Mailboxes" text="Open one mailbox or check all your inboxes together."
+      <PageHead title="Inbox" text="Read and reply to the emails of all your email IDs together, or open one email ID."
         action={accounts.length > 0 && <div className="row">
-          <Link className="btn outline" href="/accounts"><Icon name="settings" size={17} />Manage accounts</Link>
+          <Link className="btn outline" href="/accounts"><Icon name="settings" size={17} />Manage email IDs</Link>
           <Link className="btn" href="/inbox?new=1"><Icon name="write" size={17} />Compose</Link>
         </div>} />
       {!accounts.length ? (

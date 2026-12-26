@@ -82,12 +82,15 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.match(bob.listUnsubscribe, /^<http:\/\/localhost:3103\/api\/unsubscribe\/[0-9a-f-]{36}\.[\w-]+>$/);
     assert.equal(bob.listUnsubscribePost, "List-Unsubscribe=One-Click");
 
-    await q("update sending_accounts set daily_limit = 5 where id = $1", [s.accountIds[0]]);
+    // The next day each ID can send its full daily limit again, so the last person gets it then.
+    await q("update account_daily set day = day - 1 where account_id = any($1::uuid[])", [s.accountIds]);
     await drain(2);
-    assert.equal(people.map((p) => (typeof p === "string" ? p : p.email)).flatMap(to).length, 5);
+    assert.equal(people.map((p) => (typeof p === "string" ? p : p.email)).flatMap(to).length, 5, "the fifth goes out the next day");
     assert.equal(await status(id), "completed");
     assert.match((await C.launch(s.ws, id, null)).error, /already scheduled or sent/);
-    assert.match(clean(await s.b.go("/campaigns")), /Sent/);
+    // Sent emails leave the Send emails page, which keeps drafts and what's still going out; the email's own page stays.
+    assert.doesNotMatch(clean(await s.b.go("/campaigns")), new RegExp(`/campaigns/${id}"`));
+    assert.match(clean(await s.b.go(`/campaigns/${id}`)), /Sent/);
     const dash = clean(await s.b.go("/dashboard"));
     assert.match(dash, /Emails sent<\/dt><dd>5</);
   });
@@ -162,7 +165,7 @@ describe("campaigns", { concurrency: 1 }, () => {
     const saved = await C.saveDraft(s.ws, null, draft(s, { name: "", subject: "", accountIds: [] }));
     const problems = (await C.launchProblems(s.ws, saved.id)).join(" ");
     for (const m of [/subject line/, /email ID to send from/, /postal address/]) assert.match(problems, m);
-    assert.equal((await q("select name from campaigns where id = $1", [saved.id]))[0].name, "Untitled campaign", "a campaign is named after its subject");
+    assert.equal((await q("select name from campaigns where id = $1", [saved.id]))[0].name, "Untitled email", "a campaign is named after its subject");
     assert.match((await s.b.submit("/settings", { name: "Acme", postalAddress: "short" })).text, /Enter your full postal address/);
 
     await s.b.submit("/settings", { name: "Acme", postalAddress: "Acme Pvt Ltd, 12 MG Road, Bengaluru 560001" });
@@ -222,7 +225,7 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.match(m.text, /^Hi Asha,\n\nAre you the right person/);
     // Opens and clicks weren't tracked, so they read Off rather than 0%.
     assert.match(clean(await s.b.go(`/campaigns/${saved.id}`)), /Opened[\s\S]*?>Off<[\s\S]*?Clicked[\s\S]*?>Off</);
-    assert.match(clean(await s.b.go("/campaigns")), /data-label="Opened">Off<\/td><td class="n" data-label="Clicked">Off</);
+    assert.doesNotMatch(clean(await s.b.go("/campaigns")), new RegExp(`/campaigns/${saved.id}"`), "a sent email leaves Send emails");
     const dashboard = clean(await s.b.go("/dashboard"));
     assert.match(dashboard, /Opened<\/dt><dd>Off/, "the dashboard chart says Off too");
     assert.match(dashboard, /Clicked<\/dt><dd>Off/);
@@ -257,7 +260,8 @@ describe("campaigns", { concurrency: 1 }, () => {
     const list = clean(await s.b.go("/campaigns"));
     assert.match(list, new RegExp(`class="btn outline small" href="/campaigns/${draftId}">[\\s\\S]*?Edit</a>`), "a draft opens to edit");
     assert.match(clean(await s.b.go(`/campaigns/${sentId}`)), />Send again</);
-    const res = await s.b.submit("/campaigns", {}, { pick: [`value="${sentId}"`, "Send again"] });
+    assert.doesNotMatch(list, new RegExp(`/campaigns/${sentId}"`), "a sent email leaves the list, and is sent again from its own page");
+    const res = await s.b.submit(`/campaigns/${sentId}`, {}, { pick: [`value="${sentId}"`, "Send again"] });
     const copyId = res.location?.match(/^\/campaigns\/([0-9a-f-]{36})\?done=/)?.[1];
     assert.ok(copyId, `opens the copy: ${res.location}`);
     const [copy] = await q("select status, subject, body, list_id from campaigns where id = $1", [copyId]);

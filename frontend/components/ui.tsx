@@ -68,13 +68,13 @@ export type CampaignRow = { id?: string; name: string; list: string; status: str
 export function CampaignTable({ rows }: { rows: CampaignRow[] }) {
   const buttons = rows.some((c) => c.id && c.next);
   return (
-    <div className="table-wrap" tabIndex={0} role="region" aria-label="Campaigns">
+    <div className="table-wrap" tabIndex={0} role="region" aria-label="Emails">
       <table className="campaign-table">
-        <thead><tr><th>Campaign</th><th>Status</th><th className="n">Sent</th><th className="n">Opened</th><th className="n">Clicked</th><th>Date</th>{buttons && <th><span className="sr">Actions</span></th>}</tr></thead>
+        <thead><tr><th>Email</th><th>Status</th><th className="n">Sent</th><th className="n">Opened</th><th className="n">Clicked</th><th>Date</th>{buttons && <th><span className="sr">Actions</span></th>}</tr></thead>
         <tbody>
           {rows.map((c, i) => (
             <tr key={c.id ?? i} data-sent={c.sent > 0}>
-              <td><div className="campaign-name"><Icon name="campaign" size={18} />{c.id ? <Link className="row-link" href={`/campaigns/${c.id}`}><strong>{c.name || "Untitled campaign"}</strong><small>{c.list}</small></Link> : <span><strong>{c.name}</strong><small>{c.list}</small></span>}</div></td>
+              <td><div className="campaign-name"><Icon name="campaign" size={18} />{c.id ? <Link className="row-link" href={`/campaigns/${c.id}`}><strong>{c.name || "Untitled email"}</strong><small>{c.list}</small></Link> : <span><strong>{c.name}</strong><small>{c.list}</small></span>}</div></td>
               <td><Badge>{c.status}</Badge></td>
               <td className="n" data-label="Sent">{c.sent ? num(c.sent) : "–"}</td>
               <td className="n" data-label="Opened">{c.opened === null ? "Off" : pct(c.opened, c.sent)}</td>

@@ -21,7 +21,7 @@ export default async function MailLayout({ children }: { children: React.ReactNo
       <MailTopBar name={user.name} accounts={accounts.filter((a) => a.imapHost).map((a) => ({ id: a.id, email: a.email }))} />
       <div className="mail-body">
         {user.workspace.status === "paused" && <p className="notice bad banner" role="alert">MailVayu has paused this workspace, so nothing is being sent. {user.workspace.pausedReason} Contact support to resolve it.</p>}
-        {!live && user.workspace.status !== "paused" && <p className="notice banner billing-banner">{user.workspace.billingStatus === "past_due" ? "Your last payment didn’t go through, so sending is stopped." : "Start your 7-day trial for ₹1 to connect email IDs and send campaigns."} <Link href="/billing">Open Billing</Link></p>}
+        {!live && user.workspace.status !== "paused" && <p className="notice banner billing-banner">{user.workspace.billingStatus === "past_due" ? "Your last payment didn’t go through, so sending is stopped." : "Start your 7-day trial for ₹1 to connect email IDs and send campaigns."} <Link href="/billing">Open Plan & billing</Link></p>}
         {children}
       </div>
     </div>

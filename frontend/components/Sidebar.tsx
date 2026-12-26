@@ -10,14 +10,14 @@ import { Logo } from "./Logo";
 type Item = { href: string; label: string; icon: IconName };
 const main: Item[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
-  { href: "/campaigns", label: "Campaigns", icon: "megaphone" },
+  { href: "/campaigns", label: "Send emails", icon: "megaphone" },
   { href: "/contacts", label: "Contacts", icon: "contacts" },
-  { href: "/mail", label: "Mailboxes", icon: "mailbox" },
+  { href: "/mail", label: "Inbox", icon: "mailbox" },
 ];
 const settings: Item[] = [
-  { href: "/accounts", label: "Email accounts", icon: "account" },
+  { href: "/accounts", label: "Email IDs", icon: "account" },
   { href: "/team", label: "Team", icon: "team" },
-  { href: "/billing", label: "Billing", icon: "billing" },
+  { href: "/billing", label: "Plan & billing", icon: "billing" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ];
 const admin: Item = { href: "/admin", label: "Admin", icon: "admin" };

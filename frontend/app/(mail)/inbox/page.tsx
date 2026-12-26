@@ -153,7 +153,7 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
           <div className="mail-empty">
             <Icon name="mailbox" size={34} />
             <p>Mail shows here for email IDs with IMAP turned on. Gmail, Google Workspace, Microsoft 365 and Zoho IDs have it set up automatically.</p>
-            <Link className="btn" href="/accounts">Email accounts</Link>
+            <Link className="btn" href="/accounts">Email IDs</Link>
           </div>
         ) : rows.length === 0 ? (
           <div className="mail-empty"><Icon name={view.icon} size={34} /><p>{q || accountId ? "Nothing matches this search." : view.empty}</p></div>

@@ -38,7 +38,7 @@ const EDITABLE = ["draft", "scheduled"] as const;
 
 /** A campaign is known by its subject: "Hello {{first_name|there}}" is listed as "Hello [First name]". */
 export const nameFromSubject = (subject: string) =>
-  subject.replace(/\{\{\s*(\w+)[^}]*\}\}/g, (_, key: string) => `[${key[0].toUpperCase()}${key.slice(1).toLowerCase().replace(/_/g, " ")}]`).trim().slice(0, 120) || "Untitled campaign";
+  subject.replace(/\{\{\s*(\w+)[^}]*\}\}/g, (_, key: string) => `[${key[0].toUpperCase()}${key.slice(1).toLowerCase().replace(/_/g, " ")}]`).trim().slice(0, 120) || "Untitled email";
 
 /* ---------- reading ---------- */
 
@@ -54,7 +54,9 @@ const stats = {
   failed: sql<number>`(count(*) filter (where ${campaignRecipients.status} = 'failed'))::int`,
 };
 
-type CampaignFilter = { status?: typeof campaigns.$inferSelect.status; q?: string; offset?: number };
+type CampaignStatus = typeof campaigns.$inferSelect.status;
+/** `status` picks one status; `statuses` any of several. */
+type CampaignFilter = { status?: CampaignStatus; statuses?: CampaignStatus[]; q?: string; offset?: number };
 
 export async function listCampaigns(workspaceId: string, limit = 100, filter: CampaignFilter = {}) {
   return db.select({
@@ -66,7 +68,7 @@ export async function listCampaigns(workspaceId: string, limit = 100, filter: Ca
     .leftJoin(campaignRecipients, eq(campaignRecipients.campaignId, campaigns.id))
     .where(and(
       eq(campaigns.workspaceId, workspaceId),
-      filter.status ? eq(campaigns.status, filter.status) : undefined,
+      filter.status ? eq(campaigns.status, filter.status) : filter.statuses?.length ? inArray(campaigns.status, filter.statuses) : undefined,
       filter.q ? sql`strpos(lower(concat_ws(' ', ${campaigns.name}, ${campaigns.subject}, ${lists.name})), lower(${filter.q})) > 0` : undefined,
     ))
     .groupBy(campaigns.id, lists.name).orderBy(desc(campaigns.createdAt), desc(campaigns.id)).limit(limit).offset(filter.offset ?? 0);

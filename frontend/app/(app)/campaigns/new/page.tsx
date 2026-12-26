@@ -5,7 +5,7 @@ import { getLists } from "@mailvanta/backend/contacts";
 import { Builder } from "@/components/Builder";
 import { requireUser } from "@/lib/auth/session";
 
-export const metadata: Metadata = { title: "New campaign" };
+export const metadata: Metadata = { title: "Write new email" };
 
 export default async function NewCampaign() {
   const user = await requireUser();

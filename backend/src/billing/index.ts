@@ -105,7 +105,7 @@ export async function canSend(workspaceId: string) {
   // A trial keeps working a day past its end while Razorpay takes the first payment.
   return w.status === "trialing" && (!w.trialEndsAt || w.trialEndsAt.getTime() > Date.now() - 86_400_000);
 }
-export const NEEDS_PLAN = "Start your ₹1 trial or choose a plan on the Billing page to connect email IDs and send campaigns.";
+export const NEEDS_PLAN = "Start your ₹1 trial or choose a plan on the Plan & billing page to connect email IDs and send campaigns.";
 
 export async function summary(workspaceId: string) {
   let [w] = await db.select({

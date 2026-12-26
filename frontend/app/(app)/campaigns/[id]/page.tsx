@@ -13,7 +13,7 @@ import { requireUser } from "@/lib/auth/session";
 import { changeCampaign, copyCampaign, deleteCampaign } from "@/lib/campaigns/actions";
 import { campaignStatusLabel } from "@/lib/campaigns/format";
 
-export const metadata: Metadata = { title: "Campaign" };
+export const metadata: Metadata = { title: "Email" };
 
 function Action({ id, action, label, confirm }: { id: string; action: string; label: string; confirm?: string }) {
   return (
@@ -50,7 +50,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   const progress = s.total ? s.total - s.pending : 0;
   return (
     <>
-      <PageHead back={{ href: "/campaigns", label: "Campaigns" }} title={c.name || "Untitled campaign"}
+      <PageHead back={{ href: "/campaigns", label: "Send emails" }} title={c.name || "Untitled email"}
         text={<><Badge>{campaignStatusLabel[c.status]}</Badge>{c.subject && c.subject !== c.name && <span>{c.subject}</span>}</>}
         action={<div className="row">
           {c.status === "sending" && <Action id={c.id} action="pause" label="Pause" />}

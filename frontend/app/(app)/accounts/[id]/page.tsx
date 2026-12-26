@@ -19,7 +19,7 @@ export default async function EditAccount({ params }: PageProps<"/accounts/[id]"
   const paused = account.status === "paused";
   return (
     <>
-      <PageHead back={{ href: "/accounts", label: "Email accounts" }} title={account.email}
+      <PageHead back={{ href: "/accounts", label: "Email IDs" }} title={account.email}
         text={<><Badge>{statusLabel[account.status]}</Badge> {account.checkedAt && <span className="fine">Last checked {formatDate(account.checkedAt)}</span>}</>} />
       {account.status === "error" && <p className="notice bad">{account.lastError}</p>}
       {paused && <p className="notice">This email ID is paused. Campaigns won’t send from it until you resume it.</p>}

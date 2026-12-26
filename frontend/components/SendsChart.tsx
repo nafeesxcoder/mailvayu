@@ -115,9 +115,9 @@ export function SendsChart({ days, hasCampaigns, shortcut }: ActivityProps) {
   const earlierSends = range === 7 && !sent && days.some((day) => day.sent > 0);
 
   return (
-    <section className="panel activity" aria-label="Campaign activity">
+    <section className="panel activity" aria-label="Email activity">
       <div className="panel-heading">
-        <h2>Campaign activity</h2>
+        <h2>Email activity</h2>
         {hasCampaigns && <div className="activity-period" role="group" aria-label="Activity period">
           {[7, 30].map((length) => (
             <button key={length} type="button" ref={length === 30 ? monthButton : undefined}
@@ -150,7 +150,7 @@ export function SendsChart({ days, hasCampaigns, shortcut }: ActivityProps) {
         {sent > 0 ? <ActivityPlot key={range + metric} days={period} metric={metric} /> : (
           <div className="activity-empty">
             <div>
-              <h3>{hasCampaigns ? `No emails sent in the last ${range} days` : "Your first campaign starts here"}</h3>
+              <h3>{hasCampaigns ? `No emails sent in the last ${range} days` : "Your first email starts here"}</h3>
               <p>{earlierSends ? "Switch to the 30-day view to see your earlier sends."
                 : shortcut.detail ?? "Track opens, clicks and replies here once you send a campaign."}</p>
               {earlierSends ? (

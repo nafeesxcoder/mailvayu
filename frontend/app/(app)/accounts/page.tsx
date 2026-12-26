@@ -7,7 +7,7 @@ import { Badge, EmptyArt, PageHead } from "@/components/ui";
 import { statusLabel } from "@/components/accounts/labels";
 import { requireUser } from "@/lib/auth/session";
 
-export const metadata: Metadata = { title: "Email accounts" };
+export const metadata: Metadata = { title: "Email IDs" };
 
 export default async function Accounts({ searchParams }: PageProps<"/accounts">) {
   const { workspace } = await requireUser();
@@ -17,7 +17,7 @@ export default async function Accounts({ searchParams }: PageProps<"/accounts">)
 
   return (
     <>
-      <PageHead title="Email accounts" text="Connect senders, check daily limits and manage mailbox access."
+      <PageHead title="Email IDs" text="Connect the email IDs you send from, and check their daily limits and mailbox access."
         action={full ? <span className="fine">Plan limit reached</span> : accounts.length > 0 && <Link className="btn" href="/accounts/new"><Icon name="plus" />Connect email ID</Link>} />
       <Done text={done} />
       <section className="panel usage">

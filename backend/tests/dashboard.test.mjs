@@ -42,7 +42,7 @@ test("setup requires a deliverable list and daily usage respects a new account's
   const { dashboard } = await import("../src/reports.ts");
   const { accountsWithUsage } = await import("../src/accounts/index.ts");
   const { ws, browser } = await workspace();
-  assert.match((await browser.go("/dashboard")).text, /Campaign setup/);
+  assert.match((await browser.go("/dashboard")).text, /Before you send/);
   const [a] = await q(`insert into sending_accounts
     (workspace_id, from_name, email, provider, username, password_enc, smtp_host, smtp_port, smtp_security, daily_limit, warmup_started_at)
     values ($1,'Test','sender@example.test','custom','sender','unused','localhost',1051,'none',50,now()) returning id`, [ws]);
@@ -57,7 +57,7 @@ test("setup requires a deliverable list and daily usage respects a new account's
     insert into list_members (workspace_id, list_id, contact_id) select $1, l.id, c.id from l, c`, [ws]);
   assert.equal((await dashboard(ws)).audience, true);
   const page = (await browser.go("/dashboard")).text;
-  assert.doesNotMatch(page, /Campaign setup/);
+  assert.doesNotMatch(page, /Before you send/);
   assert.match(page, /<progress [^>]*value="8" max="20"/);
   await q("insert into suppressions (workspace_id, email, reason) values ($1, 'reader@example.test', 'manual')", [ws]);
   assert.equal((await dashboard(ws)).audience, false);
@@ -89,4 +89,18 @@ test("the dashboard lists drafts saved to finish later, not campaigns already se
   assert.match(page, /<h2>Drafts<\/h2>[\s\S]*Half-written pitch/);
   assert.doesNotMatch(page, /Already went out/);
   assert.match(page, /href="\/campaigns\?status=draft"/);
+});
+
+test("Send emails lists drafts and emails still going out, not ones already sent", async () => {
+  const { ws, browser } = await workspace();
+  await q(`insert into campaigns (workspace_id, name, subject, status) values
+    ($1, 'Unfinished pitch', 'Hi', 'draft'), ($1, 'Goes out Monday', 'Hi', 'scheduled'),
+    ($1, 'Done and dusted', 'Hi', 'completed'), ($1, 'Stopped early', 'Hi', 'cancelled')`, [ws]);
+  const page = (await browser.go("/campaigns")).text.replace(/<!-- -->/g, "");
+  assert.match(page, /<h1>Send emails<\/h1>/);
+  assert.match(page, /Sending and scheduled[\s\S]*Goes out Monday[\s\S]*<h2>Drafts<\/h2>[\s\S]*Unfinished pitch/);
+  assert.doesNotMatch(page, /Done and dusted|Stopped early/, "emails already sent don't show");
+  assert.match(page, />Write new email</);
+  // The sidebar says what each page does.
+  for (const name of ["Send emails", "Inbox", "Email IDs", "Plan &amp; billing", "Settings"]) assert.match(page, new RegExp(`<span class="nav-label">${name}</span>`));
 });

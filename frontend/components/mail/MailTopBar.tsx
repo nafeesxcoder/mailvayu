@@ -20,7 +20,7 @@ export function MailTopBar({ accounts, name }: { accounts: { id: string; email: 
   return (
     <header className="mail-top">
       <Link className="mail-exit" href="/dashboard" aria-label="Back to dashboard" title="Back to the MailVayu dashboard"><Icon name="back" size={18} /><span>Back to dashboard</span></Link>
-      <Link className="mail-brand" href="/mail" aria-label="Mailboxes"><Logo variant="sidebar" height={26} /></Link>
+      <Link className="mail-brand" href="/mail" aria-label="Inbox"><Logo variant="sidebar" height={26} /></Link>
       <label className="mail-switch">
         <span className="sr">Open mailbox</span>
         <Icon name="mailbox" size={18} />
