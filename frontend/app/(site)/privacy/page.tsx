@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import { pageMeta } from "@/lib/seo";
 import Link from "next/link";
 import { company } from "@mailvanta/backend/site";
 import { connection } from "next/server";
 import { PageHero } from "../PageHero";
 
-export const metadata: Metadata = { title: "Privacy policy", description: "What personal data MailVayu collects, why, and your rights." };
+export const metadata: Metadata = pageMeta("/privacy", "Privacy policy", "What personal data MailVayu collects, why, and your rights.");
 
 export default async function Privacy() {
   await connection();

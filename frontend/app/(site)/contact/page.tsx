@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMeta } from "@/lib/seo";
 import Image from "next/image";
 import Link from "next/link";
 import { company } from "@mailvanta/backend/site";
@@ -7,7 +8,7 @@ import { ContactForm } from "@/components/ContactForm";
 import { Icon } from "@/components/Icon";
 import "./contact.css";
 
-export const metadata: Metadata = { title: "Contact us", description: "Questions about MailVayu, help setting up, or plans for your agency. We reply within one working day." };
+export const metadata: Metadata = pageMeta("/contact", "Contact us", "Questions about MailVayu, help setting up, or plans for your agency. We reply within one working day.");
 
 export default async function Contact() {
   await connection();

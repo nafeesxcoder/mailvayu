@@ -1,17 +1,25 @@
 import type { Metadata } from "next";
+import { JsonLd, pageMeta, softwareLd } from "@/lib/seo";
 import Link from "next/link";
 import { FEATURED_PLAN, PAID_PLANS, PER_ID_DAILY, PLANS, TRIAL_DAYS, TRIAL_PLAN } from "@mailvanta/backend/plans";
 import { Icon } from "@/components/Icon";
 import { PageHero } from "../PageHero";
 import "./pricing.css";
 
-export const metadata: Metadata = { title: "Pricing" };
+const cheapest = PAID_PLANS[0];
+const biggest = PAID_PLANS[PAID_PLANS.length - 1];
+export const metadata: Metadata = pageMeta(
+  "/pricing",
+  `Pricing: plans from ₹${cheapest.monthly} a month`,
+  `MailVayu pricing in rupees. Plans from ₹${cheapest.monthly} a month for ${cheapest.maxAccounts} email IDs up to ${biggest.maxAccounts.toLocaleString("en-IN")} IDs, unlimited contacts on every plan, and a ${TRIAL_DAYS}-day trial for ₹1.`,
+);
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
 export default function Pricing() {
   return (
     <section className="pricing">
+      <JsonLd data={softwareLd} />
       <PageHero art="pricing" label="Pricing" title={<>Choose <span>your plan</span></>}>
         Choose by the number of email accounts you need. Every monthly plan includes unlimited contacts.
       </PageHero>

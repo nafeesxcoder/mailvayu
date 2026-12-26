@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import { pageMeta } from "@/lib/seo";
 import Link from "next/link";
 import { PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
 import { Icon, type IconName } from "@/components/Icon";
 import { PageHero } from "../PageHero";
 import "./features.css";
 
-export const metadata: Metadata = { title: "Features", description: "Everything MailVayu does: many email IDs per campaign, one inbox for replies, clean contact lists, paced sending, reports, teams and billing in rupees." };
+export const metadata: Metadata = pageMeta("/features", "Features: multi-account sending, shared inbox and reports", "Everything MailVayu does: send one campaign from many Gmail and Outlook IDs, a daily limit per ID, one inbox for replies, clean contact lists, paced sending, reports and teams.");
 
 const sections: { icon: IconName; title: string; points: string[] }[] = [
   { icon: "account", title: "Many email IDs, one campaign", points: [

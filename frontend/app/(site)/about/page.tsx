@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMeta } from "@/lib/seo";
 import Link from "next/link";
 import { PAID_PLANS, PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
 import { company } from "@mailvanta/backend/site";
@@ -7,7 +8,7 @@ import { Icon, type IconName } from "@/components/Icon";
 import { PageHero } from "../PageHero";
 import "./about.css";
 
-export const metadata: Metadata = { title: "About", description: "Why MailVayu exists, what we believe about email, who it is for, and how we keep your email IDs and data safe." };
+export const metadata: Metadata = pageMeta("/about", "About", "Why MailVayu exists, what we believe about email, who it is for, and how we keep your email IDs and data safe.");
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const most = Math.max(...PAID_PLANS.map((p) => p.maxAccounts));

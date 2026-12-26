@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Sidebar } from "@/components/Sidebar";
 import { canSend } from "@mailvanta/backend/billing";
 import { unreadCount } from "@mailvanta/backend/inbox";
@@ -6,6 +7,8 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth/session";
 import "./workspace.css";
 import "./navigation.css";
+
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();

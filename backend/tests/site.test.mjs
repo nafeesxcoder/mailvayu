@@ -41,6 +41,30 @@ describe("website and admin user tools", { concurrency: 1 }, () => {
     }
   });
 
+  test("search engines get a sitemap, robots rules, canonical links and structured data", async () => {
+    const b = new t.Browser();
+    const robots = (await b.go("/robots.txt")).text;
+    assert.match(robots, /Sitemap: https:\/\/mailvayu\.com\/sitemap\.xml/);
+    for (const path of ["/admin", "/dashboard", "/inbox", "/api/"]) assert.ok(robots.includes(`Disallow: ${path}`), path);
+    const sitemap = (await b.go("/sitemap.xml")).text;
+    for (const path of ["", "/pricing", "/features", "/faq"]) assert.ok(sitemap.includes(`<loc>https://mailvayu.com${path}</loc>`), path);
+    assert.ok(!sitemap.includes("/dashboard"));
+
+    const home = clean(await b.go("/"));
+    assert.match(home, /<link rel="canonical" href="https:\/\/mailvayu\.com"/);
+    assert.match(home, /<meta name="description" content="[^"]*Gmail/);
+    assert.match(home, /"@type":"SoftwareApplication"/);
+    assert.match(home, /"@type":"Organization"/);
+    assert.match(home, /<meta property="og:title"/);
+    const pricing = clean(await b.go("/pricing"));
+    assert.match(pricing, /<link rel="canonical" href="https:\/\/mailvayu\.com\/pricing"/);
+    assert.match(pricing, /"priceCurrency":"INR"/);
+    assert.match(clean(await b.go("/faq")), /"@type":"FAQPage"/);
+
+    const u = await t.loggedIn("Seo Person");
+    assert.match(clean(await u.b.go("/dashboard")), /<meta name="robots" content="noindex, nofollow"/);
+  });
+
   test("public pages show real details", async () => {
     const b = new t.Browser();
     for (const [path, text] of [["/features", /Many email IDs, one campaign/], ["/faq", /How does the ₹1 trial work\?/], ["/about", /Acme Digital Pvt Ltd/], ["/contact", /help@acme\.test/], ["/terms", /Terms of service[\s\S]*Acme Digital Pvt Ltd/], ["/privacy", /Digital Personal Data Protection Act/], ["/refund", /Refund and cancellation policy/]]) {

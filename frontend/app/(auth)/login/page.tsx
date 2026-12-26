@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { pageMeta } from "@/lib/seo";
 import { redirect } from "next/navigation";
 import { AuthForm } from "@/components/AuthForm";
 import { currentUser, homeFor } from "@/lib/auth/session";
 
-export const metadata: Metadata = { title: "Log in" };
+export const metadata: Metadata = pageMeta("/login", "Log in", "Sign in to your MailVayu account to run email campaigns, manage your email IDs and answer replies.");
 
 export default async function Page({ searchParams }: PageProps<"/login">) {
   const sp = await searchParams;

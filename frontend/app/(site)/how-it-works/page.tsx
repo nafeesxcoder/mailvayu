@@ -1,14 +1,12 @@
 import type { Metadata } from "next";
+import { pageMeta } from "@/lib/seo";
 import Link from "next/link";
 import { PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
 import { Icon, type IconName } from "@/components/Icon";
 import { PageHero } from "../PageHero";
 import "./how.css";
 
-export const metadata: Metadata = {
-  title: "How it works",
-  description: "How MailVayu works, step by step: connect your email IDs, add contacts, write a campaign, send it across all your IDs and handle every reply in one inbox.",
-};
+export const metadata: Metadata = pageMeta("/how-it-works", "How it works", "How MailVayu works, step by step: connect your email IDs, add contacts, write a campaign, send it across all your IDs and handle every reply in one inbox.");
 
 const steps: { icon: IconName; title: string; text: string; points: string[] }[] = [
   { icon: "team", title: "Create your account", text: "Sign up with your work email and confirm it with the 6-digit code we send you.", points: [

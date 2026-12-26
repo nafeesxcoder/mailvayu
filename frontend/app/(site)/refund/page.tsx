@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMeta } from "@/lib/seo";
 import Link from "next/link";
 import { company } from "@mailvanta/backend/site";
 import { connection } from "next/server";
@@ -6,7 +7,7 @@ import { REFUND_HOURS } from "@mailvanta/backend/billing";
 import { PLANS, TRIAL_DAYS, TRIAL_PLAN } from "@mailvanta/backend/plans";
 import { PageHero } from "../PageHero";
 
-export const metadata: Metadata = { title: "Refund and cancellation policy", description: "How cancelling and refunds work for MailVayu plans and the ₹1 trial." };
+export const metadata: Metadata = pageMeta("/refund", "Refund and cancellation policy", "How cancelling and refunds work for MailVayu plans and the ₹1 trial.");
 
 export default async function Refund() {
   await connection();

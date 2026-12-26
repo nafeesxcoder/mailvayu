@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { listAccounts } from "@mailvanta/backend/accounts";
@@ -12,6 +13,8 @@ import "./mail.css";
  * The mail app: every email ID's mailbox, All inboxes and Sent, full screen like Gmail. The workspace menu is
  * replaced by a top bar with a way back to the dashboard and a switch between email IDs.
  */
+export const metadata: Metadata = { robots: { index: false, follow: false } };
+
 export default async function MailLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const [accounts, live] = await Promise.all([listAccounts(user.workspace.id), canSend(user.workspace.id).catch(() => true)]);

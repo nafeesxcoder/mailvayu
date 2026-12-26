@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { JsonLd, pageMeta, softwareLd } from "@/lib/seo";
 import { FEATURED_PLAN, PAID_PLANS, PLANS, TRIAL_DAYS } from "@mailvanta/backend/plans";
 import { Icon } from "@/components/Icon";
 import { Providers } from "@/components/Providers";
@@ -17,9 +19,19 @@ const steps = [
   ["Review and send", "Send now or choose Send later to schedule your campaign. Each email includes your postal address and an unsubscribe link."],
 ];
 
+export const metadata: Metadata = {
+  ...pageMeta(
+    "/",
+    "MailVayu: Send email campaigns from multiple Gmail and Outlook IDs",
+    `Cold email and campaign software. Send one campaign from hundreds of Gmail and Outlook email IDs, a daily limit for each ID, paced sending and one inbox for every reply. Try ${TRIAL_DAYS} days for ₹1.`,
+  ),
+  title: { absolute: "MailVayu: Send email campaigns from multiple Gmail and Outlook IDs" },
+};
+
 export default function Home() {
   return (
     <>
+      <JsonLd data={softwareLd} />
       <section className="hero">
         <div className="wrap">
           <div className="hero-copy">

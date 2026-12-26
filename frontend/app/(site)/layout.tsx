@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
 import { SiteNav } from "@/components/SiteNav";
+import { JsonLd, organizationLd } from "@/lib/seo";
 import "./site.css";
 import "./nav.css";
 
@@ -27,6 +28,7 @@ const footerGroups = [
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="site">
+      <JsonLd data={organizationLd} />
       <SiteNav />
       <main>{children}</main>
       <footer className="site-foot">
