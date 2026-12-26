@@ -51,7 +51,7 @@ export function Sidebar({ name, role, workspace, isAdmin, unread = 0, workspaces
       onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
       onKeyDown={(e) => { if (open && e.key === "Escape") { setOpen(false); menuButton.current?.focus(); } }}>
       <div className="sidebar-head">
-        <Link href="/dashboard" onClick={() => setOpen(false)}><Logo variant="sidebar" height={27} /></Link>
+        <Link href="/dashboard" onClick={() => setOpen(false)}><Logo variant="on-dark" height={27} /></Link>
         <button type="button" className="nav-compact" aria-label={compact ? "Expand sidebar" : "Collapse sidebar"} title={compact ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setCompact(!compact)}>
           <Icon name="sidebar" size={18} />
         </button>
