@@ -1,0 +1,134 @@
+.sender-summary {
+  display: flex;
+  align-items: center;
+  gap: clamp(20px, 3.2vw, 56px);
+  margin-bottom: var(--gap);
+  padding: 24px clamp(24px, 2.3vw, 38px);
+  border-color: #d6e5ff;
+  background: linear-gradient(95deg, #f4f9ff, #ebf5ff 47%, #e7f2ffed 63%, transparent 84%),
+    #ddecff url("/brand/flight.webp") right 46% / 44% auto no-repeat;
+  color: #425774;
+  font-size: 13px;
+  font-weight: 540;
+}
+.sender-summary p + p { padding-left: clamp(20px, 3.2vw, 56px); border-left: 1px solid #cddff6; }
+.sender-summary b { display: block; margin-bottom: 4px; color: var(--text); font-size: 26px; font-weight: 760; line-height: 1.2; letter-spacing: -.045em; }
+.sender-summary p:last-child b { color: var(--blue-dark); }
+.sender-summary + .notice { margin-bottom: var(--gap); }
+
+/* Rows share a grid so the limits and actions line up across all providers. */
+.sender-list { container-type: inline-size; }
+.sender-columns, .sender-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(126px, .7fr) minmax(150px, 1fr) 253px;
+  column-gap: clamp(16px, 2.25cqw, 32px);
+  align-items: center;
+  padding-inline: clamp(16px, 2.4cqw, 30px);
+}
+.sender-columns {
+  padding-block: 13px;
+  color: #51637d;
+  font-weight: 670;
+  font-size: 12px;
+  background: #f8faff;
+  border-bottom: 1px solid var(--line);
+}
+.sender-columns span:last-child { text-align: right; }
+.sender-row { padding-block: 21px; row-gap: 14px; }
+.sender-row + .sender-row { border-top: 1px solid #e6ecf5; }
+.sender-row:hover { background-color: #fbfcff; }
+.sender-identity { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 13px; overflow-wrap: anywhere; }
+.sender-provider {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #e0e7f2;
+  border-radius: 13px;
+  background-color: white;
+  color: var(--blue);
+  font-size: 19px;
+  font-weight: 800;
+  box-shadow: 0 2px 5px #19355f09;
+}
+.sender-provider svg { width: 22px; }
+.sender-provider[data-provider=yahoo] { color: #6500ce; }
+.sender-provider[data-provider=zoho] { color: #ce333b; }
+.sender-list .sender-identity h2 { font-size: 15px; letter-spacing: -.018em; line-height: 1.4; }
+.sender-identity h2 a:hover { color: var(--blue); text-decoration: underline; text-underline-offset: 3px; }
+.sender-identity p { margin-top: 3px; font-size: 13px; color: var(--muted); }
+.sender-status { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 12px; color: var(--muted); }
+.sender-status .badge { padding: 3px 9px; }
+.sender-limit { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sender-limit > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 6px; }
+.sender-limit b { color: var(--text); font-size: 15px; }
+.sender-limit progress { margin-top: 7px; height: 6px; }
+.sender-row:not([data-status=active]) progress { opacity: .55; }
+.sender-limit small { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 11.5px; color: #91500a; }
+.sender-usage-label { display: none; }
+.sender-actions { display: flex; justify-content: flex-end; align-items: center; gap: 9px; }
+.sender-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1px solid;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 660;
+  white-space: nowrap;
+}
+.sender-actions .sender-manage { color: #394e6a; border-color: #d9e2ef; background: white; }
+.sender-actions .sender-mailbox { color: var(--blue-dark); border-color: #e1ebff; background: #eef4ff; }
+.sender-actions .sender-manage:hover { border-color: #acc3e9; background: #f6f9ff; }
+.sender-actions .sender-mailbox:hover { color: white; border-color: var(--blue); background: var(--blue); }
+.sender-error { grid-column: 1 / -1; padding: 9px 12px; border-radius: 9px; font-size: 13px; background: #fff6e8; color: #85460c; overflow-wrap: anywhere; }
+
+@container (800px <= width < 965px) {
+  .sender-columns, .sender-row { grid-template-columns: minmax(0, 1.6fr) 127px minmax(141px, 1fr) 193px; }
+  .sender-identity { gap: 10px; }
+  .sender-identity .sender-provider { width: 38px; height: 38px; }
+  .sender-list .sender-identity h2 { font-size: 14px; }
+  .sender-actions .sender-manage:not(:only-child) { padding-inline: 11px; }
+  .sender-manage:not(:only-child) span { display: none; }
+}
+@container (width < 800px) {
+  .sender-columns { display: none; }
+  .sender-row { grid-template-columns: minmax(0, 1fr) auto; padding: 18px; }
+  .sender-status { align-items: flex-end; }
+  .sender-limit { max-width: 330px; }
+  .sender-usage-label { display: inline; }
+}
+@container (width < 560px) {
+  .sender-row { grid-template-columns: minmax(0, 1fr); padding: 18px 16px; gap: 12px; }
+  .sender-identity { gap: 11px; }
+  .sender-provider { width: 38px; height: 38px; }
+  .sender-list .sender-identity h2 { font-size: 14px; }
+  .sender-status { flex-direction: row; align-items: center; gap: 10px; }
+  .sender-limit { max-width: none; }
+  .sender-actions { margin-top: 3px; }
+  .sender-actions a { flex: 1 1 auto; min-height: 42px; padding-inline: 7px; }
+  .sender-row + .sender-row { border-color: #d7e0ef; }
+}
+@media (max-width: 1130px) {
+  .sender-summary { gap: 18px; padding: 20px; font-size: 12px; }
+  .sender-summary p + p { padding-left: 18px; }
+  .sender-summary b { font-size: 23px; }
+}
+@media (max-width: 720px) {
+  .sender-summary {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    padding: 17px;
+    background: linear-gradient(0deg, #eef6ff 42%, transparent 62%),
+      linear-gradient(90deg, #f4f9ff, #eef6ff calc(100% - 154px), transparent calc(100% - 58px)),
+      #eef6ff url("/brand/flight.webp") right top / auto 94px no-repeat;
+  }
+  .sender-summary p:first-child { grid-column: 1 / -1; }
+  .sender-summary p + p { padding-left: 12px; }
+  .sender-summary p:nth-child(2) { padding-left: 0; border: 0; }
+}
