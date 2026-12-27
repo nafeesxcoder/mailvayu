@@ -271,6 +271,10 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.match(page, /<b>0<\/b> of 30 sent today/);
     const ticks = [...page.matchAll(/<input type="radio" name="from-id"( checked="")?\/>\s*<span class="from-id"><span>([^<]+)</g)].map((m) => [m[2], !!m[1]]);
     assert.deepEqual(ticks, [[s.accounts[0].email, true], [s.accounts[1].email, false], [s.accounts[2].email, false]], "one ID: the first with emails left");
+    // An email ID that stopped working stays in the list with its reason, never just disappears.
+    await q("update sending_accounts set status = 'error', last_error = 'SMTP: Google rejected the login.' where id = $1", [s.accountIds[2]]);
+    const after = (await s.b.go("/campaigns/new")).text.replace(/<!-- -->/g, "");
+    assert.match(after, new RegExp(`<li class="is-broken">[\\s\\S]*?${s.accounts[2].email}[\\s\\S]*?Google rejected the login\\.[\\s\\S]*?href="/accounts/${s.accountIds[2]}">Check and fix`));
   });
 
   test("drafts have an Edit button; a finished campaign can be sent again as a new draft", async () => {

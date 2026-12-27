@@ -19,7 +19,7 @@ type Props = {
   status: "draft" | "scheduled";
   scheduledAt?: string | null;
   /** used: emails this ID has sent (or is sending) today, out of its daily limit. */
-  senders: { id: string; email: string; dailyLimit: number; used: number }[];
+  senders: { id: string; email: string; dailyLimit: number; used: number; problem: string | null }[];
   /** fresh: people on the list who have never been emailed, so the next campaign can go to them. */
   lists: { id: string; name: string; size: number; fresh: number }[];
   files?: FileInfo[];
@@ -35,7 +35,7 @@ const num = (n: number) => n.toLocaleString("en-US");
 type Sender = Props["senders"][number];
 const left = (s: Sender) => Math.max(0, s.dailyLimit - s.used);
 /** A campaign goes from one email ID: the first that can still send today. */
-const withRoom = (senders: Sender[]) => { const free = senders.find((s) => left(s) > 0); return free ? [free.id] : []; };
+const withRoom = (senders: Sender[]) => { const free = senders.find((s) => !s.problem && left(s) > 0); return free ? [free.id] : []; };
 
 /**
  * Writing a campaign on one screen, like Gmail's compose: which email IDs it goes from, which list it goes to,
@@ -140,6 +140,15 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
                     {senders.length > 6 && <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find an email ID" aria-label="Find an email ID" />}
                     <p className="fine">Choose one email ID. It sends to the next people on your list who haven’t been emailed yet.</p>
                     <ul>{shownSenders.map((s) => {
+                      if (s.problem) return (
+                        <li key={s.id} className="is-broken">
+                          <label title={s.problem}>
+                            <input type="radio" name="from-id" disabled />
+                            <span className="from-id"><span>{s.email}</span><span className="from-problem">{s.problem}</span></span>
+                            <small><Link className="link" href={`/accounts/${s.id}`}>Check and fix</Link></small>
+                          </label>
+                        </li>
+                      );
                       const full = left(s) === 0;
                       const share = s.dailyLimit ? Math.min(100, Math.round((s.used / s.dailyLimit) * 100)) : 100;
                       return (

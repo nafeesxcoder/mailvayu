@@ -104,3 +104,9 @@
   .from-menu label { grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; }
   .from-menu label small { grid-column: 2; min-width: 0; text-align: left; }
 }
+
+/* An email ID that can't send right now stays in the list with the reason, so it's never just missing. */
+.from-menu .is-broken label { cursor: default; opacity: .9; }
+.from-menu .is-broken label:hover { background: none; }
+.from-problem { overflow: hidden; color: #b42318; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.from-menu .is-broken small a { font-weight: 650; }

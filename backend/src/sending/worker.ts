@@ -172,8 +172,17 @@ async function deliver({ recipient: r, account }: Claimed) {
     });
   } catch (e) {
     const err = e as { code?: string; responseCode?: number; message?: string };
-    const accountProblem = err.code === "EAUTH" || err.code === "ECONNECTION" || err.code === "ETIMEDOUT" || err.code === "ESOCKET" || err.code === "EDNS";
-    if (accountProblem) {
+    // A network hiccup (timeout, dropped connection) says nothing about the email ID itself: rest the ID for
+    // 10 minutes and try this person again later, instead of switching the ID off until someone fixes it.
+    const network = err.code === "ECONNECTION" || err.code === "ETIMEDOUT" || err.code === "ESOCKET" || err.code === "EDNS";
+    if (network) {
+      await refundSlot(account.id);
+      await db.update(sendingAccounts).set({ nextSendAt: sql`now() + interval '10 minutes'` }).where(eq(sendingAccounts.id, account.id));
+      const retry = r.attempts < MAX_ATTEMPTS;
+      await db.update(campaignRecipients).set({ status: retry ? "pending" : "failed", nextAttemptAt: sql`now() + interval '10 minutes'`, lastError: explain("SMTP", account.smtpHost, account.smtpPort, e, account.provider) }).where(eq(campaignRecipients.id, r.id));
+      return;
+    }
+    if (err.code === "EAUTH") {
       // The email ID itself is broken: stop using it, give the slot back and let another ID take this person.
       await db.update(sendingAccounts).set({ status: "error", lastError: explain("SMTP", account.smtpHost, account.smtpPort, e, account.provider), checkedAt: new Date() }).where(eq(sendingAccounts.id, account.id));
       await refundSlot(account.id);

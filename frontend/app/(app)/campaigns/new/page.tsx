@@ -13,7 +13,7 @@ export default async function NewCampaign() {
   const fresh = await notEmailedCounts(user.workspace.id);
   return (
     <Builder id={null} initial={null} status="draft" postalAddress={settings.postalAddress}
-      senders={accounts.filter((a) => a.status === "active").map((a) => ({ id: a.id, email: a.email, dailyLimit: a.todayLimit, used: Number(a.used) }))}
+      senders={accounts.map((a) => ({ id: a.id, email: a.email, dailyLimit: a.todayLimit, used: Number(a.used), problem: a.status === "active" ? null : a.status === "paused" ? "Paused" : a.lastError ?? "Needs attention" }))}
       lists={lists.map((l) => ({ id: l.id, name: l.name, size: l.size, fresh: fresh[l.id] ?? 0 }))} />
   );
 }
