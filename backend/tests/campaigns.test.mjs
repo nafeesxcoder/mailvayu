@@ -56,18 +56,29 @@ async function drain(times = 5) {
 const status = async (id) => (await q("select status from campaigns where id = $1", [id]))[0].status;
 
 describe("campaigns", { concurrency: 1 }, () => {
-  test("sends everyone one email, shared between IDs, within daily limits", async () => {
+  test("each email ID sends to the next people who were never emailed, up to its daily limit", async () => {
     const people = [{ email: "asha@x1.test", first: "Asha" }, "bob@x1.test", "c3@x1.test", "c4@x1.test", "c5@x1.test"];
     const s = await setup({ people, limits: [2, 2] });
-    const id = await launch(s);
+    const [one, two] = s.accountIds;
+    const id = await launch(s, { accountIds: [one] });
     await drain(3);
 
-    const got = people.map((p) => (typeof p === "string" ? p : p.email)).flatMap(to);
-    assert.equal(got.length, 4, "two IDs with a limit of 2 send 4 today");
+    const emails = people.map((p) => (typeof p === "string" ? p : p.email));
+    let got = emails.flatMap(to);
+    assert.deepEqual(got.map((m) => m.to).sort(), ["asha@x1.test", "bob@x1.test"], "the first two on the list, in Contacts order");
+    assert.ok(got.every((m) => m.fromAddress === s.accounts[0].email), "all from the chosen ID");
+    assert.equal(await status(id), "completed", "done once its batch has gone");
+    assert.match(clean(await s.b.go("/campaigns/new")), /3 of 5 not emailed yet/);
+
+    // The next email from another ID goes to the next people; the used-up ID is refused until tomorrow.
+    const next = await launch(s, { accountIds: [two], name: "Next" });
+    await drain(3);
+    got = emails.flatMap(to);
+    assert.equal(got.length, 4);
     assert.equal(new Set(got.map((m) => m.to)).size, 4, "nobody got it twice");
-    assert.deepEqual(Object.values(Object.groupBy(got, (m) => m.fromAddress)).map((g) => g.length), [2, 2], "shared evenly");
-    assert.match(await C.waitingReason(s.ws, id), /reached today’s limit/);
-    assert.match(clean(await s.b.go(`/campaigns/${id}`)), /4 of 5<\/b> handled, 1 still to send/);
+    assert.deepEqual((await q("select email from campaign_recipients where campaign_id = $1 order by email", [next])).map((r) => r.email), ["c3@x1.test", "c4@x1.test"]);
+    const third = await C.saveDraft(s.ws, null, draft(s, { accountIds: [one] }));
+    assert.match((await C.launch(s.ws, third.id, null)).error, /sent all its emails for today/);
 
     const asha = to("asha@x1.test")[0];
     if (asha) {
@@ -82,12 +93,15 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.match(bob.listUnsubscribe, /^<http:\/\/localhost:3103\/api\/unsubscribe\/[0-9a-f-]{36}\.[\w-]+>$/);
     assert.equal(bob.listUnsubscribePost, "List-Unsubscribe=One-Click");
 
-    // The next day each ID can send its full daily limit again, so the last person gets it then.
+    // The next day the ID can send again, and only the last person is left.
     await q("update account_daily set day = day - 1 where account_id = any($1::uuid[])", [s.accountIds]);
+    assert.equal((await C.launch(s.ws, third.id, null)).done, "Campaign is sending.");
     await drain(2);
-    assert.equal(people.map((p) => (typeof p === "string" ? p : p.email)).flatMap(to).length, 5, "the fifth goes out the next day");
-    assert.equal(await status(id), "completed");
-    assert.match((await C.launch(s.ws, id, null)).error, /already scheduled or sent/);
+    assert.equal(emails.flatMap(to).length, 5, "the fifth goes out the next day");
+    assert.deepEqual((await q("select email from campaign_recipients where campaign_id = $1", [third.id])).map((r) => r.email), ["c5@x1.test"]);
+    const fourth = await C.saveDraft(s.ws, null, draft(s, { accountIds: [two] }));
+    assert.match((await C.launch(s.ws, fourth.id, null)).error, /Everyone on this list has already been emailed/);
+    assert.ok((await C.launch(s.ws, id, null)).error, "a sent email can't be sent twice");
     // Sent emails leave the Send emails page, which keeps drafts and what's still going out; the email's own page stays.
     assert.doesNotMatch(clean(await s.b.go("/campaigns")), new RegExp(`/campaigns/${id}"`));
     assert.match(clean(await s.b.go(`/campaigns/${id}`)), /Sent/);
@@ -247,7 +261,7 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.equal(await status(saved.id), "completed");
   });
 
-  test("writing a campaign shows how many emails each ID has sent today, and used-up IDs are not picked", async () => {
+  test("writing a campaign shows how many emails each ID has sent today, and picks one ID that can still send", async () => {
     const s = await setup({ people: ["r1@x13.test"], limits: [50, 40, 30] });
     const today = "(now() at time zone 'Asia/Kolkata')::date";
     await q(`insert into account_daily (account_id, day, sent) values ($1, ${today}, 37), ($2, ${today}, 40)`, [s.accountIds[0], s.accountIds[1]]);
@@ -255,8 +269,8 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.match(page, /<li class="is-used">[\s\S]*?<b>37<\/b> of 50 sent today/);
     assert.match(page, /<li class="is-full">[\s\S]*?All 40 sent today/);
     assert.match(page, /<b>0<\/b> of 30 sent today/);
-    const ticks = [...page.matchAll(/<input type="checkbox"( checked="")?\/>\s*<span class="from-id"><span>([^<]+)</g)].map((m) => [m[2], !!m[1]]);
-    assert.deepEqual(ticks, [[s.accounts[0].email, true], [s.accounts[1].email, false], [s.accounts[2].email, true]]);
+    const ticks = [...page.matchAll(/<input type="radio" name="from-id"( checked="")?\/>\s*<span class="from-id"><span>([^<]+)</g)].map((m) => [m[2], !!m[1]]);
+    assert.deepEqual(ticks, [[s.accounts[0].email, true], [s.accounts[1].email, false], [s.accounts[2].email, false]], "one ID: the first with emails left");
   });
 
   test("drafts have an Edit button; a finished campaign can be sent again as a new draft", async () => {
@@ -314,15 +328,21 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.equal(await status(later.id), "completed");
   });
 
-  test("people keep getting mail from the same email ID", async () => {
+  test("while one ID is still sending, another ID can send to the next people at the same time", async () => {
     const people = ["s1@x7.test", "s2@x7.test", "s3@x7.test", "s4@x7.test", "s5@x7.test", "s6@x7.test"];
-    const s = await setup({ people, limits: [50, 50] });
-    const first = await launch(s);
-    await drain(2);
-    const second = await launch(s, { name: "Follow-up" });
-    await drain(2);
-    const by = async (id) => Object.fromEntries((await q("select email, account_id from campaign_recipients where campaign_id = $1", [id])).map((r) => [r.email, r.account_id]));
-    assert.deepEqual(await by(second), await by(first));
+    const s = await setup({ people, limits: [3, 3] });
+    const first = await launch(s, { accountIds: [s.accountIds[0]] });
+    const second = await launch(s, { accountIds: [s.accountIds[1]], name: "Second" });
+    const who = async (id) => (await q("select email from campaign_recipients where campaign_id = $1 order by email", [id])).map((r) => r.email);
+    assert.deepEqual(await who(first), ["s1@x7.test", "s2@x7.test", "s3@x7.test"]);
+    assert.deepEqual(await who(second), ["s4@x7.test", "s5@x7.test", "s6@x7.test"], "people already queued are never picked again");
+    await drain(4);
+    assert.equal(new Set(people.flatMap(to).map((m) => m.to)).size, 6);
+    assert.equal(people.flatMap(to).length, 6, "nobody got two emails");
+    // Emailed people show in bold on Contacts.
+    const page = clean(await s.b.go("/contacts"));
+    assert.equal((page.match(/<tr class="is-emailed"/g) ?? []).length, 6);
+    assert.match(page, />Emailed</);
   });
 
   test("one workspace can never see or touch another's campaigns", async () => {

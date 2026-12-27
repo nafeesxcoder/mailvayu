@@ -6,6 +6,7 @@ import { PickBar, PickForm } from "@/components/contacts/PickContacts";
 import { Icon } from "@/components/Icon";
 import { Badge, EmptyArt, PageHead } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
+import "./contacts.css";
 
 export const metadata: Metadata = { title: "Contacts" };
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
@@ -53,11 +54,11 @@ export default async function Contacts({ searchParams }: PageProps<"/contacts">)
                   <tbody>{result.rows.map((c) => {
                     const name = [c.firstName, c.lastName].filter(Boolean).join(" ");
                     return (
-                      <tr key={c.id}>
+                      <tr key={c.id} className={c.queued ? "is-emailed" : undefined}>
                         <td className="pick"><input type="checkbox" name="ids" value={c.id} aria-label={`Select ${c.email}`} /></td>
                         <td className="record-name"><Link className="row-link" href={`/contacts/${c.id}`}><strong>{name || c.email}</strong>{name && <small>{c.email}</small>}</Link></td>
                         {withCompany && <td data-label="Company">{c.company || "–"}</td>}
-                        <td data-label="Status"><Badge>{c.suppressed ? reasonLabel(c.suppressed) : "Subscribed"}</Badge></td>
+                        <td data-label="Status"><Badge>{c.suppressed ? reasonLabel(c.suppressed) : c.emailedAt ? "Emailed" : c.queued ? "In the queue" : "Not emailed yet"}</Badge>{c.emailedAt && <small className="emailed-on">{formatDate(c.emailedAt)}</small>}</td>
                         <td data-label="Added">{formatDate(c.createdAt)}</td>
                       </tr>
                     );

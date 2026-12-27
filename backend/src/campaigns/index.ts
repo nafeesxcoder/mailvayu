@@ -12,7 +12,7 @@ import { decrypt } from "../secrets.ts";
 import { canSend, NEEDS_PLAN } from "../billing/index.ts";
 import { checkClick, readToken } from "../sending/links.ts";
 import { renderEmail } from "../sending/render.ts";
-import { startDueCampaigns } from "../sending/worker.ts";
+import { emailedBefore, roomToday, startDueCampaigns } from "../sending/worker.ts";
 
 export type Result = { error?: string; fields?: Record<string, string>; done?: string; id?: string };
 export type { FileInfo } from "../files.ts";
@@ -162,10 +162,14 @@ export async function launchProblems(workspaceId: string, id: string) {
   else {
     const [{ n }] = await db.select({ n: count() }).from(listMembers).innerJoin(contacts, eq(contacts.id, listMembers.contactId))
       .where(and(eq(listMembers.listId, c.listId), sql`not exists (select 1 from suppressions s where s.workspace_id = ${workspaceId} and s.email = ${contacts.email})`));
+    const [{ fresh }] = n ? await db.select({ fresh: count() }).from(listMembers).innerJoin(contacts, eq(contacts.id, listMembers.contactId))
+      .where(and(eq(listMembers.listId, c.listId), sql`not exists (select 1 from suppressions s where s.workspace_id = ${workspaceId} and s.email = ${contacts.email})`, sql`not ${emailedBefore(workspaceId, sql`${contacts.email}`)}`)) : [{ fresh: 0 }];
     if (!n) problems.push("The chosen list has nobody who can be emailed.");
+    else if (!fresh) problems.push("Everyone on this list has already been emailed.");
   }
   const usable = c.accountIds.length ? await db.select({ id: sendingAccounts.id }).from(sendingAccounts).where(and(inArray(sendingAccounts.id, c.accountIds), eq(sendingAccounts.status, "active"))) : [];
   if (!usable.length) problems.push("Choose at least one connected email ID to send from.");
+
   const [ws] = await db.select({ postalAddress: workspaces.postalAddress, status: workspaces.status }).from(workspaces).where(eq(workspaces.id, workspaceId));
   if (!ws.postalAddress.trim()) problems.push("Add your company’s postal address in Settings. The law requires it in every marketing email.");
   if (ws.status === "paused") problems.push("This workspace is paused by MailVayu. Contact support.");
@@ -177,6 +181,10 @@ export async function launchProblems(workspaceId: string, id: string) {
 export async function launch(workspaceId: string, id: string, when: string | null): Promise<Result> {
   const problems = await launchProblems(workspaceId, id);
   if (problems.length) return { error: problems.join(" ") };
+  if (!when) {
+    const [{ room }] = (await db.execute<{ room: number }>(sql`select (${roomToday(id)}) as room`)).rows;
+    if (!Number(room)) return { error: "This email ID has sent all its emails for today. Choose another email ID, or use Send later to send tomorrow." };
+  }
   let at = new Date();
   if (when) {
     at = new Date(when);

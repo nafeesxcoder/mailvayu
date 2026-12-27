@@ -48,6 +48,12 @@ function matching(workspaceId: string, opts: { q?: string; listId?: string }) {
   );
 }
 
+/** When a contact's address was last emailed by a campaign; null for people never emailed. */
+const lastEmailed = (workspaceId: string) =>
+  sql<Date | null>`(select max(r.sent_at) from campaign_recipients r where r.workspace_id = ${workspaceId} and r.email = ${contacts.email} and r.status = 'sent')`.mapWith((v: string | Date | null) => (v ? new Date(v) : null));
+const queuedOrSent = (workspaceId: string) =>
+  sql`exists (select 1 from campaign_recipients r where r.workspace_id = ${workspaceId} and r.email = ${contacts.email} and r.status in ('sent', 'sending', 'pending'))`;
+
 export async function listContacts(workspaceId: string, opts: { q?: string; listId?: string; page?: number }) {
   const page = Math.max(1, Math.floor(opts.page ?? 1));
   const where = matching(workspaceId, opts);
@@ -55,6 +61,7 @@ export async function listContacts(workspaceId: string, opts: { q?: string; list
     db.select({
       id: contacts.id, email: contacts.email, firstName: contacts.firstName, lastName: contacts.lastName, company: contacts.company,
       consentSource: contacts.consentSource, createdAt: contacts.createdAt, suppressed: suppressions.reason,
+      emailedAt: lastEmailed(workspaceId), queued: queuedOrSent(workspaceId).mapWith(Boolean),
     }).from(contacts)
       .leftJoin(suppressions, and(eq(suppressions.workspaceId, contacts.workspaceId), eq(suppressions.email, contacts.email)))
       .where(where).orderBy(desc(contacts.createdAt), asc(contacts.email)).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE),
@@ -80,6 +87,16 @@ export async function getLists(workspaceId: string) {
   return db.select({ id: lists.id, name: lists.name, createdAt: lists.createdAt, size: sql<number>`count(${listMembers.contactId})::int` })
     .from(lists).leftJoin(listMembers, eq(listMembers.listId, lists.id))
     .where(eq(lists.workspaceId, workspaceId)).groupBy(lists.id).orderBy(asc(lists.name));
+}
+
+/** For each list, how many people can still get their first email: never emailed and not suppressed. */
+export async function notEmailedCounts(workspaceId: string): Promise<Record<string, number>> {
+  const rows = await db.select({ listId: listMembers.listId, n: count() }).from(listMembers).innerJoin(contacts, eq(contacts.id, listMembers.contactId))
+    .where(and(eq(listMembers.workspaceId, workspaceId),
+      sql`not exists (select 1 from suppressions s where s.workspace_id = ${workspaceId} and s.email = ${contacts.email})`,
+      sql`not ${queuedOrSent(workspaceId)}`))
+    .groupBy(listMembers.listId);
+  return Object.fromEntries(rows.map((r) => [r.listId, Number(r.n)]));
 }
 
 export async function contactTotals(workspaceId: string) {

@@ -7,7 +7,7 @@
 //   SEND_INTERVAL_SECONDS between emails.
 // - Suppressed addresses are checked again right before sending.
 // - A person keeps getting mail from the same ID they got it from before, when that ID has room.
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, lt, sql, type SQL } from "drizzle-orm";
 import { smtpTransport, explain, canSendThrough, warmupLimit, type Settings } from "../accounts/index.ts";
 import { checkMailServer } from "../accounts/network.ts";
 import { db } from "../db/index.ts";
@@ -24,6 +24,18 @@ const MAX_ATTEMPTS = 5;
 
 const today = sql`(now() at time zone ${TZ()})::date`;
 
+/** True when this address has had, or is about to get, an email from any campaign in the workspace. */
+export const emailedBefore = (workspaceId: string, email: SQL) =>
+  sql`exists (select 1 from campaign_recipients r where r.workspace_id = ${workspaceId} and r.email = ${email} and r.status in ('sent', 'sending', 'pending'))`;
+
+/** How many more emails a campaign's active email IDs can send today. */
+export const roomToday = (campaignId: string) => sql`
+  select coalesce(sum(greatest(0, ${warmupLimit("a")} - coalesce(d.sent, 0))), 0)::int
+  from campaign_accounts ca
+  join sending_accounts a on a.id = ca.account_id and a.status = 'active'
+  left join account_daily d on d.account_id = a.id and d.day = ${today}
+  where ca.campaign_id = ${campaignId}`;
+
 /** Moves due scheduled campaigns to "sending" and queues their recipients, in one transaction each. */
 export async function startDueCampaigns() {
   const due = await db.select({ id: campaigns.id }).from(campaigns)
@@ -33,13 +45,18 @@ export async function startDueCampaigns() {
       const [c] = await tx.update(campaigns).set({ status: "sending", startedAt: new Date() })
         .where(and(eq(campaigns.id, id), eq(campaigns.status, "scheduled"))).returning({ id: campaigns.id, workspaceId: campaigns.workspaceId, listId: campaigns.listId });
       if (!c?.listId) return;
-      // Everyone on the list who isn't suppressed. The unique key skips anyone already queued.
+      // The next people on the list, in the order the Contacts page shows them, who have never been emailed and
+      // aren't suppressed: as many as the campaign's email IDs can still send today. The next campaign picks up
+      // where this one stopped, so each email ID takes its own batch.
       await tx.execute(sql`
         insert into campaign_recipients (workspace_id, campaign_id, contact_id, email, first_name, last_name, company)
         select ${c.workspaceId}, ${c.id}, ct.id, ct.email, ct.first_name, ct.last_name, ct.company
         from list_members m join contacts ct on ct.id = m.contact_id
         where m.list_id = ${c.listId} and m.workspace_id = ${c.workspaceId}
           and not exists (select 1 from suppressions s where s.workspace_id = ${c.workspaceId} and s.email = ct.email)
+          and not ${emailedBefore(c.workspaceId, sql`ct.email`)}
+        order by ct.created_at desc, ct.email
+        limit (${roomToday(c.id)})
         on conflict do nothing`);
     });
   }

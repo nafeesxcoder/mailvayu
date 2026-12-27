@@ -20,7 +20,8 @@ type Props = {
   scheduledAt?: string | null;
   /** used: emails this ID has sent (or is sending) today, out of its daily limit. */
   senders: { id: string; email: string; dailyLimit: number; used: number }[];
-  lists: { id: string; name: string; size: number }[];
+  /** fresh: people on the list who have never been emailed, so the next campaign can go to them. */
+  lists: { id: string; name: string; size: number; fresh: number }[];
   files?: FileInfo[];
   postalAddress: string;
   /** Buttons for the page header, such as a scheduled campaign's "Move back to draft". */
@@ -33,8 +34,8 @@ const size = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))}
 const num = (n: number) => n.toLocaleString("en-US");
 type Sender = Props["senders"][number];
 const left = (s: Sender) => Math.max(0, s.dailyLimit - s.used);
-/** IDs that can still send today; all of them if every one is used up, so the campaign still has senders for tomorrow. */
-const withRoom = (senders: Sender[]) => { const free = senders.filter((s) => left(s) > 0); return (free.length ? free : senders).map((s) => s.id); };
+/** A campaign goes from one email ID: the first that can still send today. */
+const withRoom = (senders: Sender[]) => { const free = senders.find((s) => left(s) > 0); return free ? [free.id] : []; };
 
 /**
  * Writing a campaign on one screen, like Gmail's compose: which email IDs it goes from, which list it goes to,
@@ -71,8 +72,8 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
 
   const list = lists.find((l) => l.id === draft.listId);
   const chosen = senders.filter((s) => draft.accountIds.includes(s.id));
-  const perDay = chosen.reduce((t, s) => t + s.dailyLimit, 0);
-  const days = list && perDay ? Math.ceil(list.size / perDay) : 0;
+  const room = chosen.reduce((t, s) => t + left(s), 0);
+  const batch = list ? Math.min(list.fresh, room) : 0;
   const missing = [!chosen.length && "an email ID to send from", !list && "a list to send to", !draft.subject.trim() && "a subject", !draft.body.trim() && "a message"].filter(Boolean) as string[];
 
   const send = () => {
@@ -90,7 +91,7 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
     return () => clearInterval(tick);
   }, [router]);
 
-  const toggle = (sid: string) => set("accountIds", draft.accountIds.includes(sid) ? draft.accountIds.filter((x) => x !== sid) : [...draft.accountIds, sid]);
+  const pick = (sid: string, menu: HTMLDetailsElement | null) => { set("accountIds", [sid]); if (menu) menu.open = false; };
   const shownSenders = find ? senders.filter((s) => s.email.includes(find.toLowerCase())) : senders;
   const fromLabel = !chosen.length ? "Choose email IDs" : chosen.length === 1 ? chosen[0].email : chosen.length === senders.length ? `All ${chosen.length} email IDs` : `${chosen.length} email IDs`;
 
@@ -137,18 +138,14 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
                   <summary aria-label={`From ${fromLabel}`} title={fromLabel}><span>{fromLabel}</span><Icon name="next" size={16} /></summary>
                   <div className="from-menu">
                     {senders.length > 6 && <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find an email ID" aria-label="Find an email ID" />}
-                    <div className="row">
-                      <button type="button" className="inline-link" onClick={() => set("accountIds", senders.map((s) => s.id))}>Select all</button>
-                      {senders.some((s) => s.used > 0) && <button type="button" className="inline-link" onClick={() => set("accountIds", senders.filter((s) => left(s) > 0).map((s) => s.id))}>Only IDs with emails left today</button>}
-                      <button type="button" className="inline-link" onClick={() => set("accountIds", [])}>Clear</button>
-                    </div>
+                    <p className="fine">Choose one email ID. It sends to the next people on your list who haven’t been emailed yet.</p>
                     <ul>{shownSenders.map((s) => {
                       const full = left(s) === 0;
                       const share = s.dailyLimit ? Math.min(100, Math.round((s.used / s.dailyLimit) * 100)) : 100;
                       return (
                         <li key={s.id} className={full ? "is-full" : s.used > 0 ? "is-used" : undefined}>
                           <label>
-                            <input type="checkbox" checked={draft.accountIds.includes(s.id)} onChange={() => toggle(s.id)} />
+                            <input type="radio" name="from-id" checked={draft.accountIds.length === 1 && draft.accountIds[0] === s.id} onChange={(e) => pick(s.id, e.currentTarget.closest("details"))} />
                             <span className="from-id">
                               <span>{s.email}</span>
                               <span className="from-meter" aria-hidden="true"><span style={{ width: `${share}%` }} /></span>
@@ -167,7 +164,7 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
               {lists.length ? (
                 <div className="to-pick">
                   <select aria-labelledby="campaign-to" value={draft.listId} onChange={(e) => set("listId", e.target.value)}>
-                    {lists.map((l) => <option key={l.id} value={l.id}>{l.name} ({num(l.size)} {l.size === 1 ? "contact" : "contacts"})</option>)}
+                    {lists.map((l) => <option key={l.id} value={l.id}>{l.name} ({num(l.fresh)} of {num(l.size)} not emailed yet)</option>)}
                   </select>
                   <Icon name="next" size={16} />
                 </div>
@@ -212,8 +209,12 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
           <button type="button" className="btn outline composer-save" onClick={save} disabled={pending}>Save draft</button>
         </div>
         {draft.trackOpens && <p className="fine composer-info">Open tracking adds a hidden picture to the email, and Gmail often puts emails with one in the Promotions tab. Leave it off to look like a personal email.</p>}
-        {chosen.length > 0 && list && (
-          <p className="fine composer-info">Goes to {num(list.size)} {list.size === 1 ? "person" : "people"} from {chosen.length === 1 ? "1 email ID" : `${chosen.length} email IDs`}, up to {num(perDay)} emails a day{days > 1 ? `, so about ${days} days` : ""}. Each person gets one email. People who unsubscribed are skipped.</p>
+        {chosen.length > 0 && list && status === "draft" && (
+          <p className="fine composer-info">{
+            !list.fresh ? <>Everyone on {list.name} has already been emailed. Choose another list or import new contacts.</>
+            : !room ? <>{chosen.length === 1 ? chosen[0].email : "These email IDs"} {chosen.length === 1 ? "has" : "have"} sent all {chosen.length === 1 ? "its" : "their"} emails for today. Choose another email ID, or use Send later.</>
+            : <>Goes to the next <b>{num(batch)}</b> {batch === 1 ? "person" : "people"} on {list.name} who haven’t been emailed yet, from {chosen.length === 1 ? chosen[0].email : `${chosen.length} email IDs`}.{list.fresh > batch && <> {num(list.fresh - batch)} will be left for your next email ID.</>} People who unsubscribed are skipped.</>
+          }</p>
         )}
       </section>
     </>
