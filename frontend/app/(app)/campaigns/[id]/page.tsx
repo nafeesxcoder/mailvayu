@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { listAccounts } from "@mailvanta/backend/accounts";
+import { accountsWithUsage } from "@mailvanta/backend/accounts";
 import { campaignProblems, getCampaign, getSettings, waitingReason } from "@mailvanta/backend/campaigns";
 import { getLists } from "@mailvanta/backend/contacts";
 import { AutoRefresh } from "@/components/AutoRefresh";
@@ -32,14 +32,14 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   if (!c) notFound();
 
   if (c.status === "draft" || c.status === "scheduled") {
-    const [accounts, lists, settings] = await Promise.all([listAccounts(ws), getLists(ws), getSettings(ws)]);
+    const [accounts, lists, settings] = await Promise.all([accountsWithUsage(ws), getLists(ws), getSettings(ws)]);
     return (
       <>
         <Done text={done} />
         <Builder id={c.id} status={c.status} scheduledAt={c.scheduledAt?.toISOString() ?? null} postalAddress={settings.postalAddress} files={c.files}
           actions={c.status === "scheduled" && <><Action id={c.id} action="unschedule" label="Move back to draft" /><Action id={c.id} action="cancel" label="Cancel campaign" confirm="Cancel this scheduled campaign? Nobody will get it." /></>}
           initial={{ name: c.name, listId: c.listId ?? "", accountIds: c.accountIds, subject: c.subject, heading: c.heading, body: c.body, buttonText: c.buttonText, buttonUrl: c.buttonUrl, trackOpens: c.trackOpens, trackClicks: c.trackClicks }}
-          senders={accounts.filter((a) => a.status === "active" || c.accountIds.includes(a.id)).map((a) => ({ id: a.id, email: a.email, dailyLimit: a.todayLimit }))}
+          senders={accounts.filter((a) => a.status === "active" || c.accountIds.includes(a.id)).map((a) => ({ id: a.id, email: a.email, dailyLimit: a.todayLimit, used: Number(a.used) }))}
           lists={lists.map((l) => ({ id: l.id, name: l.name, size: l.size }))} />
       </>
     );

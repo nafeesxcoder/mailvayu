@@ -247,6 +247,18 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.equal(await status(saved.id), "completed");
   });
 
+  test("writing a campaign shows how many emails each ID has sent today, and used-up IDs are not picked", async () => {
+    const s = await setup({ people: ["r1@x13.test"], limits: [50, 40, 30] });
+    const today = "(now() at time zone 'Asia/Kolkata')::date";
+    await q(`insert into account_daily (account_id, day, sent) values ($1, ${today}, 37), ($2, ${today}, 40)`, [s.accountIds[0], s.accountIds[1]]);
+    const page = (await s.b.go("/campaigns/new")).text.replace(/<!-- -->/g, "");
+    assert.match(page, /<li class="is-used">[\s\S]*?<b>37<\/b> of 50 sent today/);
+    assert.match(page, /<li class="is-full">[\s\S]*?All 40 sent today/);
+    assert.match(page, /<b>0<\/b> of 30 sent today/);
+    const ticks = [...page.matchAll(/<input type="checkbox"( checked="")?\/>\s*<span class="from-id"><span>([^<]+)</g)].map((m) => [m[2], !!m[1]]);
+    assert.deepEqual(ticks, [[s.accounts[0].email, true], [s.accounts[1].email, false], [s.accounts[2].email, true]]);
+  });
+
   test("drafts have an Edit button; a finished campaign can be sent again as a new draft", async () => {
     const s = await setup({ people: ["r1@x12.test"], limits: [50] });
     const plain = { heading: "", buttonText: "", buttonUrl: "" };

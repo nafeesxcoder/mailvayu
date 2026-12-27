@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { attachCampaignFiles, launchCampaign, removeCampaignFile, saveCampaign, type ActionState } from "@/lib/campaigns/actions";
 import { PageHead } from "./ui";
 import { Icon } from "./Icon";
@@ -18,7 +18,8 @@ type Props = {
   initial: Draft | null;
   status: "draft" | "scheduled";
   scheduledAt?: string | null;
-  senders: { id: string; email: string; dailyLimit: number }[];
+  /** used: emails this ID has sent (or is sending) today, out of its daily limit. */
+  senders: { id: string; email: string; dailyLimit: number; used: number }[];
   lists: { id: string; name: string; size: number }[];
   files?: FileInfo[];
   postalAddress: string;
@@ -30,6 +31,10 @@ const MAX_FILES = 10;
 const MAX_TOTAL = 15 * 1024 * 1024;
 const size = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const num = (n: number) => n.toLocaleString("en-US");
+type Sender = Props["senders"][number];
+const left = (s: Sender) => Math.max(0, s.dailyLimit - s.used);
+/** IDs that can still send today; all of them if every one is used up, so the campaign still has senders for tomorrow. */
+const withRoom = (senders: Sender[]) => { const free = senders.filter((s) => left(s) > 0); return (free.length ? free : senders).map((s) => s.id); };
 
 /**
  * Writing a campaign on one screen, like Gmail's compose: which email IDs it goes from, which list it goes to,
@@ -38,7 +43,7 @@ const num = (n: number) => n.toLocaleString("en-US");
 export function Builder({ id, initial, status, scheduledAt, senders, lists, files: savedFiles = [], postalAddress, actions }: Props) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(initial ?? {
-    name: "", listId: lists[0]?.id ?? "", accountIds: senders.map((s) => s.id), subject: "", heading: "", body: "",
+    name: "", listId: lists[0]?.id ?? "", accountIds: withRoom(senders), subject: "", heading: "", body: "",
     buttonText: "", buttonUrl: "", trackOpens: false, trackClicks: false,
   });
   const [files, setFiles] = useState<FileInfo[]>(savedFiles);
@@ -78,6 +83,12 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
       if (r.done && r.id) { router.push(`/campaigns/${r.id}?done=${encodeURIComponent(r.done)}`); router.refresh(); } else after(r);
     });
   };
+
+  // Today's counts keep moving while emails go out, so the list is refreshed every 20 seconds while it is on screen.
+  useEffect(() => {
+    const tick = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, 20_000);
+    return () => clearInterval(tick);
+  }, [router]);
 
   const toggle = (sid: string) => set("accountIds", draft.accountIds.includes(sid) ? draft.accountIds.filter((x) => x !== sid) : [...draft.accountIds, sid]);
   const shownSenders = find ? senders.filter((s) => s.email.includes(find.toLowerCase())) : senders;
@@ -128,17 +139,25 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
                     {senders.length > 6 && <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find an email ID" aria-label="Find an email ID" />}
                     <div className="row">
                       <button type="button" className="inline-link" onClick={() => set("accountIds", senders.map((s) => s.id))}>Select all</button>
+                      {senders.some((s) => s.used > 0) && <button type="button" className="inline-link" onClick={() => set("accountIds", senders.filter((s) => left(s) > 0).map((s) => s.id))}>Only IDs with emails left today</button>}
                       <button type="button" className="inline-link" onClick={() => set("accountIds", [])}>Clear</button>
                     </div>
-                    <ul>{shownSenders.map((s) => (
-                      <li key={s.id}>
-                        <label>
-                          <input type="checkbox" checked={draft.accountIds.includes(s.id)} onChange={() => toggle(s.id)} />
-                          <span>{s.email}</span>
-                          <small>{num(s.dailyLimit)} a day</small>
-                        </label>
-                      </li>
-                    ))}</ul>
+                    <ul>{shownSenders.map((s) => {
+                      const full = left(s) === 0;
+                      const share = s.dailyLimit ? Math.min(100, Math.round((s.used / s.dailyLimit) * 100)) : 100;
+                      return (
+                        <li key={s.id} className={full ? "is-full" : s.used > 0 ? "is-used" : undefined}>
+                          <label>
+                            <input type="checkbox" checked={draft.accountIds.includes(s.id)} onChange={() => toggle(s.id)} />
+                            <span className="from-id">
+                              <span>{s.email}</span>
+                              <span className="from-meter" aria-hidden="true"><span style={{ width: `${share}%` }} /></span>
+                            </span>
+                            <small>{full ? <>All {num(s.dailyLimit)} sent today</> : <><b>{num(s.used)}</b> of {num(s.dailyLimit)} sent today</>}</small>
+                          </label>
+                        </li>
+                      );
+                    })}</ul>
                   </div>
                 </details>
               ) : <div className="composer-empty">No connected email IDs. <Link className="link" href="/accounts/new">Connect one</Link></div>}

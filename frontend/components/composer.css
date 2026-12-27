@@ -71,6 +71,18 @@
 .from-menu label:hover { background: #f4f7fb; }
 .from-menu label small { white-space: nowrap; font-size: 12px; }
 
+/* Today's sending per email ID: the bar fills as emails go out, and IDs that have sent turn bold. */
+.from-menu label { font-weight: 450; }
+.from-id { display: grid; gap: 5px; min-width: 0; }
+.from-id > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.from-meter { display: block; height: 4px; overflow: hidden; background: #e7edf5; border-radius: 99px; }
+.from-meter span { display: block; height: 100%; background: var(--blue); border-radius: inherit; transition: width .4s ease; }
+.from-menu label small b { font-weight: 750; color: var(--text); }
+.from-menu .is-used label, .from-menu .is-full label { font-weight: 750; color: var(--text); }
+.from-menu .is-full .from-meter span { background: #0f8a5f; }
+.from-menu .is-full label small { color: #0f7a54; font-weight: 650; }
+.from-menu label small { min-width: 9.5em; text-align: right; }
+
 .composer-foot, .composer-schedule { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .composer-foot { padding-top: 16px; border-top: 1px solid var(--line); }
 .composer-foot .btn { padding-inline: 14px; }
@@ -90,5 +102,5 @@
 }
 @container (max-width: 400px) {
   .from-menu label { grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; }
-  .from-menu label small { grid-column: 2; }
+  .from-menu label small { grid-column: 2; min-width: 0; text-align: left; }
 }
