@@ -261,7 +261,7 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.equal(await status(saved.id), "completed");
   });
 
-  test("writing a campaign shows how many emails each ID has sent today, and picks one ID that can still send", async () => {
+  test("writing a campaign shows how many emails each ID has sent today, and nothing is ticked until you choose", async () => {
     const s = await setup({ people: ["r1@x13.test"], limits: [50, 40, 30] });
     const today = "(now() at time zone 'Asia/Kolkata')::date";
     await q(`insert into account_daily (account_id, day, sent) values ($1, ${today}, 37), ($2, ${today}, 40)`, [s.accountIds[0], s.accountIds[1]]);
@@ -269,8 +269,8 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.match(page, /<li class="is-used">[\s\S]*?<b>37<\/b> of 50 sent today/);
     assert.match(page, /<li class="is-full">[\s\S]*?All 40 sent today/);
     assert.match(page, /<b>0<\/b> of 30 sent today/);
-    const ticks = [...page.matchAll(/<input type="radio" name="from-id"( checked="")?\/>\s*<span class="from-id"><span>([^<]+)</g)].map((m) => [m[2], !!m[1]]);
-    assert.deepEqual(ticks, [[s.accounts[0].email, true], [s.accounts[1].email, false], [s.accounts[2].email, false]], "one ID: the first with emails left");
+    const ticks = [...page.matchAll(/<input type="checkbox"( checked="")?\/>\s*<span class="from-id"><span>([^<]+)</g)].map((m) => [m[2], !!m[1]]);
+    assert.deepEqual(ticks, [[s.accounts[0].email, false], [s.accounts[1].email, false], [s.accounts[2].email, false]], "nothing is ticked until you choose");
     // An email ID that stopped working stays in the list with its reason, never just disappears.
     await q("update sending_accounts set status = 'error', last_error = 'SMTP: Google rejected the login.' where id = $1", [s.accountIds[2]]);
     const after = (await s.b.go("/campaigns/new")).text.replace(/<!-- -->/g, "");
@@ -340,13 +340,27 @@ describe("campaigns", { concurrency: 1 }, () => {
     const who = async (id) => (await q("select email from campaign_recipients where campaign_id = $1 order by email", [id])).map((r) => r.email);
     assert.deepEqual(await who(first), ["s1@x7.test", "s2@x7.test", "s3@x7.test"]);
     assert.deepEqual(await who(second), ["s4@x7.test", "s5@x7.test", "s6@x7.test"], "people already queued are never picked again");
+    assert.equal((clean(await s.b.go("/contacts")).match(/>In the queue</g) ?? []).length, 6, "waiting until sent");
     await drain(4);
     assert.equal(new Set(people.flatMap(to).map((m) => m.to)).size, 6);
     assert.equal(people.flatMap(to).length, 6, "nobody got two emails");
-    // Emailed people show in bold on Contacts.
+    // Contacts shows who it went to.
+    assert.equal((clean(await s.b.go("/contacts")).match(/>Sent</g) ?? []).length, 6, "everyone shows Sent");
+  });
+
+  test("emails go top to bottom, in the order of the file, and Contacts shows Sent or Bounced", async () => {
+    const people = ["zed@x10.test", "amy@x10.test", "bounce9@x10.test", "mia@x10.test", "bob@x10.test"];
+    const s = await setup({ people, limits: [3] });
     const page = clean(await s.b.go("/contacts"));
-    assert.equal((page.match(/<tr class="is-emailed"/g) ?? []).length, 6);
-    assert.match(page, />Emailed</);
+    const shown = [...page.matchAll(/<small>([^<]+@x10\.test)<\/small>|<strong>([^<]+@x10\.test)<\/strong>/g)].map((m) => m[1] ?? m[2]);
+    assert.deepEqual(shown, people, "Contacts lists them in file order");
+    const id = await launch(s);
+    await drain(5);
+    const order = (await q("select email from campaign_recipients where campaign_id = $1 order by sent_at nulls last, email", [id])).map((r) => r.email);
+    assert.deepEqual(order.slice(0, 3), ["zed@x10.test", "amy@x10.test", "bounce9@x10.test"], "the first three, top to bottom");
+    const after = clean(await s.b.go("/contacts"));
+    for (const [email, label] of [["zed@x10.test", "Sent"], ["bounce9@x10.test", "Bounced"], ["mia@x10.test", "Not emailed yet"]])
+      assert.match(after, new RegExp(`${email}[\\s\\S]*?<span class="badge[^"]*">${label}</span>`), email);
   });
 
   test("one workspace can never see or touch another's campaigns", async () => {

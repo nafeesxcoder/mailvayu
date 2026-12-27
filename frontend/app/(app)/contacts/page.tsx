@@ -54,11 +54,11 @@ export default async function Contacts({ searchParams }: PageProps<"/contacts">)
                   <tbody>{result.rows.map((c) => {
                     const name = [c.firstName, c.lastName].filter(Boolean).join(" ");
                     return (
-                      <tr key={c.id} className={c.queued ? "is-emailed" : undefined}>
+                      <tr key={c.id}>
                         <td className="pick"><input type="checkbox" name="ids" value={c.id} aria-label={`Select ${c.email}`} /></td>
                         <td className="record-name"><Link className="row-link" href={`/contacts/${c.id}`}><strong>{name || c.email}</strong>{name && <small>{c.email}</small>}</Link></td>
                         {withCompany && <td data-label="Company">{c.company || "–"}</td>}
-                        <td data-label="Status"><Badge>{c.suppressed ? reasonLabel(c.suppressed) : c.emailedAt ? "Emailed" : c.queued ? "In the queue" : "Not emailed yet"}</Badge>{c.emailedAt && <small className="emailed-on">{formatDate(c.emailedAt)}</small>}</td>
+                        <td data-label="Status"><Badge>{c.suppressed ? reasonLabel(c.suppressed) : c.emailedAt ? "Sent" : c.queued ? "In the queue" : "Not emailed yet"}</Badge>{c.emailedAt && <small className="emailed-on">{c.suppressed ? "Bounced" : "Sent"} {formatDate(c.emailedAt)}</small>}</td>
                         <td data-label="Added">{formatDate(c.createdAt)}</td>
                       </tr>
                     );

@@ -34,8 +34,6 @@ const size = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))}
 const num = (n: number) => n.toLocaleString("en-US");
 type Sender = Props["senders"][number];
 const left = (s: Sender) => Math.max(0, s.dailyLimit - s.used);
-/** A campaign goes from one email ID: the first that can still send today. */
-const withRoom = (senders: Sender[]) => { const free = senders.find((s) => !s.problem && left(s) > 0); return free ? [free.id] : []; };
 
 /**
  * Writing a campaign on one screen, like Gmail's compose: which email IDs it goes from, which list it goes to,
@@ -44,7 +42,7 @@ const withRoom = (senders: Sender[]) => { const free = senders.find((s) => !s.pr
 export function Builder({ id, initial, status, scheduledAt, senders, lists, files: savedFiles = [], postalAddress, actions }: Props) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(initial ?? {
-    name: "", listId: lists[0]?.id ?? "", accountIds: withRoom(senders), subject: "", heading: "", body: "",
+    name: "", listId: lists[0]?.id ?? "", accountIds: [], subject: "", heading: "", body: "",
     buttonText: "", buttonUrl: "", trackOpens: false, trackClicks: false,
   });
   const [files, setFiles] = useState<FileInfo[]>(savedFiles);
@@ -91,7 +89,8 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
     return () => clearInterval(tick);
   }, [router]);
 
-  const pick = (sid: string, menu: HTMLDetailsElement | null) => { set("accountIds", [sid]); if (menu) menu.open = false; };
+  const toggle = (sid: string) => set("accountIds", draft.accountIds.includes(sid) ? draft.accountIds.filter((x) => x !== sid) : [...draft.accountIds, sid]);
+  const ready = senders.filter((s) => !s.problem && left(s) > 0);
   const shownSenders = find ? senders.filter((s) => s.email.includes(find.toLowerCase())) : senders;
   const fromLabel = !chosen.length ? "Choose email IDs" : chosen.length === 1 ? chosen[0].email : chosen.length === senders.length ? `All ${chosen.length} email IDs` : `${chosen.length} email IDs`;
 
@@ -138,12 +137,16 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
                   <summary aria-label={`From ${fromLabel}`} title={fromLabel}><span>{fromLabel}</span><Icon name="next" size={16} /></summary>
                   <div className="from-menu">
                     {senders.length > 6 && <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find an email ID" aria-label="Find an email ID" />}
-                    <p className="fine">Choose one email ID. It sends to the next people on your list who haven’t been emailed yet.</p>
+                    <p className="fine">Tick the email IDs to send from. Together they send to the next people on your list who haven’t been emailed yet.</p>
+                    <div className="row">
+                      {ready.length > 1 && <button type="button" className="inline-link" onClick={() => set("accountIds", ready.map((s) => s.id))}>Tick all with emails left</button>}
+                      {draft.accountIds.length > 0 && <button type="button" className="inline-link" onClick={() => set("accountIds", [])}>Clear</button>}
+                    </div>
                     <ul>{shownSenders.map((s) => {
                       if (s.problem) return (
                         <li key={s.id} className="is-broken">
                           <label title={s.problem}>
-                            <input type="radio" name="from-id" disabled />
+                            <input type="checkbox" disabled />
                             <span className="from-id"><span>{s.email}</span><span className="from-problem">{s.problem}</span></span>
                             <small><Link className="link" href={`/accounts/${s.id}`}>Check and fix</Link></small>
                           </label>
@@ -154,7 +157,7 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
                       return (
                         <li key={s.id} className={full ? "is-full" : s.used > 0 ? "is-used" : undefined}>
                           <label>
-                            <input type="radio" name="from-id" checked={draft.accountIds.length === 1 && draft.accountIds[0] === s.id} onChange={(e) => pick(s.id, e.currentTarget.closest("details"))} />
+                            <input type="checkbox" checked={draft.accountIds.includes(s.id)} onChange={() => toggle(s.id)} />
                             <span className="from-id">
                               <span>{s.email}</span>
                               <span className="from-meter" aria-hidden="true"><span style={{ width: `${share}%` }} /></span>

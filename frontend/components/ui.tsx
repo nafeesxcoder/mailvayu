@@ -26,7 +26,7 @@ export function PageHead({ title, text, back, action }: PageHeadProps) {
 const tones: Record<string, string> = {
   Sent: "ok", Opened: "info", Clicked: "violet", Active: "ok", Connected: "ok", Sending: "info", Trial: "info", Scheduled: "violet", "Needs attention": "warn", Paused: "warn",
   Subscribed: "ok", Unsubscribed: "warn", Bounced: "warn", "Marked as spam": "bad", Failed: "bad",
-  Interested: "ok", Admin: "violet", Blocked: "bad", Unconfirmed: "warn", Paying: "ok", "Payment failed": "bad", "Meeting booked": "violet", "Not interested": "", "Not now": "warn", Replied: "ok", "No reply yet": "", Emailed: "ok", "In the queue": "info", "Not emailed yet": "",
+  Interested: "ok", Admin: "violet", Blocked: "bad", Unconfirmed: "warn", Paying: "ok", "Payment failed": "bad", "Meeting booked": "violet", "Not interested": "", "Not now": "warn", Replied: "ok", "No reply yet": "", "In the queue": "info", "Not emailed yet": "",
 };
 export function Badge({ children }: { children: string }) {
   return <span className={`badge ${tones[children] ?? ""}`}>{children}</span>;

@@ -48,9 +48,9 @@ function matching(workspaceId: string, opts: { q?: string; listId?: string }) {
   );
 }
 
-/** When a contact's address was last emailed by a campaign; null for people never emailed. */
+/** When a campaign last sent this address an email, including one that bounced; null when none has gone yet. */
 const lastEmailed = (workspaceId: string) =>
-  sql<Date | null>`(select max(r.sent_at) from campaign_recipients r where r.workspace_id = ${workspaceId} and r.email = ${contacts.email} and r.status = 'sent')`.mapWith((v: string | Date | null) => (v ? new Date(v) : null));
+  sql<Date | null>`(select max(coalesce(r.sent_at, r.bounced_at)) from campaign_recipients r where r.workspace_id = ${workspaceId} and r.email = ${contacts.email} and (r.status = 'sent' or r.bounced_at is not null))`.mapWith((v: string | Date | null) => (v ? new Date(v) : null));
 const queuedOrSent = (workspaceId: string) =>
   sql`exists (select 1 from campaign_recipients r where r.workspace_id = ${workspaceId} and r.email = ${contacts.email} and r.status in ('sent', 'sending', 'pending'))`;
 
@@ -64,7 +64,7 @@ export async function listContacts(workspaceId: string, opts: { q?: string; list
       emailedAt: lastEmailed(workspaceId), queued: queuedOrSent(workspaceId).mapWith(Boolean),
     }).from(contacts)
       .leftJoin(suppressions, and(eq(suppressions.workspaceId, contacts.workspaceId), eq(suppressions.email, contacts.email)))
-      .where(where).orderBy(desc(contacts.createdAt), asc(contacts.email)).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE),
+      .where(where).orderBy(asc(contacts.createdAt), asc(contacts.email)).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE),
     db.select({ total: count() }).from(contacts).where(where),
   ]);
   return { rows, total, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
@@ -243,8 +243,11 @@ async function saveRows(workspaceId: string, good: Row[], to: Destination, repor
     }
     report.listName = target.name;
 
+    // Each row gets its own time, a millisecond apart, so contacts keep the order of the file: the Contacts page
+    // shows them top to bottom in that order, and emails go out in that order too.
+    const start = Date.now();
     for (let i = 0; i < good.length; i += 1000) {
-      const chunk = good.slice(i, i + 1000).map((c) => ({ ...c, workspaceId, consentSource: to.source }));
+      const chunk = good.slice(i, i + 1000).map((c, j) => ({ ...c, workspaceId, consentSource: to.source, createdAt: new Date(start + i + j) }));
       // xmax = 0 means the row was just inserted, not updated.
       const saved = to.updateExisting
         ? await tx.insert(contacts).values(chunk).onConflictDoUpdate({

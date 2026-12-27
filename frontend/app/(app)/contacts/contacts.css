@@ -1,5 +1,1 @@
-/* People who have been emailed (or are queued) stand out in bold, so the next batch is easy to see. */
-.records tbody tr:not(.is-emailed) .record-name strong { font-weight: 500; color: #33445f; }
-.records tbody tr.is-emailed .record-name strong { font-weight: 750; color: var(--text); }
-.records tbody tr.is-emailed .record-name small { font-weight: 600; color: var(--text); }
 .records .emailed-on { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); }

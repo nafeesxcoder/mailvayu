@@ -45,7 +45,7 @@ export async function startDueCampaigns() {
       const [c] = await tx.update(campaigns).set({ status: "sending", startedAt: new Date() })
         .where(and(eq(campaigns.id, id), eq(campaigns.status, "scheduled"))).returning({ id: campaigns.id, workspaceId: campaigns.workspaceId, listId: campaigns.listId });
       if (!c?.listId) return;
-      // The next people on the list, in the order the Contacts page shows them, who have never been emailed and
+      // The next people on the list, top to bottom in the order the Contacts page shows them, who have never been emailed and
       // aren't suppressed: as many as the campaign's email IDs can still send today. The next campaign picks up
       // where this one stopped, so each email ID takes its own batch.
       await tx.execute(sql`
@@ -55,7 +55,7 @@ export async function startDueCampaigns() {
         where m.list_id = ${c.listId} and m.workspace_id = ${c.workspaceId}
           and not exists (select 1 from suppressions s where s.workspace_id = ${c.workspaceId} and s.email = ct.email)
           and not ${emailedBefore(c.workspaceId, sql`ct.email`)}
-        order by ct.created_at desc, ct.email
+        order by ct.created_at, ct.email
         limit (${roomToday(c.id)})
         on conflict do nothing`);
     });
@@ -88,10 +88,12 @@ async function claim(): Promise<Claimed | null | "idle"> {
       select r.id, r.workspace_id, r.campaign_id, r.email, r.first_name, r.last_name, r.company, r.attempts
       from campaign_recipients r
       join campaigns c on c.id = r.campaign_id and c.status = 'sending'
+      left join contacts ct on ct.id = r.contact_id
       join workspaces w on w.id = r.workspace_id and w.status = 'active'
         and (w.billing_status in ('active', 'manual') or (w.billing_status = 'trialing' and (w.trial_ends_at is null or w.trial_ends_at > now() - interval '1 day')))
       where r.status = 'pending' and r.next_attempt_at <= now()
-      order by r.next_attempt_at, r.id
+      -- Top to bottom: the order people have on the Contacts page (and in the file they came from).
+      order by r.next_attempt_at, ct.created_at nulls last, r.email
       limit 25
       for update of r skip locked`);
     if (!candidates.rows.length) return "idle";
