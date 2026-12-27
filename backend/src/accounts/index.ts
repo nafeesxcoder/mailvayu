@@ -160,7 +160,12 @@ export function explain(kind: "SMTP" | "IMAP", host: string, port: number, e: un
   }
   if (/wrong version number|ssl|tls|certificate/i.test(text) || err.code === "ETLS") return `${kind}: couldn’t start a secure connection to ${host}:${port}. Check the security setting (SSL or STARTTLS) matches the port.`;
   if (err.code === "ENOTFOUND" || err.code === "EDNS") return `${kind}: the server ${host} doesn’t exist. Check the spelling.`;
-  return `${kind}: couldn’t connect to ${host}:${port}. Check the server name, port and security setting.`;
+  if (err.code === "ETIMEDOUT" || err.code === "ECONNREFUSED" || err.code === "EHOSTUNREACH" || err.code === "ENETUNREACH" || err.code === "CONNECT_TIMEOUT")
+    return `${kind}: couldn’t connect to ${host}:${port} (${err.code}). Check the server name, port and security setting.`;
+  // Anything else happened after connecting, such as the mail server closing the connection or refusing a command.
+  // Its own words are passed on (they never contain the password), so the real reason is visible.
+  const said = String((e as { responseText?: string }).responseText ?? text).replace(/\s+/g, " ").trim().slice(0, 160);
+  return said ? `${kind}: ${host} stopped the connection: “${said}”. Try again in a few minutes.` : `${kind}: couldn’t connect to ${host}:${port}. Check the server name, port and security setting.`;
 }
 
 /** Logs in to SMTP and, if set, IMAP. Returns a message for the person, or null when both work. Sends nothing. */
