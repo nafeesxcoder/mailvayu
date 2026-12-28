@@ -26,6 +26,10 @@ const MAX_ATTEMPTS = 5;
 const today = sql`(now() at time zone ${TZ()})::date`;
 
 /** True when this address has had, or is about to get, an email from any campaign in the workspace. */
+/** True when this address got, or is about to get, an email from the workspace today: one email a day per person. */
+export const emailedToday = (workspaceId: string, email: SQL) =>
+  sql`exists (select 1 from campaign_recipients r where r.workspace_id = ${workspaceId} and r.email = ${email} and (r.status in ('sending', 'pending') or (r.status = 'sent' and (r.sent_at at time zone ${TZ()})::date = ${today})))`;
+
 export const emailedBefore = (workspaceId: string, email: SQL) =>
   sql`exists (select 1 from campaign_recipients r where r.workspace_id = ${workspaceId} and r.email = ${email} and r.status in ('sent', 'sending', 'pending'))`;
 
@@ -47,15 +51,15 @@ export async function startDueCampaigns() {
         .where(and(eq(campaigns.id, id), eq(campaigns.status, "scheduled"))).returning({ id: campaigns.id, workspaceId: campaigns.workspaceId, listId: campaigns.listId, toText: campaigns.toText });
       if (!c) return;
       if (c.toText.trim()) {
-        // Pasted people, in the order they were pasted (claim() sends by position), skipping anyone emailed before,
-        // unsubscribed or bounced.
+        // Pasted people, in the order they were pasted (claim() sends by position), skipping anyone already emailed
+        // today, unsubscribed or bounced. The next day they can be emailed again.
         await tx.execute(sql`
           insert into campaign_recipients (workspace_id, campaign_id, email, first_name, last_name, company, position)
           select ${c.workspaceId}, ${c.id}, p.email, p."firstName", p."lastName", p.company, p.n
           from jsonb_to_recordset(${JSON.stringify(parsePasted(c.toText).people.slice(0, MAX_PASTE).map((x, n) => ({ ...x, n })))}::jsonb)
             as p(email text, "firstName" text, "lastName" text, company text, n int)
           where not exists (select 1 from suppressions s where s.workspace_id = ${c.workspaceId} and s.email = p.email)
-            and not ${emailedBefore(c.workspaceId, sql`p.email`)}
+            and not ${emailedToday(c.workspaceId, sql`p.email`)}
           order by p.n
           limit (${roomToday(c.id)})
           on conflict do nothing`);

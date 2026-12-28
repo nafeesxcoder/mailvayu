@@ -219,7 +219,7 @@ export function Builder({ id, initial, status, scheduledAt, senders, files: save
         {chosen && count > 0 && !tooMany && status === "draft" && (
           <p className="fine composer-info">{
             !room && !later ? <>{chosen.email} has sent all its emails for today. Choose another email ID, or use Send later.</>
-            : <>Goes to {num(count)} {count === 1 ? "person" : "people"} from {chosen.email}, one by one, top to bottom. Anyone you emailed before, or who unsubscribed or bounced, is skipped.</>
+            : <>Goes to {num(count)} {count === 1 ? "person" : "people"} from {chosen.email}, one by one, top to bottom. Anyone already emailed today, or who unsubscribed or bounced, is skipped.</>
           }</p>
         )}
       </section>

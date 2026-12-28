@@ -12,7 +12,7 @@ import { decrypt } from "../secrets.ts";
 import { canSend, NEEDS_PLAN } from "../billing/index.ts";
 import { checkClick, readToken } from "../sending/links.ts";
 import { renderEmail } from "../sending/render.ts";
-import { emailedBefore, roomToday, startDueCampaigns } from "../sending/worker.ts";
+import { emailedBefore, emailedToday, roomToday, startDueCampaigns } from "../sending/worker.ts";
 import { MAX_PASTE, parsePasted } from "./paste.ts";
 
 export type Result = { error?: string; fields?: Record<string, string>; done?: string; id?: string };
@@ -166,7 +166,7 @@ export async function launchProblems(workspaceId: string, id: string) {
     const { people } = parsePasted(c.toText);
     if (!people.length) problems.push("Paste the email addresses to send to.");
     else if (people.length > MAX_PASTE) problems.push(`You can send to up to ${MAX_PASTE} people at a time. Remove ${people.length - MAX_PASTE} email addresses.`);
-    else if (!(await sendable(workspaceId, people.map((p) => p.email))).length) problems.push("Everyone you pasted has already been emailed, unsubscribed or bounced. Paste the next people.");
+    else if (!(await sendable(workspaceId, people.map((p) => p.email))).length) problems.push("Everyone you pasted has already been emailed today, unsubscribed or bounced. Paste other people, or send to them again tomorrow.");
   } else {
     const [{ n }] = await db.select({ n: count() }).from(listMembers).innerJoin(contacts, eq(contacts.id, listMembers.contactId))
       .where(and(eq(listMembers.listId, c.listId), sql`not exists (select 1 from suppressions s where s.workspace_id = ${workspaceId} and s.email = ${contacts.email})`));
@@ -185,13 +185,13 @@ export async function launchProblems(workspaceId: string, id: string) {
   return problems;
 }
 
-/** Of these addresses, the ones that can get this email: never emailed before, not unsubscribed or bounced. */
+/** Of these addresses, the ones that can get this email: not emailed yet today, not unsubscribed or bounced. */
 async function sendable(workspaceId: string, emails: string[]) {
   if (!emails.length) return [];
   const rows = await db.execute<{ email: string }>(sql`
     select p.email from jsonb_array_elements_text(${JSON.stringify(emails)}::jsonb) as p(email)
     where not exists (select 1 from suppressions s where s.workspace_id = ${workspaceId} and s.email = p.email)
-      and not ${emailedBefore(workspaceId, sql`p.email`)}`);
+      and not ${emailedToday(workspaceId, sql`p.email`)}`);
   return rows.rows.map((r) => r.email);
 }
 
@@ -223,7 +223,7 @@ export async function launch(workspaceId: string, id: string, when: string | nul
     const [{ n }] = await db.select({ n: count() }).from(campaignRecipients).where(eq(campaignRecipients.campaignId, id));
     const [c] = await db.select({ toText: campaigns.toText }).from(campaigns).where(eq(campaigns.id, id));
     const skipped = c.toText.trim() ? parsePasted(c.toText).people.length - n : 0;
-    if (skipped > 0) return { id, done: `Campaign is sending to ${n} ${n === 1 ? "person" : "people"}. ${skipped} ${skipped === 1 ? "was" : "were"} skipped: already emailed, unsubscribed or bounced.` };
+    if (skipped > 0) return { id, done: `Campaign is sending to ${n} ${n === 1 ? "person" : "people"}. ${skipped} ${skipped === 1 ? "was" : "were"} skipped: already emailed today, unsubscribed or bounced.` };
   }
   return { id, done: when ? "Campaign scheduled." : "Campaign is sending." };
 }
