@@ -33,6 +33,11 @@
 }
 .composer-empty a { white-space: nowrap; }
 .composer-fields .composer-message { height: clamp(160px, 26dvh, 300px); line-height: 1.65; }
+/* To: the people pasted from a spreadsheet, and how many there are. Over 100 turns red and Send waits. */
+.composer-fields .composer-to { min-height: 96px; max-height: 260px; font-family: ui-monospace, Consolas, monospace; font-size: .85rem; line-height: 1.5; white-space: pre; overflow: auto; }
+.composer-fields .composer-to.is-over { border-color: #b42318; }
+.to-count { font-size: .85rem; font-weight: 400; color: var(--muted); }
+.to-count.is-over { color: #b42318; font-weight: 600; }
 
 /* The sender menu stays within its field, even with long addresses. */
 .from-pick { position: relative; min-width: 0; }

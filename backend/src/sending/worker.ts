@@ -16,6 +16,7 @@ import { campaignAttachments, type Attachment } from "../files.ts";
 import { decrypt } from "../secrets.ts";
 import { syncDueMailboxes } from "../inbox/index.ts";
 import { renderEmail } from "./render.ts";
+import { MAX_PASTE, parsePasted } from "../campaigns/paste.ts";
 
 const TZ = () => process.env.SEND_TIMEZONE || "Asia/Kolkata";
 const INTERVAL = () => Number(process.env.SEND_INTERVAL_SECONDS ?? 20);
@@ -43,8 +44,24 @@ export async function startDueCampaigns() {
   for (const { id } of due) {
     await db.transaction(async (tx) => {
       const [c] = await tx.update(campaigns).set({ status: "sending", startedAt: new Date() })
-        .where(and(eq(campaigns.id, id), eq(campaigns.status, "scheduled"))).returning({ id: campaigns.id, workspaceId: campaigns.workspaceId, listId: campaigns.listId });
-      if (!c?.listId) return;
+        .where(and(eq(campaigns.id, id), eq(campaigns.status, "scheduled"))).returning({ id: campaigns.id, workspaceId: campaigns.workspaceId, listId: campaigns.listId, toText: campaigns.toText });
+      if (!c) return;
+      if (c.toText.trim()) {
+        // Pasted people, in the order they were pasted (claim() sends by position), skipping anyone emailed before,
+        // unsubscribed or bounced.
+        await tx.execute(sql`
+          insert into campaign_recipients (workspace_id, campaign_id, email, first_name, last_name, company, position)
+          select ${c.workspaceId}, ${c.id}, p.email, p."firstName", p."lastName", p.company, p.n
+          from jsonb_to_recordset(${JSON.stringify(parsePasted(c.toText).people.slice(0, MAX_PASTE).map((x, n) => ({ ...x, n })))}::jsonb)
+            as p(email text, "firstName" text, "lastName" text, company text, n int)
+          where not exists (select 1 from suppressions s where s.workspace_id = ${c.workspaceId} and s.email = p.email)
+            and not ${emailedBefore(c.workspaceId, sql`p.email`)}
+          order by p.n
+          limit (${roomToday(c.id)})
+          on conflict do nothing`);
+        return;
+      }
+      if (!c.listId) return;
       // The next people on the list, top to bottom in the order the Contacts page shows them, who have never been emailed and
       // aren't suppressed: as many as the campaign's email IDs can still send today. The next campaign picks up
       // where this one stopped, so each email ID takes its own batch.
@@ -92,8 +109,8 @@ async function claim(): Promise<Claimed | null | "idle"> {
       join workspaces w on w.id = r.workspace_id and w.status = 'active'
         and (w.billing_status in ('active', 'manual') or (w.billing_status = 'trialing' and (w.trial_ends_at is null or w.trial_ends_at > now() - interval '1 day')))
       where r.status = 'pending' and r.next_attempt_at <= now()
-      -- Top to bottom: the order people have on the Contacts page (and in the file they came from).
-      order by r.next_attempt_at, ct.created_at nulls last, r.email
+      -- Top to bottom: the order people have on the Contacts page (and in the file they came from), or were pasted in.
+      order by r.next_attempt_at, ct.created_at nulls last, r.position, r.email
       limit 25
       for update of r skip locked`);
     if (!candidates.rows.length) return "idle";

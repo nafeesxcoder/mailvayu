@@ -11,6 +11,7 @@
     "./address": "./src/accounts/address.ts",
     "./plans": "./src/plans.ts",
     "./campaigns": "./src/campaigns/index.ts",
+    "./paste": "./src/campaigns/paste.ts",
     "./reports": "./src/reports.ts",
     "./inbox": "./src/inbox/index.ts",
     "./mailbox": "./src/mailbox.ts",

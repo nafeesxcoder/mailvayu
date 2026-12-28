@@ -182,6 +182,8 @@ export const campaigns = pgTable("campaigns", {
   workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   name: text("name").notNull().default(""),
   listId: uuid("list_id").references(() => lists.id, { onDelete: "set null" }),
+  /** The people it goes to, pasted from a spreadsheet (see campaigns/paste.ts). Used instead of a list when not empty. */
+  toText: text("to_text").notNull().default(""),
   subject: text("subject").notNull().default(""),
   heading: text("heading").notNull().default(""),
   body: text("body").notNull().default(""),
@@ -226,6 +228,8 @@ export const campaignRecipients = pgTable("campaign_recipients", {
   lastName: text("last_name").notNull().default(""),
   company: text("company").notNull().default(""),
   accountId: uuid("account_id").references(() => sendingAccounts.id, { onDelete: "set null" }),
+  /** Where the person was in the pasted text, so emails go top to bottom. */
+  position: integer("position").notNull().default(0),
   status: recipientStatus("status").notNull().default("pending"),
   attempts: integer("attempts").notNull().default(0),
   nextAttemptAt: at("next_attempt_at").notNull().defaultNow(),

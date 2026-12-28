@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { MAX_PASTE, parsePasted } from "@mailvanta/backend/paste";
 import { attachCampaignFiles, launchCampaign, removeCampaignFile, saveCampaign, type ActionState } from "@/lib/campaigns/actions";
 import { PageHead } from "./ui";
 import { Icon } from "./Icon";
@@ -9,7 +10,7 @@ import "./composer.css";
 import "./mail/attach.css";
 
 export type Draft = {
-  name: string; listId: string; accountIds: string[]; subject: string; heading: string; body: string;
+  name: string; listId: string; toText: string; accountIds: string[]; subject: string; heading: string; body: string;
   buttonText: string; buttonUrl: string; trackOpens: boolean; trackClicks: boolean;
 };
 type FileInfo = { id: string; filename: string; contentType: string; size: number };
@@ -20,8 +21,6 @@ type Props = {
   scheduledAt?: string | null;
   /** used: emails this ID has sent (or is sending) today, out of its daily limit. */
   senders: { id: string; email: string; dailyLimit: number; used: number; problem: string | null }[];
-  /** fresh: people on the list who have never been emailed, so the next campaign can go to them. */
-  lists: { id: string; name: string; size: number; fresh: number }[];
   files?: FileInfo[];
   postalAddress: string;
   /** Buttons for the page header, such as a scheduled campaign's "Move back to draft". */
@@ -36,13 +35,13 @@ type Sender = Props["senders"][number];
 const left = (s: Sender) => Math.max(0, s.dailyLimit - s.used);
 
 /**
- * Writing a campaign on one screen, like Gmail's compose: which email IDs it goes from, which list it goes to,
- * the subject, the message and attachments. Send now or schedule it.
+ * Writing a campaign on one screen, like Gmail's compose: the one email ID it goes from, the people it goes to
+ * (pasted from a spreadsheet, up to 100), the subject, the message and attachments. Send now or schedule it.
  */
-export function Builder({ id, initial, status, scheduledAt, senders, lists, files: savedFiles = [], postalAddress, actions }: Props) {
+export function Builder({ id, initial, status, scheduledAt, senders, files: savedFiles = [], postalAddress, actions }: Props) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(initial ?? {
-    name: "", listId: lists[0]?.id ?? "", accountIds: [], subject: "", heading: "", body: "",
+    name: "", listId: "", toText: "", accountIds: [], subject: "", heading: "", body: "",
     buttonText: "", buttonUrl: "", trackOpens: false, trackClicks: false,
   });
   const [files, setFiles] = useState<FileInfo[]>(savedFiles);
@@ -68,14 +67,17 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
   };
   const save = () => start(async () => after(await saveCampaign(savedId, content())));
 
-  const list = lists.find((l) => l.id === draft.listId);
-  const chosen = senders.filter((s) => draft.accountIds.includes(s.id));
-  const room = chosen.reduce((t, s) => t + left(s), 0);
-  const batch = list ? Math.min(list.fresh, room) : 0;
-  const missing = [!chosen.length && "an email ID to send from", !list && "a list to send to", !draft.subject.trim() && "a subject", !draft.body.trim() && "a message"].filter(Boolean) as string[];
+  const chosen = senders.find((s) => s.id === draft.accountIds[0]);
+  const room = chosen ? left(chosen) : 0;
+  const pasted = parsePasted(draft.toText);
+  const count = pasted.people.length;
+  const tooMany = count > MAX_PASTE;
+  const missing = [!chosen && "an email ID to send from", !count && "the email addresses to send to", !draft.subject.trim() && "a subject", !draft.body.trim() && "a message"].filter(Boolean) as string[];
 
   const send = () => {
+    if (tooMany) return setResult({ error: `You can send to up to ${MAX_PASTE} people at a time. Remove ${num(count - MAX_PASTE)} email addresses first.` });
     if (missing.length) return setResult({ error: `Add ${missing.join(", ")} first.` });
+    if (!later && count > room) return setResult({ error: `${chosen!.email} can send ${num(room)} more ${room === 1 ? "email" : "emails"} today. Remove ${num(count - room)} email addresses, choose another email ID, or use Send later.` });
     if (later && !when) return setResult({ error: "Choose the date and time to send it." });
     start(async () => {
       const r = await launchCampaign(savedId, content(), later ? new Date(when).toISOString() : null);
@@ -89,10 +91,8 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
     return () => clearInterval(tick);
   }, [router]);
 
-  const toggle = (sid: string) => set("accountIds", draft.accountIds.includes(sid) ? draft.accountIds.filter((x) => x !== sid) : [...draft.accountIds, sid]);
-  const ready = senders.filter((s) => !s.problem && left(s) > 0);
   const shownSenders = find ? senders.filter((s) => s.email.includes(find.toLowerCase())) : senders;
-  const fromLabel = !chosen.length ? "Choose email IDs" : chosen.length === 1 ? chosen[0].email : chosen.length === senders.length ? `All ${chosen.length} email IDs` : `${chosen.length} email IDs`;
+  const fromLabel = chosen ? chosen.email : "Choose an email ID";
 
   const attach = (picked: FileList | null) => {
     const list = Array.from(picked ?? []);
@@ -137,16 +137,12 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
                   <summary aria-label={`From ${fromLabel}`} title={fromLabel}><span>{fromLabel}</span><Icon name="next" size={16} /></summary>
                   <div className="from-menu">
                     {senders.length > 6 && <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find an email ID" aria-label="Find an email ID" />}
-                    <p className="fine">Tick the email IDs to send from. Together they send to the next people on your list who haven’t been emailed yet.</p>
-                    <div className="row">
-                      {ready.length > 1 && <button type="button" className="inline-link" onClick={() => set("accountIds", ready.map((s) => s.id))}>Tick all with emails left</button>}
-                      {draft.accountIds.length > 0 && <button type="button" className="inline-link" onClick={() => set("accountIds", [])}>Clear</button>}
-                    </div>
+                    <p className="fine">Choose one email ID to send from. Send the next batch from the next ID.</p>
                     <ul>{shownSenders.map((s) => {
                       if (s.problem) return (
                         <li key={s.id} className="is-broken">
                           <label title={s.problem}>
-                            <input type="checkbox" disabled />
+                            <input type="radio" disabled />
                             <span className="from-id"><span>{s.email}</span><span className="from-problem">{s.problem}</span></span>
                             <small><Link className="link" href={`/accounts/${s.id}`}>Check and fix</Link></small>
                           </label>
@@ -157,7 +153,7 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
                       return (
                         <li key={s.id} className={full ? "is-full" : s.used > 0 ? "is-used" : undefined}>
                           <label>
-                            <input type="checkbox" checked={draft.accountIds.includes(s.id)} onChange={() => toggle(s.id)} />
+                            <input type="radio" name="from-id" checked={chosen?.id === s.id} onChange={(e) => { set("accountIds", [s.id]); e.currentTarget.closest("details")?.removeAttribute("open"); }} />
                             <span className="from-id">
                               <span>{s.email}</span>
                               <span className="from-meter" aria-hidden="true"><span style={{ width: `${share}%` }} /></span>
@@ -171,18 +167,17 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
                 </details>
               ) : <div className="composer-empty">No connected email IDs. <Link className="link" href="/accounts/new">Connect one</Link></div>}
             </div>
-            <div className="field">
-              <span id="campaign-to">To</span>
-              {lists.length ? (
-                <div className="to-pick">
-                  <select aria-labelledby="campaign-to" value={draft.listId} onChange={(e) => set("listId", e.target.value)}>
-                    {lists.map((l) => <option key={l.id} value={l.id}>{l.name} ({num(l.fresh)} of {num(l.size)} not emailed yet)</option>)}
-                  </select>
-                  <Icon name="next" size={16} />
-                </div>
-              ) : <div className="composer-empty">No contact lists yet. <Link className="link" href="/contacts/import">Import contacts</Link></div>}
-            </div>
           </div>
+          <label>
+            To <span className="fine">(up to {MAX_PASTE} people, pasted from Excel or Google Sheets)</span>
+            <textarea className={`composer-to${tooMany ? " is-over" : ""}`} value={draft.toText} onChange={(e) => set("toText", e.target.value)} rows={4} spellCheck={false}
+              placeholder={"Copy the rows from Excel and paste them here, one person per line:\nEmail\tFirst name\tCompany\nasha@company.com\tAsha\tRao & Sons"} aria-describedby="campaign-to-count" />
+            <span id="campaign-to-count" className={`to-count${tooMany ? " is-over" : ""}`} role={tooMany ? "alert" : "status"}>{
+              tooMany ? <>You pasted <b>{num(count)}</b> email addresses. You can send to up to {MAX_PASTE} at a time. Remove {num(count - MAX_PASTE)} to send.</>
+              : count ? <><b>{num(count)}</b> {count === 1 ? "email address" : "email addresses"}{chosen && !later && count > room && <>. {chosen.email} can send only {num(room)} more today</>}{pasted.repeated > 0 && <>. {num(pasted.repeated)} repeated {pasted.repeated === 1 ? "one was" : "ones were"} left out</>}{pasted.skipped > 0 && <>. {num(pasted.skipped)} {pasted.skipped === 1 ? "line has" : "lines have"} no email address</>}.</>
+              : <>Put the column headings (Email, First name, Company) in the first line to fill in {"{{first_name}}"} and {"{{company}}"}.</>
+            }</span>
+          </label>
           <label>
             Subject
             <input value={draft.subject} onChange={(e) => set("subject", e.target.value)} maxLength={200} placeholder="Enter your email subject" />
@@ -205,7 +200,7 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
 
         <div className="composer-foot">
           {status === "draft" && (
-            <button className="btn" onClick={send} disabled={pending || !senders.length}>
+            <button className="btn" onClick={send} disabled={pending || !senders.length || tooMany}>
               <Icon name={later ? "calendar" : "sent"} size={17} />{pending ? "Working…" : later ? "Schedule" : "Send"}
             </button>
           )}
@@ -221,11 +216,10 @@ export function Builder({ id, initial, status, scheduledAt, senders, lists, file
           <button type="button" className="btn outline composer-save" onClick={save} disabled={pending}>Save draft</button>
         </div>
         {draft.trackOpens && <p className="fine composer-info">Open tracking adds a hidden picture to the email, and Gmail often puts emails with one in the Promotions tab. Leave it off to look like a personal email.</p>}
-        {chosen.length > 0 && list && status === "draft" && (
+        {chosen && count > 0 && !tooMany && status === "draft" && (
           <p className="fine composer-info">{
-            !list.fresh ? <>Everyone on {list.name} has already been emailed. Choose another list or import new contacts.</>
-            : !room ? <>{chosen.length === 1 ? chosen[0].email : "These email IDs"} {chosen.length === 1 ? "has" : "have"} sent all {chosen.length === 1 ? "its" : "their"} emails for today. Choose another email ID, or use Send later.</>
-            : <>Goes to the next <b>{num(batch)}</b> {batch === 1 ? "person" : "people"} on {list.name} who haven’t been emailed yet, from {chosen.length === 1 ? chosen[0].email : `${chosen.length} email IDs`}.{list.fresh > batch && <> {num(list.fresh - batch)} will be left for your next email ID.</>} People who unsubscribed are skipped.</>
+            !room && !later ? <>{chosen.email} has sent all its emails for today. Choose another email ID, or use Send later.</>
+            : <>Goes to {num(count)} {count === 1 ? "person" : "people"} from {chosen.email}, one by one, top to bottom. Anyone you emailed before, or who unsubscribed or bounced, is skipped.</>
           }</p>
         )}
       </section>

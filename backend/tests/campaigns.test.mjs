@@ -68,7 +68,6 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.deepEqual(got.map((m) => m.to).sort(), ["asha@x1.test", "bob@x1.test"], "the first two on the list, in Contacts order");
     assert.ok(got.every((m) => m.fromAddress === s.accounts[0].email), "all from the chosen ID");
     assert.equal(await status(id), "completed", "done once its batch has gone");
-    assert.match(clean(await s.b.go("/campaigns/new")), /3 of 5 not emailed yet/);
 
     // The next email from another ID goes to the next people; the used-up ID is refused until tomorrow.
     const next = await launch(s, { accountIds: [two], name: "Next" });
@@ -144,8 +143,12 @@ describe("campaigns", { concurrency: 1 }, () => {
   test("bounces, temporary failures and broken email IDs", async () => {
     const s = await setup({ people: ["bounce1@x3.test", "tempfail1@x3.test", "ok1@x3.test", "ok2@x3.test"], limits: [50, 50] });
     await q("update sending_accounts set password_enc = $1 where id = $2", [S.encrypt("wrong-password"), s.accountIds[0]]);
-    const id = await launch(s);
+    // The broken ID's own email stops it; the bounces and retries come from an email sent by the working ID.
+    const id = await launch(s, { accountIds: [s.accountIds[1]] });
     await drain(6);
+    const failing = await launch(s, { listId: "", toText: "late@x3.test", accountIds: [s.accountIds[0]], name: "Broken" });
+    await drain(2);
+    assert.equal((await q("select status from campaign_recipients where campaign_id = $1", [failing]))[0].status, "pending", "kept for when the ID is fixed");
 
     const rows = Object.fromEntries((await q("select email, status, attempts, bounced_at, last_error, account_id from campaign_recipients where campaign_id = $1", [id])).map((r) => [r.email, r]));
     assert.equal(rows["bounce1@x3.test"].status, "failed");
@@ -155,7 +158,7 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.match(rows["tempfail1@x3.test"].last_error, /Try again later/);
     for (const ok of ["ok1@x3.test", "ok2@x3.test"]) {
       assert.equal(rows[ok].status, "sent");
-      assert.equal(rows[ok].account_id, s.accountIds[1], "the working ID took over");
+      assert.equal(rows[ok].account_id, s.accountIds[1], "from the chosen ID");
     }
     const [broken] = await q("select status, last_error from sending_accounts where id = $1", [s.accountIds[0]]);
     assert.equal(broken.status, "error");
@@ -261,7 +264,7 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.equal(await status(saved.id), "completed");
   });
 
-  test("writing a campaign shows how many emails each ID has sent today, and nothing is ticked until you choose", async () => {
+  test("writing a campaign shows how many emails each ID has sent today, and no ID is chosen until you choose one", async () => {
     const s = await setup({ people: ["r1@x13.test"], limits: [50, 40, 30] });
     const today = "(now() at time zone 'Asia/Kolkata')::date";
     await q(`insert into account_daily (account_id, day, sent) values ($1, ${today}, 37), ($2, ${today}, 40)`, [s.accountIds[0], s.accountIds[1]]);
@@ -269,8 +272,9 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.match(page, /<li class="is-used">[\s\S]*?<b>37<\/b> of 50 sent today/);
     assert.match(page, /<li class="is-full">[\s\S]*?All 40 sent today/);
     assert.match(page, /<b>0<\/b> of 30 sent today/);
-    const ticks = [...page.matchAll(/<input type="checkbox"( checked="")?\/>\s*<span class="from-id"><span>([^<]+)</g)].map((m) => [m[2], !!m[1]]);
-    assert.deepEqual(ticks, [[s.accounts[0].email, false], [s.accounts[1].email, false], [s.accounts[2].email, false]], "nothing is ticked until you choose");
+    const ticks = [...page.matchAll(/<input type="radio" name="from-id"( checked="")?\/>\s*<span class="from-id"><span>([^<]+)</g)].map((m) => [m[2], !!m[1]]);
+    assert.deepEqual(ticks, [[s.accounts[0].email, false], [s.accounts[1].email, false], [s.accounts[2].email, false]], "one choice at a time, and none made yet");
+    assert.match(page, /<textarea class="composer-to"/, "people are pasted into To");
     // An email ID that stopped working stays in the list with its reason, never just disappears.
     await q("update sending_accounts set status = 'error', last_error = 'SMTP: Google rejected the login.' where id = $1", [s.accountIds[2]]);
     const after = (await s.b.go("/campaigns/new")).text.replace(/<!-- -->/g, "");
@@ -361,6 +365,40 @@ describe("campaigns", { concurrency: 1 }, () => {
     const after = clean(await s.b.go("/contacts"));
     for (const [email, label] of [["zed@x10.test", "Sent"], ["bounce9@x10.test", "Bounced"], ["mia@x10.test", "Not emailed yet"]])
       assert.match(after, new RegExp(`${email}[\\s\\S]*?<span class="badge[^"]*">${label}</span>`), email);
+  });
+
+  test("people pasted from Excel get the email top to bottom, from one email ID, up to 100 at a time", async () => {
+    const s = await setup({ people: ["listed@p0.test"], limits: [50, 50] });
+    const sheet = "Email\tName\tCompany\nzoe@p1.test\tZoe Khan\tKhan Traders\n\nAMY@p1.test\tAmy\t\nnot an email\nzoe@p1.test\tZoe again\tX\n<bob@p1.test>\t\tBob Co";
+    const saved = await C.saveDraft(s.ws, null, draft(s, { listId: "", toText: sheet, accountIds: s.accountIds }));
+    assert.deepEqual((await q("select account_id from campaign_accounts where campaign_id = $1", [saved.id])).map((r) => r.account_id), [s.accountIds[0]], "only one email ID is kept");
+    assert.equal((await C.launch(s.ws, saved.id, null)).done, "Campaign is sending.");
+    await drain(4);
+    const rows = await q("select email, first_name, last_name, company, account_id from campaign_recipients where campaign_id = $1 order by sent_at", [saved.id]);
+    assert.deepEqual(rows.map((r) => [r.email, r.first_name, r.last_name, r.company]), [["zoe@p1.test", "Zoe", "Khan", "Khan Traders"], ["amy@p1.test", "Amy", "", ""], ["bob@p1.test", "", "", "Bob Co"]], "in pasted order, names from the headings, repeats left out");
+    assert.ok(rows.every((r) => r.account_id === s.accountIds[0]));
+    assert.equal(to("zoe@p1.test")[0].subject, "Hello Zoe");
+    assert.match(to("bob@p1.test")[0].text, /for Bob Co\./);
+    assert.deepEqual((await q("select email from contacts where workspace_id = $1", [s.ws])).map((r) => r.email), ["listed@p0.test"], "nothing pasted is saved to Contacts");
+
+    // Pasting them again with one new person: only the new one gets it.
+    const again = await C.saveDraft(s.ws, null, draft(s, { listId: "", toText: "zoe@p1.test\nnew@p1.test", accountIds: [s.accountIds[1]] }));
+    assert.match((await C.launch(s.ws, again.id, null)).done, /sending to 1 person\. 1 was skipped/);
+    await drain(2);
+    assert.equal(to("zoe@p1.test").length, 1, "nobody gets it twice");
+    assert.equal(to("new@p1.test").length, 1);
+    const repeat = await C.saveDraft(s.ws, null, draft(s, { listId: "", toText: "zoe@p1.test", accountIds: [s.accountIds[1]] }));
+    assert.match((await C.launch(s.ws, repeat.id, null)).error, /already been emailed/);
+
+    // More than 100 is refused until some are removed; so is more than the ID can still send today.
+    const many = Array.from({ length: 101 }, (_, i) => `m${i}@p2.test`).join("\n");
+    const big = await C.saveDraft(s.ws, null, draft(s, { listId: "", toText: many, accountIds: [s.accountIds[1]] }));
+    assert.match((await C.launch(s.ws, big.id, null)).error, /up to 100 people at a time\. Remove 1 email addresses/);
+    const sixty = await C.saveDraft(s.ws, null, draft(s, { listId: "", toText: many.split("\n").slice(0, 60).join("\n"), accountIds: [s.accountIds[1]] }));
+    assert.match((await C.launch(s.ws, sixty.id, null)).error, /can send 49 more emails today, and you pasted 60 people\. Remove 11/);
+    assert.equal(to("m0@p2.test").length, 0, "nothing was sent");
+    const none = await C.saveDraft(s.ws, null, draft(s, { listId: "", toText: "", accountIds: [s.accountIds[1]] }));
+    assert.match((await C.launch(s.ws, none.id, null)).error, /Paste the email addresses to send to/);
   });
 
   test("one workspace can never see or touch another's campaigns", async () => {

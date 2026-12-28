@@ -13,6 +13,7 @@ import { canSend, NEEDS_PLAN } from "../billing/index.ts";
 import { checkClick, readToken } from "../sending/links.ts";
 import { renderEmail } from "../sending/render.ts";
 import { emailedBefore, roomToday, startDueCampaigns } from "../sending/worker.ts";
+import { MAX_PASTE, parsePasted } from "./paste.ts";
 
 export type Result = { error?: string; fields?: Record<string, string>; done?: string; id?: string };
 export type { FileInfo } from "../files.ts";
@@ -22,6 +23,8 @@ const ok = (v: unknown): v is string => uuidLike.safeParse(v).success;
 const draftSchema = z.object({
   name: z.string().trim().max(120, "Use 120 characters or fewer").catch(""),
   listId: z.string().catch(""),
+  /** The people to send to, pasted from a spreadsheet. */
+  toText: z.string().max(200_000, "Paste up to 100 people at a time").catch(""),
   accountIds: z.array(z.string()).catch([]),
   subject: z.string().trim().max(200, "Use 200 characters or fewer").catch(""),
   heading: z.string().trim().max(200, "Use 200 characters or fewer").catch(""),
@@ -117,7 +120,8 @@ export async function waitingReason(workspaceId: string, id: string) {
 
 async function ownedIds(workspaceId: string, draft: Draft) {
   const [list] = ok(draft.listId) ? await db.select({ id: lists.id }).from(lists).where(and(eq(lists.workspaceId, workspaceId), eq(lists.id, draft.listId))) : [];
-  const ids = draft.accountIds.filter(ok);
+  // One email ID per email: the next batch goes from the next ID.
+  const ids = draft.accountIds.filter(ok).slice(0, 1);
   const accounts = ids.length ? await db.select({ id: sendingAccounts.id }).from(sendingAccounts).where(and(eq(sendingAccounts.workspaceId, workspaceId), inArray(sendingAccounts.id, ids))) : [];
   return { listId: list?.id ?? null, accountIds: accounts.map((a) => a.id) };
 }
@@ -132,7 +136,7 @@ export async function saveDraft(workspaceId: string, id: string | null, input: u
   if (draft.buttonUrl && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(draft.buttonUrl)) return { fields: { buttonUrl: "Enter a full link starting with https://" } };
   const { listId, accountIds } = await ownedIds(workspaceId, draft);
   // Campaigns are named after their subject unless a name is given.
-  const values = { name: draft.name || nameFromSubject(draft.subject), listId, subject: draft.subject, heading: draft.heading, body: draft.body, buttonText: draft.buttonText, buttonUrl: draft.buttonUrl, trackOpens: draft.trackOpens, trackClicks: draft.trackClicks, updatedAt: new Date() };
+  const values = { name: draft.name || nameFromSubject(draft.subject), listId: draft.toText.trim() ? null : listId, toText: draft.toText, subject: draft.subject, heading: draft.heading, body: draft.body, buttonText: draft.buttonText, buttonUrl: draft.buttonUrl, trackOpens: draft.trackOpens, trackClicks: draft.trackClicks, updatedAt: new Date() };
 
   return db.transaction(async (tx) => {
     let campaignId = id;
@@ -158,8 +162,12 @@ export async function launchProblems(workspaceId: string, id: string) {
   if (!c.subject) problems.push("Write a subject line.");
   if (!c.body.trim()) problems.push("Write the message.");
   if (c.buttonText && !c.buttonUrl) problems.push("Add a link for the button, or remove the button text.");
-  if (!c.listId) problems.push("Choose a list to send to.");
-  else {
+  if (c.toText.trim() || !c.listId) {
+    const { people } = parsePasted(c.toText);
+    if (!people.length) problems.push("Paste the email addresses to send to.");
+    else if (people.length > MAX_PASTE) problems.push(`You can send to up to ${MAX_PASTE} people at a time. Remove ${people.length - MAX_PASTE} email addresses.`);
+    else if (!(await sendable(workspaceId, people.map((p) => p.email))).length) problems.push("Everyone you pasted has already been emailed, unsubscribed or bounced. Paste the next people.");
+  } else {
     const [{ n }] = await db.select({ n: count() }).from(listMembers).innerJoin(contacts, eq(contacts.id, listMembers.contactId))
       .where(and(eq(listMembers.listId, c.listId), sql`not exists (select 1 from suppressions s where s.workspace_id = ${workspaceId} and s.email = ${contacts.email})`));
     const [{ fresh }] = n ? await db.select({ fresh: count() }).from(listMembers).innerJoin(contacts, eq(contacts.id, listMembers.contactId))
@@ -168,13 +176,23 @@ export async function launchProblems(workspaceId: string, id: string) {
     else if (!fresh) problems.push("Everyone on this list has already been emailed.");
   }
   const usable = c.accountIds.length ? await db.select({ id: sendingAccounts.id }).from(sendingAccounts).where(and(inArray(sendingAccounts.id, c.accountIds), eq(sendingAccounts.status, "active"))) : [];
-  if (!usable.length) problems.push("Choose at least one connected email ID to send from.");
+  if (!usable.length) problems.push("Choose a connected email ID to send from.");
 
   const [ws] = await db.select({ postalAddress: workspaces.postalAddress, status: workspaces.status }).from(workspaces).where(eq(workspaces.id, workspaceId));
   if (!ws.postalAddress.trim()) problems.push("Add your company’s postal address in Settings. The law requires it in every marketing email.");
   if (ws.status === "paused") problems.push("This workspace is paused by MailVayu. Contact support.");
   if (!(await canSend(workspaceId))) problems.push(NEEDS_PLAN);
   return problems;
+}
+
+/** Of these addresses, the ones that can get this email: never emailed before, not unsubscribed or bounced. */
+async function sendable(workspaceId: string, emails: string[]) {
+  if (!emails.length) return [];
+  const rows = await db.execute<{ email: string }>(sql`
+    select p.email from jsonb_array_elements_text(${JSON.stringify(emails)}::jsonb) as p(email)
+    where not exists (select 1 from suppressions s where s.workspace_id = ${workspaceId} and s.email = p.email)
+      and not ${emailedBefore(workspaceId, sql`p.email`)}`);
+  return rows.rows.map((r) => r.email);
 }
 
 /** Sends now (when is null) or at a future time. */
@@ -184,6 +202,11 @@ export async function launch(workspaceId: string, id: string, when: string | nul
   if (!when) {
     const [{ room }] = (await db.execute<{ room: number }>(sql`select (${roomToday(id)}) as room`)).rows;
     if (!Number(room)) return { error: "This email ID has sent all its emails for today. Choose another email ID, or use Send later to send tomorrow." };
+    const [c] = await db.select({ toText: campaigns.toText }).from(campaigns).where(eq(campaigns.id, id));
+    if (c.toText.trim()) {
+      const n = (await sendable(workspaceId, parsePasted(c.toText).people.map((p) => p.email))).length;
+      if (n > Number(room)) return { error: `This email ID can send ${Number(room)} more ${Number(room) === 1 ? "email" : "emails"} today, and you pasted ${n} people. Remove ${n - Number(room)}, choose another email ID, or use Send later.` };
+    }
   }
   let at = new Date();
   if (when) {
@@ -196,6 +219,12 @@ export async function launch(workspaceId: string, id: string, when: string | nul
     .where(and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, id), eq(campaigns.status, "draft"))).returning({ id: campaigns.id });
   if (!row) return { error: "This campaign was already scheduled or sent." };
   if (!when) await startDueCampaigns();
+  if (!when) {
+    const [{ n }] = await db.select({ n: count() }).from(campaignRecipients).where(eq(campaignRecipients.campaignId, id));
+    const [c] = await db.select({ toText: campaigns.toText }).from(campaigns).where(eq(campaigns.id, id));
+    const skipped = c.toText.trim() ? parsePasted(c.toText).people.length - n : 0;
+    if (skipped > 0) return { id, done: `Campaign is sending to ${n} ${n === 1 ? "person" : "people"}. ${skipped} ${skipped === 1 ? "was" : "were"} skipped: already emailed, unsubscribed or bounced.` };
+  }
   return { id, done: when ? "Campaign scheduled." : "Campaign is sending." };
 }
 
@@ -230,7 +259,7 @@ export async function copyCampaign(workspaceId: string, id: unknown): Promise<Re
     const [c] = await tx.select().from(campaigns).where(and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, id)));
     if (!c) return { error: "This campaign no longer exists." };
     const [copy] = await tx.insert(campaigns).values({
-      workspaceId, name: nameFromSubject(c.subject), listId: c.listId, subject: c.subject, heading: c.heading, body: c.body,
+      workspaceId, name: nameFromSubject(c.subject), listId: c.listId, toText: c.toText, subject: c.subject, heading: c.heading, body: c.body,
       buttonText: c.buttonText, buttonUrl: c.buttonUrl, trackOpens: c.trackOpens, trackClicks: c.trackClicks,
     }).returning({ id: campaigns.id });
     await tx.execute(sql`
@@ -263,7 +292,8 @@ export async function sendTest(workspaceId: string, id: string, to: unknown): Pr
   if (!account) return { error: "Choose a connected email ID to send the test from." };
   if (!canSendThrough(account.smtpHost)) return { error: "Sending through real mail servers is switched off on this computer, so nothing was sent. Set ALLOW_REAL_EMAIL=true in backend/.env to send for real." };
   if (!(await allow("testSend", workspaceId))) return { error: "You’ve sent a lot of test emails. Wait a while, then try again." };
-  const [sample] = c.listId ? await db.select({ email: contacts.email, firstName: contacts.firstName, lastName: contacts.lastName, company: contacts.company })
+  const pasted = parsePasted(c.toText).people[0];
+  const [sample] = pasted ? [pasted] : c.listId ? await db.select({ email: contacts.email, firstName: contacts.firstName, lastName: contacts.lastName, company: contacts.company })
     .from(listMembers).innerJoin(contacts, eq(contacts.id, listMembers.contactId)).where(eq(listMembers.listId, c.listId)).limit(1) : [];
   const [ws] = await db.select({ postalAddress: workspaces.postalAddress }).from(workspaces).where(eq(workspaces.id, workspaceId));
   const person = { id: "00000000-0000-0000-0000-000000000000", email: sample?.email ?? address.data, firstName: sample?.firstName ?? "", lastName: sample?.lastName ?? "", company: sample?.company ?? "" };
