@@ -403,10 +403,10 @@ function addedText(r: ImportReport, single: string) {
  */
 export async function addContacts(workspaceId: string, form: Form): Promise<Result> {
   const text = typeof form.emails === "string" ? form.emails : "";
-  if (text.length > 1_000_000) return { fields: { emails: `That’s too much at once. Add up to ${MAX_TYPED.toLocaleString("en-US")} addresses, or import a CSV file.` } };
+  if (text.length > 1_000_000) return { fields: { emails: `That’s too much at once. Add up to ${MAX_TYPED.toLocaleString("en-US")} addresses at a time.` } };
   const { found, invalid, repeats } = readAddresses(text);
   if (!found.length && !invalid.length) return { fields: { emails: "Enter at least one email address" } };
-  if (found.length + invalid.length > MAX_TYPED) return { fields: { emails: `Add up to ${MAX_TYPED.toLocaleString("en-US")} addresses at a time, or import a CSV file.` } };
+  if (found.length + invalid.length > MAX_TYPED) return { fields: { emails: `Add up to ${MAX_TYPED.toLocaleString("en-US")} addresses at a time.` } };
   const notValid = invalid.length
     ? `${invalid.length === 1 ? "This isn’t an email address" : "These aren’t email addresses"}: ${invalid.slice(0, 5).join(", ")}${invalid.length > 5 ? ` and ${invalid.length - 5} more` : ""}. Fix ${invalid.length === 1 ? "it" : "them"} and add again.`
     : "";
