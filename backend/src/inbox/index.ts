@@ -191,22 +191,23 @@ export async function syncAccount(account: Account) {
   }
 }
 
-/** Claims up to `limit` email IDs whose inbox wasn't read in the last two minutes and reads them. */
-export async function syncDueMailboxes(limit = 3) {
+/** Claims up to `limit` email IDs whose inbox wasn't read in the last `everyMinutes` minutes and reads them together. */
+export async function syncDueMailboxes(limit = 3, everyMinutes = 2) {
   const due = await db.execute<{ id: string }>(sql`
     update sending_accounts set imap_synced_at = now()
     where id in (
       select id from sending_accounts a
       where a.imap_host is not null and a.status <> 'paused'
-        and (a.imap_synced_at is null or a.imap_synced_at < now() - interval '2 minutes')
+        and (a.imap_synced_at is null or a.imap_synced_at < now() - make_interval(mins => ${everyMinutes}))
         and exists (select 1 from workspaces w where w.id = a.workspace_id and w.status = 'active')
       order by a.imap_synced_at nulls first limit ${limit}
       for update skip locked)
     returning id`);
-  for (const { id } of due.rows) {
+  // Read at the same time: each inbox is a separate server connection, and most of the time is spent waiting on it.
+  await Promise.allSettled(due.rows.map(async ({ id }) => {
     const [account] = await db.select().from(sendingAccounts).where(eq(sendingAccounts.id, id));
     if (account) await syncAccount(account);
-  }
+  }));
   return due.rows.length;
 }
 

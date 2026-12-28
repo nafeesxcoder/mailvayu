@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { MAX_PASTE, parsePasted } from "@mailvanta/backend/paste";
+import { parsePasted } from "@mailvanta/backend/paste";
 import { attachCampaignFiles, launchCampaign, removeCampaignFile, saveCampaign, type ActionState } from "@/lib/campaigns/actions";
 import { PageHead } from "./ui";
 import { Icon } from "./Icon";
@@ -23,6 +23,8 @@ type Props = {
   senders: { id: string; email: string; dailyLimit: number; used: number; problem: string | null }[];
   files?: FileInfo[];
   postalAddress: string;
+  /** The most people one email can go to, set by the MailVayu team. */
+  maxPaste: number;
   /** Buttons for the page header, such as a scheduled campaign's "Move back to draft". */
   actions?: ReactNode;
 };
@@ -38,7 +40,7 @@ const left = (s: Sender) => Math.max(0, s.dailyLimit - s.used);
  * Writing a campaign on one screen, like Gmail's compose: the one email ID it goes from, the people it goes to
  * (pasted from a spreadsheet, up to 100), the subject, the message and attachments. Send now or schedule it.
  */
-export function Builder({ id, initial, status, scheduledAt, senders, files: savedFiles = [], postalAddress, actions }: Props) {
+export function Builder({ id, initial, status, scheduledAt, senders, files: savedFiles = [], postalAddress, maxPaste: MAX_PASTE, actions }: Props) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(initial ?? {
     name: "", listId: "", toText: "", accountIds: [], subject: "", heading: "", body: "",
@@ -169,14 +171,13 @@ export function Builder({ id, initial, status, scheduledAt, senders, files: save
             </div>
           </div>
           <label>
-            To <span className="fine">(up to {MAX_PASTE} people, pasted from Excel or Google Sheets)</span>
+            To
             <textarea className={`composer-to${tooMany ? " is-over" : ""}`} value={draft.toText} onChange={(e) => set("toText", e.target.value)} rows={4} spellCheck={false}
-              placeholder={"Copy the rows from Excel and paste them here, one person per line:\nEmail\tFirst name\tCompany\nasha@company.com\tAsha\tRao & Sons"} aria-describedby="campaign-to-count" />
-            <span id="campaign-to-count" className={`to-count${tooMany ? " is-over" : ""}`} role={tooMany ? "alert" : "status"}>{
+              placeholder={`Type or paste email addresses, up to ${MAX_PASTE}`} aria-describedby="campaign-to-count" />
+            {count > 0 && <span id="campaign-to-count" className={`to-count${tooMany ? " is-over" : ""}`} role={tooMany ? "alert" : "status"}>{
               tooMany ? <>You pasted <b>{num(count)}</b> email addresses. You can send to up to {MAX_PASTE} at a time. Remove {num(count - MAX_PASTE)} to send.</>
-              : count ? <><b>{num(count)}</b> {count === 1 ? "email address" : "email addresses"}{chosen && !later && count > room && <>. {chosen.email} can send only {num(room)} more today</>}{pasted.repeated > 0 && <>. {num(pasted.repeated)} repeated {pasted.repeated === 1 ? "one was" : "ones were"} left out</>}{pasted.skipped > 0 && <>. {num(pasted.skipped)} {pasted.skipped === 1 ? "line has" : "lines have"} no email address</>}.</>
-              : <>Put the column headings (Email, First name, Company) in the first line to fill in {"{{first_name}}"} and {"{{company}}"}.</>
-            }</span>
+              : <><b>{num(count)}</b> {count === 1 ? "email address" : "email addresses"}{chosen && !later && count > room && <>. {chosen.email} can send only {num(room)} more today</>}{pasted.repeated > 0 && <>. {num(pasted.repeated)} repeated {pasted.repeated === 1 ? "one was" : "ones were"} left out</>}{pasted.skipped > 0 && <>. {num(pasted.skipped)} {pasted.skipped === 1 ? "line has" : "lines have"} no email address</>}.</>
+            }</span>}
           </label>
           <label>
             Subject

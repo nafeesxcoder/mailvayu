@@ -13,7 +13,8 @@ import { canSend, NEEDS_PLAN } from "../billing/index.ts";
 import { checkClick, readToken } from "../sending/links.ts";
 import { renderEmail } from "../sending/render.ts";
 import { emailedBefore, emailedToday, roomToday, startDueCampaigns } from "../sending/worker.ts";
-import { MAX_PASTE, parsePasted } from "./paste.ts";
+import { parsePasted } from "./paste.ts";
+import { systemSettings } from "../system.ts";
 
 export type Result = { error?: string; fields?: Record<string, string>; done?: string; id?: string };
 export type { FileInfo } from "../files.ts";
@@ -63,7 +64,7 @@ type CampaignFilter = { status?: CampaignStatus; statuses?: CampaignStatus[]; q?
 
 export async function listCampaigns(workspaceId: string, limit = 100, filter: CampaignFilter = {}) {
   return db.select({
-    id: campaigns.id, name: campaigns.name, status: campaigns.status, listName: lists.name, scheduledAt: campaigns.scheduledAt,
+    id: campaigns.id, name: campaigns.name, status: campaigns.status, listName: lists.name, pasted: sql<boolean>`(${campaigns.toText} <> '')`, scheduledAt: campaigns.scheduledAt,
     startedAt: campaigns.startedAt, completedAt: campaigns.completedAt, updatedAt: campaigns.updatedAt,
     trackOpens: campaigns.trackOpens, trackClicks: campaigns.trackClicks, buttonUrl: campaigns.buttonUrl, ...stats,
   }).from(campaigns)
@@ -164,6 +165,7 @@ export async function launchProblems(workspaceId: string, id: string) {
   if (c.buttonText && !c.buttonUrl) problems.push("Add a link for the button, or remove the button text.");
   if (c.toText.trim() || !c.listId) {
     const { people } = parsePasted(c.toText);
+    const { maxPaste: MAX_PASTE } = await systemSettings();
     if (!people.length) problems.push("Paste the email addresses to send to.");
     else if (people.length > MAX_PASTE) problems.push(`You can send to up to ${MAX_PASTE} people at a time. Remove ${people.length - MAX_PASTE} email addresses.`);
     else if (!(await sendable(workspaceId, people.map((p) => p.email))).length) problems.push("Everyone you pasted has already been emailed today, unsubscribed or bounced. Paste other people, or send to them again tomorrow.");

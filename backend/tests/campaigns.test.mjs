@@ -7,13 +7,14 @@ import { stack } from "./helpers.mjs";
 const SMTP = 1030;
 const t = stack({ name: "mailvanta_test_campaigns", port: 3103, smtpPort: SMTP, webPort: 8030 });
 const { loggedIn } = t;
-let C, W, S;
+let C, W, S, K;
 
 before(async () => {
   Object.assign(process.env, { DATABASE_URL: t.env.DATABASE_URL, APP_URL: t.BASE, SEND_INTERVAL_SECONDS: "0", ALLOW_REAL_EMAIL: "false" });
   C = await import("../src/campaigns/index.ts");
   W = await import("../src/sending/worker.ts");
   S = await import("../src/secrets.ts");
+  K = await import("../src/contacts/index.ts");
 });
 after(async () => { await globalThis.mailvantaPool?.end(); });
 
@@ -29,7 +30,7 @@ async function setup({ people, limits = [50], postal = true }) {
   const [{ workspace_id: ws }] = await q("select workspace_id from members m join users u on u.id = m.user_id where u.email = $1", [u.email]);
   if (postal) assert.match((await u.b.submit("/settings", { name: "Acme", postalAddress: "Acme Pvt Ltd, 12 MG Road, Bengaluru 560001" })).text, /Settings saved/);
   const csv = ["email,first name", ...people.map((p) => (typeof p === "string" ? `${p},` : `${p.email},${p.first}`))].join("\n");
-  await u.b.submit("/contacts/import", { file: new File([csv], "p.csv", { type: "text/csv" }), consentSource: "Existing customer", newList: "Leads" });
+  await K.importContacts(ws, new File([csv], "p.csv", { type: "text/csv" }), { newList: "Leads" });
   const [{ id: listId }] = await q("select id from lists where workspace_id = $1 and name = 'Leads'", [ws]);
   for (const limit of limits) {
     const res = await u.b.submit("/accounts/new", { provider: "custom", inUse: "yes", email: `id${++n}@acme.test`, fromName: "Rahul", password: "pw", dailyLimit: String(limit), smtpHost: "localhost", smtpPort: String(SMTP), smtpSecurity: "none", imapHost: "", imapPort: "", imapSecurity: "ssl" });
@@ -307,6 +308,12 @@ describe("campaigns", { concurrency: 1 }, () => {
     // Another workspace can't copy it.
     const other = await setup({ people: ["z@x12.test"], limits: [] });
     assert.match((await C.copyCampaign(other.ws, sentId)).error, /no longer exists/);
+
+    // A draft can be deleted from the list, after asking.
+    assert.match(list, new RegExp(`value="${draftId}"/><button class="btn outline danger small">Delete</button>`), "drafts have a Delete button");
+    const gone = await s.b.submit("/campaigns", {}, { pick: [`value="${draftId}"`, ">Delete<"] });
+    assert.match(decodeURIComponent(gone.location ?? ""), /Campaign deleted/);
+    assert.equal((await q("select count(*)::int n from campaigns where id = $1", [draftId]))[0].n, 0);
   });
 
   test("pause, resume and cancel", async () => {
@@ -344,27 +351,25 @@ describe("campaigns", { concurrency: 1 }, () => {
     const who = async (id) => (await q("select email from campaign_recipients where campaign_id = $1 order by email", [id])).map((r) => r.email);
     assert.deepEqual(await who(first), ["s1@x7.test", "s2@x7.test", "s3@x7.test"]);
     assert.deepEqual(await who(second), ["s4@x7.test", "s5@x7.test", "s6@x7.test"], "people already queued are never picked again");
-    assert.equal((clean(await s.b.go("/contacts")).match(/>In the queue</g) ?? []).length, 6, "waiting until sent");
+    const statuses = async () => (await q("select status from campaign_recipients where campaign_id = any($1::uuid[])", [[first, second]])).map((r) => r.status);
+    assert.deepEqual(await statuses(), Array(6).fill("pending"), "waiting until sent");
     await drain(4);
     assert.equal(new Set(people.flatMap(to).map((m) => m.to)).size, 6);
     assert.equal(people.flatMap(to).length, 6, "nobody got two emails");
-    // Contacts shows who it went to.
-    assert.equal((clean(await s.b.go("/contacts")).match(/>Sent</g) ?? []).length, 6, "everyone shows Sent");
+    assert.deepEqual(await statuses(), Array(6).fill("sent"), "everyone was sent");
   });
 
-  test("emails go top to bottom, in the order of the file, and Contacts shows Sent or Bounced", async () => {
+  test("emails go top to bottom, in the order of the file", async () => {
     const people = ["zed@x10.test", "amy@x10.test", "bounce9@x10.test", "mia@x10.test", "bob@x10.test"];
     const s = await setup({ people, limits: [3] });
-    const page = clean(await s.b.go("/contacts"));
-    const shown = [...page.matchAll(/<small>([^<]+@x10\.test)<\/small>|<strong>([^<]+@x10\.test)<\/strong>/g)].map((m) => m[1] ?? m[2]);
-    assert.deepEqual(shown, people, "Contacts lists them in file order");
     const id = await launch(s);
     await drain(5);
     const order = (await q("select email from campaign_recipients where campaign_id = $1 order by sent_at nulls last, email", [id])).map((r) => r.email);
     assert.deepEqual(order.slice(0, 3), ["zed@x10.test", "amy@x10.test", "bounce9@x10.test"], "the first three, top to bottom");
-    const after = clean(await s.b.go("/contacts"));
-    for (const [email, label] of [["zed@x10.test", "Sent"], ["bounce9@x10.test", "Bounced"], ["mia@x10.test", "Not emailed yet"]])
-      assert.match(after, new RegExp(`${email}[\\s\\S]*?<span class="badge[^"]*">${label}</span>`), email);
+    const rows = Object.fromEntries((await q("select email, status, bounced_at from campaign_recipients where campaign_id = $1", [id])).map((r) => [r.email, r]));
+    assert.equal(rows["zed@x10.test"].status, "sent");
+    assert.ok(rows["bounce9@x10.test"].bounced_at, "bounced");
+    assert.equal(rows["mia@x10.test"], undefined, "past the ID's limit, so not in this email");
   });
 
   test("people pasted from Excel get the email top to bottom, from one email ID, up to 100 at a time", async () => {
@@ -404,6 +409,50 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.equal(to("m0@p2.test").length, 0, "nothing was sent");
     const none = await C.saveDraft(s.ws, null, draft(s, { listId: "", toText: "", accountIds: [s.accountIds[1]] }));
     assert.match((await C.launch(s.ws, none.id, null)).error, /Paste the email addresses to send to/);
+  });
+
+  test("the admin's System settings: pause all sending, people per email, the gap, and several IDs at once", async () => {
+    const Y = await import("../src/system.ts");
+    const s = await setup({ people: ["listed@sys0.test"], limits: [50, 50, 50] });
+    const base = { ...Y.SYSTEM_DEFAULTS, sendGapSeconds: 0 };
+    try {
+      // Paused: nothing goes out, and it all goes once sending is back on.
+      await Y.saveSystemSettings({ ...base, sendingPaused: true });
+      const paused = await launch(s, { listId: "", toText: "w1@sys.test\nw2@sys.test", accountIds: [s.accountIds[0]] });
+      await drain(2);
+      assert.equal(to("w1@sys.test").length + to("w2@sys.test").length, 0, "nothing sent while paused");
+      await Y.saveSystemSettings(base);
+      await drain(3);
+      assert.equal(to("w1@sys.test").length + to("w2@sys.test").length, 2);
+      assert.equal(await status(paused), "completed");
+
+      // People per email follows the setting.
+      await Y.saveSystemSettings({ ...base, maxPaste: 2 });
+      const three = await C.saveDraft(s.ws, null, draft(s, { listId: "", toText: "a@sys.test\nb@sys.test\nc@sys.test", accountIds: [s.accountIds[1]] }));
+      assert.match((await C.launch(s.ws, three.id, null)).error, /up to 2 people at a time\. Remove 1/);
+
+      // The gap is what each ID waits after an email.
+      await Y.saveSystemSettings({ ...base, sendGapSeconds: 45 });
+      await launch(s, { listId: "", toText: "g1@sys.test", accountIds: [s.accountIds[1]] });
+      await W.tick();
+      const [{ wait }] = await q("select extract(epoch from next_send_at - now())::int as wait from sending_accounts where id = $1", [s.accountIds[1]]);
+      assert.ok(wait > 40 && wait <= 45, `waits about 45 seconds, got ${wait}`);
+
+      // Several IDs send at the same time, each its own people, nobody twice.
+      await Y.saveSystemSettings({ ...base, sendLanes: 3, sendGapSeconds: 30 });
+      await q("update sending_accounts set next_send_at = null where workspace_id = $1", [s.ws]);
+      const ids = [];
+      for (const [i, id] of s.accountIds.entries()) ids.push(await launch(s, { listId: "", toText: [1, 2].map((n) => `p${i}${n}@sys.test`).join("\n"), accountIds: [id] }));
+      assert.equal(await W.sendSome(3, 3), 3, "three emails in one go, one from each ID");
+      const firsts = await q("select account_id from campaign_recipients where campaign_id = any($1::uuid[]) and status = 'sent'", [ids]);
+      assert.equal(new Set(firsts.map((r) => r.account_id)).size, 3, "each from a different ID");
+      await q("update sending_accounts set next_send_at = null where workspace_id = $1", [s.ws]);
+      await drain(1);
+      assert.equal((await q("select count(*)::int n from campaign_recipients where campaign_id = any($1::uuid[]) and status = 'sent'", [ids]))[0].n, 6);
+    } finally {
+      await q("delete from app_settings");
+      await Y.systemSettings({ fresh: true });
+    }
   });
 
   test("one workspace can never see or touch another's campaigns", async () => {

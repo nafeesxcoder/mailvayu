@@ -1,4 +1,4 @@
-# MailVayu on one server: database, migrations, web app and sending worker.
+# MailVayu on one server: database, a connection pooler, migrations, web app and sending worker.
 #   1. Copy backend/.env.example to backend/.env and fill it in (APP_URL, secrets, SMTP, Razorpay, OAuth).
 #   2. docker compose up -d
 #   3. Put HTTPS in front of port 3000 (Caddy, Nginx or your host's load balancer).
@@ -13,6 +13,27 @@ services:
     volumes: [db:/var/lib/postgresql]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U mailvanta"], interval: 5s, retries: 20 }
 
+  # PgBouncer shares a few real database connections among every web and worker process, so more workers can run
+  # (docker compose up -d --scale worker=N) without going over PostgreSQL's 100 connections. Transaction pooling:
+  # a connection is lent for one query or transaction at a time. Migrations still go straight to the database.
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.2-p0
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: mailvanta
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: mailvanta
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      # Up to 2,000 connections from the app, sharing 40 to the database (it allows 100).
+      MAX_CLIENT_CONN: "2000"
+      DEFAULT_POOL_SIZE: "40"
+      ADMIN_USERS: mailvanta
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U mailvanta -d mailvanta"], interval: 5s, retries: 20 }
+    depends_on: { db: { condition: service_healthy } }
+
   migrate:
     build: .
     command: ["node", "backend/scripts/migrate.mjs"]
@@ -24,18 +45,18 @@ services:
     build: .
     restart: unless-stopped
     env_file: backend/.env
-    environment: { DATABASE_URL: "postgresql://mailvanta:${POSTGRES_PASSWORD}@db:5432/mailvanta" }
+    environment: { DATABASE_URL: "postgresql://mailvanta:${POSTGRES_PASSWORD}@pgbouncer:5432/mailvanta" }
     # Only reachable from this server; Caddy/Nginx serves HTTPS in front. WEB_PORT changes the host side if 3000 is taken.
     ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
-    depends_on: { migrate: { condition: service_completed_successfully } }
+    depends_on: { migrate: { condition: service_completed_successfully }, pgbouncer: { condition: service_started } }
 
   worker:
     build: .
     restart: unless-stopped
     command: ["node", "backend/scripts/worker.mjs"]
     env_file: backend/.env
-    environment: { DATABASE_URL: "postgresql://mailvanta:${POSTGRES_PASSWORD}@db:5432/mailvanta" }
-    depends_on: { migrate: { condition: service_completed_successfully } }
+    environment: { DATABASE_URL: "postgresql://mailvanta:${POSTGRES_PASSWORD}@pgbouncer:5432/mailvanta" }
+    depends_on: { migrate: { condition: service_completed_successfully }, pgbouncer: { condition: service_started } }
 
 volumes:
   db:

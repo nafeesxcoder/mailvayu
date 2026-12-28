@@ -11,13 +11,14 @@ const { ImapFlow } = require("imapflow");
 
 const SMTP = 1031;
 const t = stack({ name: "mailvanta_test_inbox", port: 3104, smtpPort: SMTP, webPort: 8031 });
-let C, W, I;
+let C, W, I, K;
 
 before(async () => {
   Object.assign(process.env, { DATABASE_URL: t.env.DATABASE_URL, APP_URL: t.BASE, SEND_INTERVAL_SECONDS: "0", ALLOW_REAL_EMAIL: "false" });
   C = await import("../src/campaigns/index.ts");
   W = await import("../src/sending/worker.ts");
   I = await import("../src/inbox/index.ts");
+  K = await import("../src/contacts/index.ts");
 });
 // Test mail servers are closed at the end even when a test fails half way, so the run can finish.
 const servers = new Set();
@@ -47,7 +48,7 @@ async function setup(people) {
   const [{ workspace_id: ws }] = await q("select workspace_id from members m join users u on u.id = m.user_id where u.email = $1", [u.email]);
   await u.b.submit("/settings", { name: "Acme", postalAddress: "Acme Pvt Ltd, 12 MG Road, Bengaluru 560001" });
   const csv = ["email,first name", ...people.map(([e, f]) => `${e},${f}`)].join("\n");
-  await u.b.submit("/contacts/import", { file: new File([csv], "p.csv", { type: "text/csv" }), consentSource: "Existing customer", newList: "Leads" });
+  await K.importContacts(ws, new File([csv], "p.csv", { type: "text/csv" }), { newList: "Leads" });
   const [{ id: listId }] = await q("select id from lists where workspace_id = $1", [ws]);
   const email = `sales${++n}@acme.test`;
   const box = await mailbox(email);

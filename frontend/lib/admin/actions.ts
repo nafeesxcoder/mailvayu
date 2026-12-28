@@ -79,3 +79,11 @@ export async function deleteWs(form: FormData) {
     return r;
   });
 }
+
+/* System */
+export async function saveSystem(form: FormData) {
+  const input = Object.fromEntries([...form.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("$") && k !== "back"));
+  await act(form, (v) => admin.updateSystem(v, input));
+}
+export async function pauseSending(form: FormData) { await act(form, (v) => admin.pauseAllSending(v, form.get("paused") === "true")); }
+export async function cleanUpNow(form: FormData) { await act(form, (v) => admin.cleanUpNow(v)); }

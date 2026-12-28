@@ -73,7 +73,7 @@ export default async function Mailbox({ params, searchParams }: PageProps<"/mail
 
         <Done text={sp.done} />
         {typeof sp.problem === "string" && <p className="notice bad" role="alert">{sp.problem}</p>}
-        {data.error && <p className="notice bad" role="alert">{data.error}</p>}
+        {data.error && <div className="notice bad mail-problem" role="alert"><p>{data.error}</p><Link className="btn outline small" href={`/accounts/${id}`}>Fix this email ID</Link></div>}
 
         {view && !data.error && (data.messages.length ? (
           <form action={mailAct} className="mail-list">

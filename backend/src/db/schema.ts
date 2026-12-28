@@ -203,7 +203,7 @@ export const campaigns = pgTable("campaigns", {
 export const campaignAccounts = pgTable("campaign_accounts", {
   campaignId: uuid("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   accountId: uuid("account_id").notNull().references(() => sendingAccounts.id, { onDelete: "cascade" }),
-}, (t) => [primaryKey({ columns: [t.campaignId, t.accountId] })]);
+}, (t) => [primaryKey({ columns: [t.campaignId, t.accountId] }), index("campaign_accounts_account_idx").on(t.accountId)]);
 
 /** Files sent with every email of a campaign, like Gmail attachments. Kept in the database so backups include them. */
 export const campaignFiles = pgTable("campaign_files", {
@@ -245,8 +245,14 @@ export const campaignRecipients = pgTable("campaign_recipients", {
   unique("campaign_recipients_once").on(t.campaignId, t.email),
   index("campaign_recipients_due_idx").on(t.status, t.nextAttemptAt),
   index("campaign_recipients_campaign_idx").on(t.campaignId, t.status),
+  // The worker's queue: each campaign's next person waiting, in order.
+  index("campaign_recipients_queue_idx").on(t.campaignId, t.nextAttemptAt, t.position).where(sql`${t.status} = 'pending'`),
   index("campaign_recipients_message_idx").on(t.messageId),
   index("campaign_recipients_email_idx").on(t.workspaceId, t.email),
+  // The admin System page's "sent in the last hour / today".
+  index("campaign_recipients_sent_idx").on(t.sentAt),
+  // Each workspace's last 30 days, for the admin's workspace list and bounce flags.
+  index("campaign_recipients_ws_sent_idx").on(t.workspaceId, t.sentAt),
 ]);
 
 /** How many emails each ID has sent on each day, counted in SEND_TIMEZONE. */
@@ -264,7 +270,7 @@ export const events = pgTable("events", {
   type: eventType("type").notNull(),
   url: text("url"),
   createdAt: createdAt(),
-}, (t) => [index("events_campaign_idx").on(t.campaignId, t.type), index("events_workspace_idx").on(t.workspaceId, t.createdAt)]);
+}, (t) => [index("events_campaign_idx").on(t.campaignId, t.type), index("events_workspace_idx").on(t.workspaceId, t.createdAt), index("events_created_idx").on(t.createdAt)]);
 
 /* Inbox: mail read from each email ID over IMAP */
 
@@ -300,6 +306,8 @@ export const inboxMessages = pgTable("inbox_messages", {
   unique("inbox_messages_uid").on(t.accountId, t.folder, t.uid),
   index("inbox_messages_list_idx").on(t.workspaceId, t.sentAt),
   index("inbox_messages_thread_idx").on(t.accountId, t.counterpart, t.sentAt),
+  // For deleting mail past the admin's keep time.
+  index("inbox_messages_sent_idx").on(t.sentAt),
 ]);
 
 /** Where IMAP sync got to in each folder. A new UIDVALIDITY means the folder was rebuilt and is read again. */
@@ -391,6 +399,13 @@ export const billingEvents = pgTable("billing_events", {
 });
 
 /** Small facts about running services, e.g. when the sending worker last ran. */
+/** Platform settings an admin changes, one row per area: "system" holds the values in system.ts. */
+export const appSettings = pgTable("app_settings", {
+  id: text("id").primaryKey(),
+  value: jsonb("value").notNull(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+});
+
 export const heartbeats = pgTable("heartbeats", {
   name: text("name").primaryKey(),
   at: at("at").notNull().defaultNow(),

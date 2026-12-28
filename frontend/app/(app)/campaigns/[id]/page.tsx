@@ -8,6 +8,7 @@ import { Builder } from "@/components/Builder";
 import { Done } from "@/components/contacts/ContactsNav";
 import { ConfirmButton } from "@/components/contacts/forms";
 import { Badge, num, PageHead, pct, Stats } from "@/components/ui";
+import { systemSettings } from "@mailvanta/backend/system";
 import { requireUser } from "@/lib/auth/session";
 import { changeCampaign, copyCampaign, deleteCampaign } from "@/lib/campaigns/actions";
 import { campaignStatusLabel } from "@/lib/campaigns/format";
@@ -35,7 +36,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
     return (
       <>
         <Done text={done} />
-        <Builder id={c.id} status={c.status} scheduledAt={c.scheduledAt?.toISOString() ?? null} postalAddress={settings.postalAddress} files={c.files}
+        <Builder id={c.id} status={c.status} scheduledAt={c.scheduledAt?.toISOString() ?? null} postalAddress={settings.postalAddress} maxPaste={(await systemSettings()).maxPaste} files={c.files}
           actions={c.status === "scheduled" && <><Action id={c.id} action="unschedule" label="Move back to draft" /><Action id={c.id} action="cancel" label="Cancel campaign" confirm="Cancel this scheduled campaign? Nobody will get it." /></>}
           initial={{ name: c.name, listId: c.listId ?? "", toText: c.toText, accountIds: c.accountIds.slice(0, 1), subject: c.subject, heading: c.heading, body: c.body, buttonText: c.buttonText, buttonUrl: c.buttonUrl, trackOpens: c.trackOpens, trackClicks: c.trackClicks }}
           senders={accounts.map((a) => ({ id: a.id, email: a.email, dailyLimit: a.todayLimit, used: Number(a.used), problem: a.status === "active" ? null : a.status === "paused" ? "Paused" : a.lastError ?? "Needs attention" }))} />

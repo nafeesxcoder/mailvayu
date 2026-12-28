@@ -27,7 +27,6 @@ function Setup({ accounts, address, audience, manager }: SetupProps) {
   const connected = accounts.some((a) => a.status === "active");
   const steps = [
     { done: connected, label: connected ? "Email connected" : accounts.length ? "Review email accounts" : "Connect an email", href: accounts.length ? "/accounts" : "/accounts/new" },
-    { done: audience, label: audience ? "Contact list ready" : "Add contacts", href: audience ? "/contacts/lists" : "/contacts" },
     { done: address, label: address ? "Address added" : manager ? "Add postal address" : "Ask an admin to add an address", href: !manager && !address ? "/team" : "/settings" },
   ];
   const completed = steps.filter((s) => s.done).length;
@@ -81,7 +80,7 @@ function SendingAccounts(props: SetupProps) {
   const active = props.accounts.filter((a) => a.status === "active");
   const limit = active.reduce((sum, a) => sum + a.todayLimit, 0);
   const used = active.reduce((sum, a) => sum + a.used, 0);
-  const ready = active.length > 0 && props.address && props.audience;
+  const ready = active.length > 0 && props.address;
   return (
     <section className="panel daily-accounts">
       <div className="daily-limit">
@@ -126,7 +125,6 @@ export default async function Dashboard({ searchParams }: PageProps<"/dashboard"
       <header className="dashboard-title">
         <h1>Dashboard</h1>
         <div className="row">
-          {audience && <Link className="btn outline" href="/contacts/import"><Icon name="upload" size={17} />Import contacts</Link>}
           <Link className="btn" href="/campaigns/new"><Icon name="plus" size={18} />Write new email</Link>
         </div>
       </header>

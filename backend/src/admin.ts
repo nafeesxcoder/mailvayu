@@ -7,6 +7,7 @@ import { adminNotes, auditLog, campaignRecipients, campaigns, contactMessages, e
 import { sendResetCode } from "./auth/index.ts";
 import { PLANS, SALE_PLAN_IDS, type PlanId } from "./plans.ts";
 import { config as billingConfig, subscriptionStatus } from "./billing/index.ts";
+import { cleanUp, saveSystemSettings, setSendingPaused, systemHealth, systemSettings } from "./system.ts";
 
 export type Viewer = { id: string; email: string; isPlatformAdmin: boolean };
 export type Result = { error?: string; done?: string };
@@ -39,8 +40,9 @@ export async function overview(viewer: Viewer) {
       bounced: sql<number>`(count(*) filter (where ${campaignRecipients.sentAt} > ${month} and ${campaignRecipients.bouncedAt} is not null))::int`,
       unsubscribed: sql<number>`(count(*) filter (where ${campaignRecipients.sentAt} > ${month} and ${campaignRecipients.unsubscribedAt} is not null))::int`,
       replied: sql<number>`(count(*) filter (where ${campaignRecipients.sentAt} > ${month} and ${campaignRecipients.repliedAt} is not null))::int`,
-    }).from(campaignRecipients).where(isNotNull(campaignRecipients.sentAt)),
-    db.select({ pending: sql<number>`(count(*) filter (where ${campaignRecipients.status} = 'pending'))::int` }).from(campaignRecipients),
+    // Only the last 30 days are read, through the sent_at index, so this stays quick with millions of emails.
+    }).from(campaignRecipients).where(sql`${campaignRecipients.sentAt} > ${month}`),
+    db.select({ pending: count() }).from(campaignRecipients).where(eq(campaignRecipients.status, "pending")),
     db.select({ status: sendingAccounts.status, n: count() }).from(sendingAccounts).groupBy(sendingAccounts.status),
     db.select({ at: heartbeats.at }).from(heartbeats).where(eq(heartbeats.name, "worker")),
     db.select({ sending: sql<number>`(count(*) filter (where ${campaigns.status} = 'sending'))::int`, scheduled: sql<number>`(count(*) filter (where ${campaigns.status} = 'scheduled'))::int` }).from(campaigns),
@@ -282,6 +284,39 @@ export async function deletePromoCode(viewer: Viewer, code: unknown): Promise<Re
   if (!row) return { error: "No such promo code." };
   await audit(viewer, "delete promo code", "promo", c.data, c.data);
   return { done: `${c.data} is deleted.` };
+}
+
+/* ---------- system ---------- */
+
+/** The admin System page: settings that run the platform, and how it's doing right now. */
+export async function systemPage(viewer: Viewer) {
+  guard(viewer);
+  const [settings, health] = await Promise.all([systemSettings({ fresh: true }), systemHealth()]);
+  return { settings, health };
+}
+
+export async function updateSystem(viewer: Viewer, input: Record<string, unknown>): Promise<Result> {
+  guard(viewer);
+  const r = await saveSystemSettings(input);
+  if (r.changed?.length) await audit(viewer, "change system settings", "system", "system", r.changed.join("; "));
+  return { error: r.error, done: r.done };
+}
+
+/** The big switch: stops or restarts every email going out on the platform. */
+export async function pauseAllSending(viewer: Viewer, paused: boolean): Promise<Result> {
+  guard(viewer);
+  const r = await setSendingPaused(paused);
+  if (r.error) return { error: r.error };
+  await audit(viewer, paused ? "pause all sending" : "resume all sending", "system", "system");
+  return { done: paused ? "All sending is paused. Queued emails wait until you resume." : "Sending resumed." };
+}
+
+export async function cleanUpNow(viewer: Viewer): Promise<Result> {
+  guard(viewer);
+  const n = await cleanUp();
+  await audit(viewer, "clean up", "system", "system", JSON.stringify(n));
+  const total = Object.values(n).reduce((t, x) => t + x, 0);
+  return { done: total ? `Deleted ${n.inbox} old inbox emails, ${n.events} old tracking events and ${n.sessions + n.codes + n.limits + n.daily} expired records.` : "Nothing old to delete." };
 }
 
 /* ---------- campaigns ---------- */

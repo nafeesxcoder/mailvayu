@@ -11,7 +11,6 @@ type Item = { href: string; label: string; icon: IconName };
 const main: Item[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
   { href: "/campaigns", label: "Send emails", icon: "megaphone" },
-  { href: "/contacts", label: "Contacts", icon: "contacts" },
   { href: "/mail", label: "Inbox", icon: "mailbox" },
 ];
 const settings: Item[] = [

@@ -7,6 +7,10 @@ const config: NextConfig = {
   // The proxy keeps a copy of each request body, so its limit has to be as large.
   experimental: { serverActions: { bodySizeLimit: "17mb" }, proxyClientMaxBodySize: "17mb" },
   devIndicators: false,
+  // Contacts aren't kept any more: people are pasted into each email. Old links open Write new email; the
+  // unsubscribe list (/contacts/suppressed) stays, opened from Settings.
+  redirects: async () => ["/contacts", "/contacts/new", "/contacts/import", "/contacts/lists", "/contacts/:id((?!suppressed$)[^/]+)"]
+    .map((source) => ({ source, destination: "/campaigns/new", permanent: false })),
   headers: async () => [{
     source: "/:path*",
     headers: [

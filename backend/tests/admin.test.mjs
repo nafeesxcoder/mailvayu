@@ -32,15 +32,15 @@ describe("admin panel", { concurrency: 1 }, () => {
     const again = await b.go("/login");
     assert.match(again.location ?? again.text, /^\/admin$|NEXT_REDIRECT;replace;\/admin;/, "logged-in owner skips the login page");
     const page = clean(await b.go("/admin"));
-    for (const href of ["/admin/workspaces", "/admin/users", "/admin/promo-codes", "/admin/campaigns", "/admin/messages", "/admin/audit", "/admin/settings"]) assert.match(page, new RegExp(`href="${href}"`));
+    for (const href of ["/admin/workspaces", "/admin/users", "/admin/promo-codes", "/admin/campaigns", "/admin/messages", "/admin/audit", "/admin/settings", "/admin/system"]) assert.match(page, new RegExp(`href="${href}"`));
     for (const href of ["/dashboard", "/inbox", "/campaigns", "/contacts", "/billing"]) assert.doesNotMatch(page, new RegExp(`href="${href}"`), `admin panel links to ${href}`);
     assert.doesNotMatch(page, /Start your 7-day trial/);
   });
 
   test("only platform admins can open any admin page", async () => {
     const u = await user();
-    for (const path of ["/admin", "/admin/workspaces", "/admin/users", "/admin/campaigns", "/admin/audit", `/admin/workspaces/${u.ws}`]) {
-      assert.doesNotMatch(clean(await u.b.go(path)), /Everything happening|Every workspace on|Everyone with a|Live campaigns|Audit log/, path);
+    for (const path of ["/admin", "/admin/workspaces", "/admin/users", "/admin/campaigns", "/admin/audit", "/admin/system", `/admin/workspaces/${u.ws}`]) {
+      assert.doesNotMatch(clean(await u.b.go(path)), /Everything happening|Every workspace on|Everyone with a|Live campaigns|Audit log|Pause all sending/, path);
     }
   });
 
@@ -152,6 +152,42 @@ describe("admin panel", { concurrency: 1 }, () => {
     const [{ name }] = await q("select name from workspaces where id = $1", [o.ws]);
     assert.match(done(await a.b.submit(`/admin/workspaces/${o.ws}`, { confirm: name }, { pick: 'name="confirm"' })), /was deleted/);
     assert.deepEqual(await q("select id from users where id = any($1::uuid[])", [[o.id, other.id]]), [{ id: other.id }], "its owner had no other workspace, so they're deleted too");
+  });
+
+  test("the System page shows how sending is going and changes how the platform runs, with an audit trail", async () => {
+    const a = await admin();
+    await q("delete from app_settings");
+    await q("insert into heartbeats (name, at) values ('worker:box1:42', now()) on conflict (name) do update set at = now()");
+    let page = clean(await a.b.go("/admin/system"));
+    for (const text of ["Sent in the last hour", "Waiting to send", "box1:42", "Running", "Inbox reading", "Storage", "Pause all sending"]) assert.match(page, new RegExp(text), text);
+    assert.match(page, /name="maxPaste"[^>]*value="100"/, "100 people per email until changed");
+
+    // Settings: a bad value is refused and nothing changes; good values are saved and audited.
+    const fields = { sendLanes: "8", sendGapSeconds: "30", maxPaste: "150", inboxEveryMinutes: "5", inboxLanes: "10", keepInboxDays: "90", keepEventsDays: "200" };
+    assert.match(done(await a.b.submit("/admin/system", { ...fields, sendLanes: "500" }, { pick: 'name="maxPaste"' })), /Emails at once: at most 50/);
+    assert.deepEqual(await q("select count(*)::int n from app_settings"), [{ n: 0 }]);
+    assert.match(done(await a.b.submit("/admin/system", { ...fields, inboxPaused: "on" }, { pick: 'name="maxPaste"' })), /Settings saved/);
+    const [{ value }] = await q("select value from app_settings where id = 'system'");
+    assert.deepEqual(value, { sendingPaused: false, sendLanes: 8, sendGapSeconds: 30, maxPaste: 150, inboxPaused: true, inboxEveryMinutes: 5, inboxLanes: 10, keepInboxDays: 90, keepEventsDays: 200 });
+    assert.match((await q("select detail from audit_log where action = 'change system settings' order by created_at desc limit 1"))[0].detail, /maxPaste: 100 → 150/);
+
+    // The big switch stops all sending, and saving other settings keeps it stopped.
+    assert.match(done(await a.b.submit("/admin/system", {}, { pick: 'value="true"' })), /All sending is paused/);
+    page = clean(await a.b.go("/admin/system"));
+    assert.match(page, /Resume all sending/);
+    await a.b.submit("/admin/system", fields, { pick: 'name="maxPaste"' });
+    assert.equal((await q("select value->>'sendingPaused' p from app_settings"))[0].p, "true", "still paused after saving settings");
+    assert.match(done(await a.b.submit("/admin/system", {}, { pick: [">Resume all sending<"] })), /Sending resumed/);
+    assert.equal((await q("select value->>'sendingPaused' p from app_settings"))[0].p, "false");
+
+    // Clean up deletes inbox mail past its keep time and keeps the rest.
+    const [{ id: acc }] = await q(`insert into sending_accounts (workspace_id, email, from_name, provider, username, password_enc, smtp_host, smtp_port, smtp_security, daily_limit, status)
+      values ($1, 'old@acme.test', 'A', 'custom', 'u', 'x', 'localhost', 25, 'none', 50, 'paused') returning id`, [a.ws]);
+    for (const [uid, days] of [[1, 120], [2, 10]]) await q(`insert into inbox_messages (workspace_id, account_id, folder, uid, counterpart, sent_at) values ($1, $2, 'inbox', $3, 'x@y.test', now() - make_interval(days => $4))`, [a.ws, acc, uid, days]);
+    assert.match(done(await a.b.submit("/admin/system", {}, { pick: ">Clean up now<" })), /Deleted 1 old inbox emails/);
+    assert.deepEqual(await q("select uid from inbox_messages where account_id = $1", [acc]), [{ uid: 2 }]);
+    assert.ok((await q("select 1 from audit_log where action = 'clean up'")).length);
+    await q("delete from app_settings");
   });
 
   test("admin actions need admin access even when posted directly", async () => {

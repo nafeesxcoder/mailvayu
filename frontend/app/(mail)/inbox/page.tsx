@@ -148,7 +148,7 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
           {withImap.length > 0 && <form action={refreshInbox}><input type="hidden" name="back" value={here} /><button className="btn outline small"><Icon name="refresh" size={16} />Check for new mail</button></form>}
         </header>
         <Done text={sp.done} />
-        {withImap.some((a) => a.imapError) && <p className="notice bad">Couldn’t read {withImap.filter((a) => a.imapError).map((a) => a.email).join(", ")}. {withImap.find((a) => a.imapError)?.imapError}</p>}
+        {withImap.some((a) => a.imapError) && <div className="notice bad mail-problem"><p>Couldn’t read {withImap.filter((a) => a.imapError).map((a) => a.email).join(", ")}. {withImap.find((a) => a.imapError)?.imapError}</p><Link className="btn outline small" href={`/accounts/${withImap.find((a) => a.imapError)?.id}`}>Fix this email ID</Link></div>}
         {!withImap.length ? (
           <div className="mail-empty">
             <Icon name="mailbox" size={34} />

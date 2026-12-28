@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getSuppressions } from "@mailvanta/backend/contacts";
-import { ContactsNav, formatDate, reasonLabel } from "@/components/contacts/ContactsNav";
+import { formatDate, reasonLabel } from "@/components/contacts/ContactsNav";
 import { BlockForm } from "@/components/contacts/forms";
 import { Badge, PageHead } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
@@ -16,8 +16,7 @@ export default async function Suppressed({ searchParams }: PageProps<"/contacts/
   const rows = await getSuppressions(workspace.id, search);
   return (
     <>
-      <PageHead title="Contacts" text="Campaigns skip these addresses, even after a new import." />
-      <ContactsNav current="/contacts/suppressed" />
+      <PageHead back={{ href: "/settings", label: "Settings" }} title="Unsubscribed" text="Nobody on this list gets your emails, even if you paste them in." />
       <section className="panel"><BlockForm /></section>
       <form className="toolbar" role="search">
         <label><span className="sr">Search</span><input type="search" name="q" defaultValue={search} placeholder="Search by email" /></label>

@@ -15,6 +15,7 @@ const groups: [string, Item[]][] = [
     { href: "/admin/promo-codes", label: "Promo codes", icon: "billing" },
   ]],
   ["Operations", [
+    { href: "/admin/system", label: "System", icon: "refresh" },
     { href: "/admin/campaigns", label: "Live campaigns", icon: "megaphone" },
     { href: "/admin/messages", label: "Messages", icon: "inbox" },
     { href: "/admin/support", label: "Support", icon: "help" },

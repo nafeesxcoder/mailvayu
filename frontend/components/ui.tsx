@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Icon, type IconName } from "./Icon";
-import { copyCampaign } from "@/lib/campaigns/actions";
+import { copyCampaign, deleteCampaign } from "@/lib/campaigns/actions";
+import { ConfirmButton } from "./contacts/forms";
 
 type PageHeadProps = {
   title: string;
@@ -82,6 +83,7 @@ export function CampaignTable({ rows }: { rows: CampaignRow[] }) {
               <td>{c.when}</td>
               {buttons && <td className="campaign-next">
                 {c.id && c.next === "edit" && <Link className="btn outline small" href={`/campaigns/${c.id}`}><Icon name="write" size={15} />Edit</Link>}
+                {c.id && c.status === "Draft" && <form action={deleteCampaign}><input type="hidden" name="id" value={c.id} /><ConfirmButton className="btn outline danger small" message={`Delete the draft “${c.name || "Untitled email"}”? This can’t be undone.`}>Delete</ConfirmButton></form>}
                 {c.id && c.next === "again" && <form action={copyCampaign}><input type="hidden" name="id" value={c.id} /><button className="btn outline small" title="Opens a copy as a new draft to change and send"><Icon name="sent" size={15} />Send again</button></form>}
               </td>}
             </tr>

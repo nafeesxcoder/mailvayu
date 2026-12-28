@@ -1,0 +1,20 @@
+/* Admin System page: four panels of live numbers, then the settings form. */
+.system-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.system-cols .panel { display: grid; align-content: start; gap: 12px; }
+.system-cols code { font-size: 12px; background: #f1f5fb; border-radius: 6px; padding: 2px 6px; overflow-wrap: anywhere; }
+.system-list { display: grid; gap: 0; }
+.system-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.system-list li:last-child { border-bottom: 0; }
+.system-list li > span { overflow-wrap: anywhere; }
+.system-list small { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; }
+.system-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 12px; }
+.system-form legend { font-weight: 750; font-size: 15px; margin-bottom: 10px; padding: 0; }
+.system-form .trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.unit-input { position: relative; display: block; }
+.form .unit-input input { padding-inline-end: 76px; }
+.unit-input > span { position: absolute; inset-inline-end: 13px; top: 50%; translate: 0 -50%; color: var(--muted); font-size: 13px; font-weight: 500; pointer-events: none; }
+.form label.system-check { flex-wrap: wrap; align-self: center; }
+.form label.system-check small { flex-basis: 100%; padding-inline-start: 27px; }
+@media (max-width: 900px) {
+  .system-cols, .system-form .trio { grid-template-columns: minmax(0, 1fr); }
+}

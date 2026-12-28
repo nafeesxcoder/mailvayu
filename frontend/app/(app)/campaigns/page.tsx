@@ -31,13 +31,13 @@ export default async function SendEmails({ searchParams }: PageProps<"/campaigns
 
   return (
     <>
-      <PageHead title="Send emails" text="Write an email once and send it to a contact list from your email IDs. Drafts you save stay here until you send them." action={drafts.length || pending.length || filtered ? create : null} />
+      <PageHead title="Send emails" text="Paste up to 100 email addresses, write your email and send it from one email ID. Drafts stay here until you send them." action={drafts.length || pending.length || filtered ? create : null} />
       <Done text={params.done} />
       {!filtered && !drafts.length && !pending.length ? (
         <section className="panel empty">
           <EmptyArt name="campaign" />
           <h2>No drafts yet</h2>
-          <p>Choose a contact list, write your email and send it now or later. Save a draft to finish it another time.</p>
+          <p>Paste email addresses from Excel, write your email and send it now or later.</p>
           {create}
         </section>
       ) : (

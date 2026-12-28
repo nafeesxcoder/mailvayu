@@ -3,7 +3,7 @@
 // cell is which, so {{first_name}} and {{company}} can be filled in; without one, only the email is used.
 // Plain code with no imports, so the composer can count addresses as they're pasted.
 
-/** The most people one email can go to: paste the next batch for the next email. */
+/** The most people one email can go to, until an admin changes it (see system.ts). */
 export const MAX_PASTE = 100;
 
 export type Pasted = { email: string; firstName: string; lastName: string; company: string };
