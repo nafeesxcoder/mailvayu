@@ -28,8 +28,11 @@ const MAX_ATTEMPTS = 5;
 
 const today = sql`(now() at time zone ${TZ()})::date`;
 
-/** True when this address got, or is about to get, an email from the workspace today: one email a day per person. */
-export const emailedToday = (workspaceId: string, email: SQL) =>
+/**
+ * True when this address got, or is about to get, an email from the workspace today: one email a day per person.
+ * Always false when an admin has turned that rule off (System settings, for testing with few addresses).
+ */
+export const emailedToday = (workspaceId: string, email: SQL, oncePerDay = true) => !oncePerDay ? sql`false` :
   sql`exists (select 1 from campaign_recipients r where r.workspace_id = ${workspaceId} and r.email = ${email} and (r.status in ('sending', 'pending') or (r.status = 'sent' and (r.sent_at at time zone ${TZ()})::date = ${today})))`;
 
 /** True when this address has had, or is about to get, an email from any campaign in the workspace. */
@@ -54,7 +57,7 @@ export async function startDueCampaigns() {
         .where(and(eq(campaigns.id, id), eq(campaigns.status, "scheduled"))).returning({ id: campaigns.id, workspaceId: campaigns.workspaceId, listId: campaigns.listId, toText: campaigns.toText });
       if (!c) return;
       if (c.toText.trim()) {
-        const { maxPaste } = await systemSettings();
+        const { maxPaste, oncePerDay } = await systemSettings();
         // Pasted people, in the order they were pasted (claim() sends by position), skipping anyone already emailed
         // today, unsubscribed or bounced. The next day they can be emailed again.
         await tx.execute(sql`
@@ -63,7 +66,7 @@ export async function startDueCampaigns() {
           from jsonb_to_recordset(${JSON.stringify(parsePasted(c.toText).people.slice(0, maxPaste).map((x, n) => ({ ...x, n })))}::jsonb)
             as p(email text, "firstName" text, "lastName" text, company text, n int)
           where not exists (select 1 from suppressions s where s.workspace_id = ${c.workspaceId} and s.email = p.email)
-            and not ${emailedToday(c.workspaceId, sql`p.email`)}
+            and not ${emailedToday(c.workspaceId, sql`p.email`, oncePerDay)}
           order by p.n
           limit (${roomToday(c.id)})
           on conflict do nothing`);

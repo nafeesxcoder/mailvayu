@@ -172,13 +172,22 @@ describe("admin panel", { concurrency: 1 }, () => {
     assert.match(page, /name="maxPaste"[^>]*value="100"/, "100 people per email until changed");
 
     // Settings: a bad value is refused and nothing changes; good values are saved and audited.
-    const fields = { sendLanes: "8", sendGapSeconds: "30", maxPaste: "150", inboxEveryMinutes: "5", inboxLanes: "10", keepInboxDays: "90", keepEventsDays: "200" };
+    const fields = { sendLanes: "8", sendGapSeconds: "30", maxPaste: "150", oncePerDay: "on", inboxEveryMinutes: "5", inboxLanes: "10", keepInboxDays: "90", keepEventsDays: "200" };
     assert.match(done(await a.b.submit("/admin/system", { ...fields, sendLanes: "500" }, { pick: 'name="maxPaste"' })), /Emails at once: at most 50/);
     assert.deepEqual(await q("select count(*)::int n from app_settings"), [{ n: 0 }]);
     assert.match(done(await a.b.submit("/admin/system", { ...fields, inboxPaused: "on" }, { pick: 'name="maxPaste"' })), /Settings saved/);
     const [{ value }] = await q("select value from app_settings where id = 'system'");
-    assert.deepEqual(value, { sendingPaused: false, sendLanes: 8, sendGapSeconds: 30, maxPaste: 150, inboxPaused: true, inboxEveryMinutes: 5, inboxLanes: 10, keepInboxDays: 90, keepEventsDays: 200 });
+    assert.deepEqual(value, { sendingPaused: false, sendLanes: 8, sendGapSeconds: 30, maxPaste: 150, oncePerDay: true, inboxPaused: true, inboxEveryMinutes: 5, inboxLanes: 10, keepInboxDays: 90, keepEventsDays: 200 });
     assert.match((await q("select detail from audit_log where action = 'change system settings' order by created_at desc limit 1"))[0].detail, /maxPaste: 100 → 150/);
+
+    // "One email a day per person" can be turned off for testing; the page then says so.
+    assert.match(page, /name="oncePerDay" checked/, "on until changed");
+    await a.b.submit("/admin/system", { ...fields, oncePerDay: null }, { pick: 'name="maxPaste"' });
+    assert.equal((await q("select value->>'oncePerDay' v from app_settings"))[0].v, "false");
+    assert.match(clean(await a.b.go("/admin/system")), /Testing mode: “One email a day per person” is off/);
+    await a.b.submit("/admin/system", { ...fields, oncePerDay: "on" }, { pick: 'name="maxPaste"' });
+    assert.equal((await q("select value->>'oncePerDay' v from app_settings"))[0].v, "true");
+    assert.doesNotMatch(clean(await a.b.go("/admin/system")), /Testing mode/);
 
     // The big switch stops all sending, and saving other settings keeps it stopped.
     assert.match(done(await a.b.submit("/admin/system", {}, { pick: 'value="true"' })), /All sending is paused/);

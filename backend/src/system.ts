@@ -16,6 +16,8 @@ export const SYSTEM_DEFAULTS = {
   sendGapSeconds: 20,
   /** The most people one email can be pasted for. */
   maxPaste: 100,
+  /** One email a day per person. Off lets the same address get any number of emails a day (for testing). */
+  oncePerDay: true,
   /** Stops reading inboxes (replies, bounces). Sending carries on. */
   inboxPaused: false,
   /** How often each email ID's inbox is read. */
@@ -35,6 +37,7 @@ const schema = z.object({
   sendLanes: whole(1, 50, "Emails at once"),
   sendGapSeconds: whole(0, 600, "Gap between emails"),
   maxPaste: whole(1, 1000, "People per email"),
+  oncePerDay: z.boolean(),
   inboxPaused: z.boolean(),
   inboxEveryMinutes: whole(1, 120, "Read inboxes every"),
   inboxLanes: whole(1, 50, "Inboxes at once"),
@@ -66,7 +69,7 @@ export async function systemSettings({ fresh = false } = {}): Promise<System> {
 /** Saves settings from the admin form. Checkboxes arrive as "on" or missing. */
 export async function saveSystemSettings(input: Record<string, unknown>): Promise<{ error?: string; done?: string; changed?: string[] }> {
   const before = await systemSettings({ fresh: true });
-  const parsed = schema.safeParse({ ...input, sendingPaused: input.sendingPaused === "on" || input.sendingPaused === true, inboxPaused: input.inboxPaused === "on" || input.inboxPaused === true });
+  const parsed = schema.safeParse({ ...input, sendingPaused: input.sendingPaused === "on" || input.sendingPaused === true, inboxPaused: input.inboxPaused === "on" || input.inboxPaused === true, oncePerDay: input.oncePerDay === "on" || input.oncePerDay === true });
   if (!parsed.success) return { error: parsed.error.issues.map((i) => i.message).join(". ") + "." };
   await db.insert(appSettings).values({ id: "system", value: parsed.data, updatedAt: new Date() })
     .onConflictDoUpdate({ target: appSettings.id, set: { value: parsed.data, updatedAt: new Date() } });

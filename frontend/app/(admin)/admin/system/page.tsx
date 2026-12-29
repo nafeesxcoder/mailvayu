@@ -52,6 +52,7 @@ export default async function SystemPage({ searchParams }: PageProps<"/admin/sys
         </form>} />
       <Done text={done} />
       {s.sendingPaused && <p className="notice bad" role="status">All sending is paused. Nothing goes out from any workspace until you resume.</p>}
+      {!s.oncePerDay && <p className="notice" role="status">Testing mode: “One email a day per person” is off, so the same address can get any number of emails a day. Turn it back on in Settings below before real customers send.</p>}
       {!live.length && <p className="notice bad" role="status">No worker is running, so nothing is being sent and no inbox is read. Start the worker on the server (docker compose up -d worker).</p>}
       {waitMinutes > 30 && <p className="notice bad" role="status">Emails that are due have been waiting {waitMinutes} minutes. Add workers, raise “Emails at once”, or check that email IDs are working.</p>}
 
@@ -112,6 +113,7 @@ export default async function SystemPage({ searchParams }: PageProps<"/admin/sys
               <Field name="sendGapSeconds" label="Gap between emails" value={s.sendGapSeconds} unit="seconds" min={0} max={600} hint="How long each email ID waits before its next email. 20 or more looks like a person." />
               <Field name="maxPaste" label="People per email" value={s.maxPaste} unit="people" min={1} max={1000} hint="The most addresses someone can paste into one email." />
             </div>
+            <label className="check system-check"><input type="checkbox" name="oncePerDay" defaultChecked={s.oncePerDay} />One email a day per person<small>Someone emailed today is skipped until tomorrow. Turn off only for testing: then the same address can get any number of emails a day.</small></label>
           </fieldset>
           <fieldset><legend>Reading inboxes</legend>
             <div className="trio">

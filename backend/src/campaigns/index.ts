@@ -189,10 +189,11 @@ export async function launchProblems(workspaceId: string, id: string) {
 /** Of these addresses, the ones that can get this email: not emailed yet today, not unsubscribed or bounced. */
 async function sendable(workspaceId: string, emails: string[]) {
   if (!emails.length) return [];
+  const { oncePerDay } = await systemSettings();
   const rows = await db.execute<{ email: string }>(sql`
     select p.email from jsonb_array_elements_text(${JSON.stringify(emails)}::jsonb) as p(email)
     where not exists (select 1 from suppressions s where s.workspace_id = ${workspaceId} and s.email = p.email)
-      and not ${emailedToday(workspaceId, sql`p.email`)}`);
+      and not ${emailedToday(workspaceId, sql`p.email`, oncePerDay)}`);
   return rows.rows.map((r) => r.email);
 }
 

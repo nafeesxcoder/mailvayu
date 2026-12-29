@@ -464,6 +464,21 @@ describe("campaigns", { concurrency: 1 }, () => {
       await q("update sending_accounts set next_send_at = null where workspace_id = $1", [s.ws]);
       await drain(1);
       assert.equal((await q("select count(*)::int n from campaign_recipients where campaign_id = any($1::uuid[]) and status = 'sent'", [ids]))[0].n, 6);
+
+      // "One email a day per person" off (testing): the same address can get the email again the same day.
+      await Y.saveSystemSettings({ ...base, oncePerDay: "" });
+      assert.equal((await Y.systemSettings()).oncePerDay, false);
+      await q("update sending_accounts set next_send_at = null where workspace_id = $1", [s.ws]);
+      for (let i = 0; i < 2; i++) {
+        await launch(s, { listId: "", toText: "same@sys.test", accountIds: [s.accountIds[2]] });
+        await q("update sending_accounts set next_send_at = null where workspace_id = $1", [s.ws]);
+        await drain(1);
+      }
+      assert.equal(to("same@sys.test").length, 2, "emailed twice in one day while the rule is off");
+      // Back on: the third one the same day is refused.
+      await Y.saveSystemSettings({ ...base, oncePerDay: "on" });
+      const third = await C.saveDraft(s.ws, null, draft(s, { listId: "", toText: "same@sys.test", accountIds: [s.accountIds[2]] }));
+      assert.match((await C.launch(s.ws, third.id, null)).error, /already been emailed today/);
     } finally {
       await q("delete from app_settings");
       await Y.systemSettings({ fresh: true });
