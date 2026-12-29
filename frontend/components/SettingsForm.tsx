@@ -26,7 +26,7 @@ export function SettingsForm({ settings, canEdit, sender }: { sender?: string; s
         <p className="fine">Your sender name comes from the email account you choose.</p>
         <div>
           <p>{sender || "Sender name"}{address.trim() ? ` · ${address.trim().replace(/\n/g, ", ")}` : ""}</p>
-          <p>Don’t want these emails? <u>Unsubscribe</u></p>
+          <p>If you’d rather not hear from me again, just reply “stop”.</p>
         </div>
         <Link className="link" href="/accounts">Manage sender names <Icon name="arrow" size={15} /></Link>
       </aside>

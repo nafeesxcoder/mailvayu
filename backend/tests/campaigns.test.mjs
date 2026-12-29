@@ -88,10 +88,10 @@ describe("campaigns", { concurrency: 1 }, () => {
     const bob = to("bob@x1.test")[0] ?? got.find((m) => m.to !== "asha@x1.test");
     assert.ok(got.some((m) => m.subject === "Hello there"), "fallback used when there's no first name");
     assert.match(bob.html, /Acme Pvt Ltd, 12 MG Road/);
-    assert.match(bob.html, /Unsubscribe/);
+    assert.match(bob.text, /just reply "stop"\.$/, "every email says how to stop them");
     assert.match(bob.text, /for your team\./);
-    assert.match(bob.listUnsubscribe, /^<http:\/\/localhost:3103\/api\/unsubscribe\/[0-9a-f-]{36}\.[\w-]+>$/);
-    assert.equal(bob.listUnsubscribePost, "List-Unsubscribe=One-Click");
+    assert.equal(bob.listUnsubscribe, undefined, "no bulk-mail header");
+    assert.doesNotMatch(bob.html, /\/u\/|unsubscribe/i, "no unsubscribe link to a shared domain");
 
     // The next day the ID can send again, and only the last person is left.
     await q("update account_daily set day = day - 1 where account_id = any($1::uuid[])", [s.accountIds]);
@@ -114,8 +114,11 @@ describe("campaigns", { concurrency: 1 }, () => {
     await launch(s);
     await drain(1);
     const m = to("una@x2.test")[0];
-    const unsubscribe = m.html.match(/href="(http:\/\/localhost:3103\/u\/[^"]+)"/)[1];
-    const oneClick = m.listUnsubscribe.slice(1, -1);
+    // Links in emails sent before opting out became reply-based keep working.
+    const L = await import("../src/sending/links.ts");
+    const [{ id: rid }] = await q("select id from campaign_recipients where email = 'una@x2.test'");
+    const unsubscribe = L.unsubscribePage(rid);
+    const oneClick = L.unsubscribeOneClick(rid);
     const pixel = m.html.match(/src="(http:\/\/localhost:3103\/api\/t\/o\/[^"]+)"/)[1];
     const click = m.html.match(/href="(http:\/\/localhost:3103\/api\/t\/c\/[^"]+)"/)[1].replace(/&amp;|&#38;/g, "&");
 
@@ -194,7 +197,7 @@ describe("campaigns", { concurrency: 1 }, () => {
     await drain(2);
     assert.equal(to("later@x5.test").length, 0, "blocked after queueing is still skipped");
     const [kept] = to("keep@x5.test");
-    assert.match(kept.text, /--\s+\S[^\n]*\s+Unsubscribe: /, "without an address the footer has the sender name and the unsubscribe link");
+    assert.match(kept.text, /\n\nIf you’d rather not hear from me again, just reply "stop"\.$/, "without an address the footer is just the line on how to stop");
     assert.doesNotMatch(kept.text, / · /);
     assert.deepEqual(await q("select status from campaign_recipients where email = 'later@x5.test'"), [{ status: "skipped" }]);
   });
@@ -225,7 +228,7 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.deepEqual(got.attachments.map((a) => a.filename), ["brochure.pdf"], "every email carries the file");
     assert.match(got.html, /<a href="https:\/\/example\.com\/work">https:\/\/example\.com\/work<\/a>\./, "web addresses become plain links");
     assert.doesNotMatch(got.html, /border-radius/, "a plain email, like one written in Gmail");
-    assert.match(got.html, /Unsubscribe/);
+    assert.match(got.html, /just reply &#34;stop&#34;/);
     assert.match(got.html, /12 MG Road/);
     assert.match((await C.addCampaignFiles(s.ws, saved.id, [pdf()])).error, /already been sent/);
   });
@@ -241,9 +244,10 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.match(m.html, /^<div style="font-family:Arial,Helvetica,sans-serif">\n<div dir="ltr">Hi Asha,<br><br>Are you the right person to talk to about your website\?<br><br>Thanks,<br>Rahul<\/div>/, "lines, the way Gmail writes them, in one plain font");
     assert.doesNotMatch(m.html, /<img|\/api\/t\//, "no hidden picture and no tracked links");
     assert.doesNotMatch(m.html, /max-width|<p |<table|<!doctype/i, "no page layout");
-    // What the law and Gmail ask for stays in every email.
-    assert.match(m.html, /12 MG Road[\s\S]*Unsubscribe/);
-    assert.match(m.listUnsubscribe, /\/api\/unsubscribe\//);
+    // The address and a way to stop the emails, as the law asks, but nothing that marks it as bulk mail.
+    assert.match(m.html, /12 MG Road[\s\S]*just reply &#34;stop&#34;/);
+    assert.equal(m.listUnsubscribe, undefined);
+    assert.doesNotMatch(m.html, /mailvayu|localhost|unsubscribe/i, "no link to MailVayu at all");
     assert.match(m.text, /^Hi Asha,\n\nAre you the right person/);
     // Opens and clicks weren't tracked, so they read Off rather than 0%.
     assert.match(clean(await s.b.go(`/campaigns/${saved.id}`)), /Opened[\s\S]*?>Off<[\s\S]*?Clicked[\s\S]*?>Off</);

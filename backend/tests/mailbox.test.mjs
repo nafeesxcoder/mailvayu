@@ -99,6 +99,22 @@ describe("mailboxes", { concurrency: 1, timeout: 900_000 }, () => {
     assert.match(clean(await s.b.go(s.page(`?v=f:${Buffer.from("Clients").toString("base64url")}`))), /Client folder mail/, "the user's own folders open");
   });
 
+  test("like Gmail: tick the box on top, the page's 50 emails are chosen, Delete moves them, and the next 50 show", async () => {
+    const s = await connected(PLAIN);
+    for (let i = 1; i <= 60; i++) await s.box.deliver("INBOX", mail(i, { subject: `Bulk ${i}` }));
+    let page = clean(await s.b.go(s.page()));
+    assert.match(page, /1–50 of 60/);
+    assert.match(page, /aria-label="Select all emails on this page"/);
+    const uids = [...page.matchAll(/name="uid" value="(\d+)"/g)].map((m) => m[1]);
+    assert.equal(uids.length, 50, "50 emails on the page");
+    const res = await s.b.submit(s.page(), { action: "trash", uid: uids });
+    assert.match(done(res), /50 emails moved to trash/);
+    page = clean(await s.b.go(res.location.replace(t.BASE, "")));
+    assert.match(page, /1–10 of 10/, "the next emails take their place");
+    assert.equal((await s.box.subjects("INBOX")).length, 10);
+    assert.equal((await s.box.subjects("Trash")).length, 50);
+  });
+
   test("reading marks it read; star, archive, spam, not spam, trash and delete forever work on the mail server", async () => {
     const s = await connected(PLAIN);
     await s.box.deliver("INBOX", mail(1, { subject: "Read me", body: "Hello from the client." }));

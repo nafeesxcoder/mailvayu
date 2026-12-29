@@ -12,7 +12,7 @@ import { db } from "../db/index.ts";
 import { campaignRecipients, campaigns, events, imapState, inboxMessages, leads, sendingAccounts, suppressions } from "../db/schema.ts";
 import { readFiles } from "../files.ts";
 import { decrypt } from "../secrets.ts";
-import { personalise } from "../sending/render.ts";
+import { asksToStop, personalise } from "../sending/render.ts";
 
 type Account = typeof sendingAccounts.$inferSelect;
 type Folder = "inbox" | "spam";
@@ -115,6 +115,17 @@ export function isPermanentBounce(raw: string) {
   return /address not found|does ?n[o']t exist|no such (user|mailbox|address)|user unknown|unknown user|recipient (address )?rejected|mailbox unavailable|invalid (recipient|address|mailbox)|account (has been )?disabled|\b55[0-4]\b|\b5\.1\.[0-9]\b/i.test(report);
 }
 
+/** Unsubscribes someone who replied "stop": never emailed again, and anything still queued for them is skipped. */
+async function optOut(workspaceId: string, r: { id: string; campaignId: string; email: string }) {
+  await db.insert(suppressions).values({ workspaceId, email: r.email, reason: "unsubscribed" })
+    .onConflictDoUpdate({ target: [suppressions.workspaceId, suppressions.email], set: { reason: "unsubscribed" } });
+  const [first] = await db.update(campaignRecipients).set({ unsubscribedAt: new Date() })
+    .where(and(eq(campaignRecipients.id, r.id), sql`${campaignRecipients.unsubscribedAt} is null`)).returning({ id: campaignRecipients.id });
+  if (first) await db.insert(events).values({ workspaceId, campaignId: r.campaignId, recipientId: r.id, type: "unsubscribe" });
+  await db.update(campaignRecipients).set({ status: "skipped", lastError: "Unsubscribed" })
+    .where(and(eq(campaignRecipients.workspaceId, workspaceId), eq(campaignRecipients.email, r.email), eq(campaignRecipients.status, "pending")));
+}
+
 /** Links a received message to the campaign email it answers, or records a bounce. */
 async function connectToCampaign(account: Account, mail: ParsedMail, raw: string) {
   const from = mail.from?.value?.[0]?.address?.toLowerCase() ?? "";
@@ -132,9 +143,13 @@ async function connectToCampaign(account: Account, mail: ParsedMail, raw: string
       await db.insert(events).values({ workspaceId: account.workspaceId, campaignId: r.campaignId, recipientId: r.id, type: "bounce" });
     }
     await db.insert(suppressions).values({ workspaceId: account.workspaceId, email: r.email, reason: "bounced" }).onConflictDoNothing();
-  } else if (from === r.email && !r.repliedAt) {
-    await db.update(campaignRecipients).set({ repliedAt: new Date() }).where(eq(campaignRecipients.id, r.id));
-    await db.insert(events).values({ workspaceId: account.workspaceId, campaignId: r.campaignId, recipientId: r.id, type: "reply" });
+  } else if (from === r.email) {
+    if (!r.repliedAt) {
+      await db.update(campaignRecipients).set({ repliedAt: new Date() }).where(eq(campaignRecipients.id, r.id));
+      await db.insert(events).values({ workspaceId: account.workspaceId, campaignId: r.campaignId, recipientId: r.id, type: "reply" });
+    }
+    // Every campaign email says "just reply stop": such a reply puts the person on the unsubscribe list.
+    if (asksToStop(mail.text ?? "")) await optOut(account.workspaceId, r);
   }
   return { recipientId: r.id, bounce };
 }
