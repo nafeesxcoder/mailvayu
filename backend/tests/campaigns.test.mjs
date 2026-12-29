@@ -424,6 +424,17 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.deepEqual((await q("select email from campaign_recipients where campaign_id = $1 order by position", [saved.id])).map((r) => r.email),
       ["one@p3.test", "two@p3.test", "three@p3.test", "four@p3.test", "five@p3.test"], "every address, in order, repeats left out");
     for (const who of ["one", "two", "three", "four", "five"]) assert.equal(to(`${who}@p3.test`).length, 1, `${who} got it once`);
+
+    // However the list was copied, every address is found, clean.
+    const { parsePasted } = await import("../src/campaigns/paste.ts");
+    const emails = (text) => parsePasted(text).people.map((p) => p.email);
+    const four = ["a@x.test", "b@x.test", "c@x.test", "d@x.test"];
+    for (const [how, text] of [
+      ["new lines", "a@x.test\nb@x.test\nc@x.test\nd@x.test"], ["Windows lines", "a@x.test\r\nb@x.test\r\nc@x.test\r\nd@x.test\r\n"],
+      ["spaces", "a@x.test  b@x.test c@x.test\td@x.test"], ["invisible characters from WhatsApp or the web", "\ufeffa@x.test\u200b\n\u200eb@x.test\u00a0c@x.test\u2028d@x.test"],
+      ["names and mailto", "Asha <a@x.test>\nmailto:b@x.test\n\"Bob\" <c@x.test>, d@x.test."], ["wide commas", "a@x.test，b@x.test；c@x.test d@x.test"],
+      ["blank lines", "\n\na@x.test\n\n\nb@x.test\n c@x.test \n\nd@x.test\n"],
+    ]) assert.deepEqual(emails(text), four, how);
   });
 
   test("the admin's System settings: pause all sending, people per email, the gap, and several IDs at once", async () => {

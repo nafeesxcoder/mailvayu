@@ -68,8 +68,8 @@ export default async function SystemPage({ searchParams }: PageProps<"/admin/sys
           <h2>Workers</h2>
           <p className="fine">Each worker sends up to {s.sendLanes} emails at once{perHour !== null && <>, and each email ID up to {num(perHour)} an hour</>}. Run more workers to send more: <code>docker compose up -d --scale worker=3</code></p>
           {h.workers.length ? <ul className="system-list">{h.workers.map((w) => (
-            <li key={w.name}><span>{w.name}</span><Badge>{w.alive ? "Running" : "Stopped"}</Badge><small>{ago(w.at)}</small></li>
-          ))}</ul> : <p>No worker has run yet.</p>}
+            <li key={w.name}><span>{w.name}</span><Badge>Running</Badge><small>{ago(w.at)}</small></li>
+          ))}</ul> : <p>No worker is running.</p>}
         </section>
         <section className="panel">
           <h2>Queue and email IDs</h2>

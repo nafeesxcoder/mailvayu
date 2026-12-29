@@ -112,7 +112,7 @@ export async function systemHealth() {
              (count(*) filter (where imap_synced_at is null or imap_synced_at < now() - interval '15 minutes'))::int as behind,
              min(imap_synced_at) as oldest
       from sending_accounts where imap_host is not null and status <> 'paused'`),
-    db.select({ name: heartbeats.name, at: heartbeats.at }).from(heartbeats).where(sql`${heartbeats.name} like 'worker:%' and ${heartbeats.at} > now() - interval '1 day'`),
+    db.select({ name: heartbeats.name, at: heartbeats.at }).from(heartbeats).where(sql`${heartbeats.name} like 'worker:%' and ${heartbeats.at} > now() - make_interval(secs => ${WORKER_ALIVE_SECONDS})`).orderBy(heartbeats.name),
     db.execute<{ name: string; bytes: number; rows: number }>(sql`
       select c.relname as name, pg_total_relation_size(c.oid)::bigint as bytes, greatest(c.reltuples, 0)::bigint as rows
       from pg_class c join pg_namespace n on n.oid = c.relnamespace

@@ -167,7 +167,9 @@ describe("admin panel", { concurrency: 1 }, () => {
     const a = await admin();
     await q("delete from app_settings");
     await q("insert into heartbeats (name, at) values ('worker:box1:42', now()) on conflict (name) do update set at = now()");
+    await q("insert into heartbeats (name, at) values ('worker:oldbox:7', now() - interval '10 minutes') on conflict (name) do update set at = excluded.at");
     let page = clean(await a.b.go("/admin/system"));
+    assert.doesNotMatch(page, /oldbox:7|Stopped/, "a worker replaced by a deploy isn't listed");
     for (const text of ["Sent in the last hour", "Waiting to send", "box1:42", "Running", "Inbox reading", "Storage", "Pause all sending"]) assert.match(page, new RegExp(text), text);
     assert.match(page, /name="maxPaste"[^>]*value="100"/, "100 people per email until changed");
 
