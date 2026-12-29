@@ -74,14 +74,24 @@ describe("inbox", { concurrency: 1 }, () => {
     await s.box.deliver("INBOX", `From: News <news@shop.test>\nTo: ${s.email}\nSubject: Big sale\nMessage-ID: <n1@shop.test>\nContent-Type: text/html\nDate: ${new Date().toUTCString()}\n\n<h1>Sale</h1><script>alert(1)</script><img src="https://tracker.test/p.gif">`);
     await s.box.deliver("Spam", `From: Bilal <bilal@lead.test>\nTo: ${s.email}\nSubject: Re: Quick idea\nMessage-ID: <b1@lead.test>\nReferences: ${ids["bilal@lead.test"]}\nDate: ${new Date().toUTCString()}\n\nCall me tomorrow.`);
     await s.box.deliver("INBOX", `From: Mail Delivery Subsystem <mailer-daemon@googlemail.com>\nTo: ${s.email}\nSubject: Delivery Status Notification (Failure)\nMessage-ID: <d1@google.test>\nContent-Type: multipart/report; report-type=delivery-status; boundary=XX\nDate: ${new Date().toUTCString()}\n\n--XX\nContent-Type: text/plain\n\nAddress not found\n--XX\nContent-Type: text/rfc822-headers\n\nMessage-ID: ${ids["gone@lead.test"]}\nTo: gone@lead.test\n--XX--`);
+    // A "delayed" notice is only a warning: the address still works.
+    await s.box.deliver("INBOX", `From: Mail Delivery Subsystem <mailer-daemon@googlemail.com>\nTo: ${s.email}\nSubject: Delivery Status Notification (Delay)\nMessage-ID: <d2@google.test>\nContent-Type: multipart/report; report-type=delivery-status; boundary=YY\nDate: ${new Date().toUTCString()}\n\n--YY\nContent-Type: text/plain\n\nThere was a temporary problem delivering your message. Gmail will retry for 46 more hours.\n--YY\nContent-Type: message/delivery-status\n\nFinal-Recipient: rfc822; bilal@lead.test\nAction: delayed\nStatus: 4.4.1\n--YY\nContent-Type: text/rfc822-headers\n\nMessage-ID: ${ids["bilal@lead.test"]}\nTo: bilal@lead.test\n--YY--`);
 
-    assert.equal(await sync(s), 4);
+    assert.equal(await sync(s), 5);
     assert.equal(await sync(s), 0, "a second read adds nothing");
     const r = Object.fromEntries((await q("select email, replied_at, bounced_at from campaign_recipients where campaign_id = $1", [saved.id])).map((x) => [x.email, x]));
     assert.ok(r["asha@lead.test"].replied_at, "reply linked to the campaign email");
     assert.ok(r["bilal@lead.test"].replied_at, "a reply in spam still counts");
     assert.ok(r["gone@lead.test"].bounced_at, "bounce found from the report");
     assert.deepEqual(await q("select reason from suppressions where workspace_id = $1 and email = 'gone@lead.test'", [s.ws]), [{ reason: "bounced" }]);
+    assert.equal(r["bilal@lead.test"].bounced_at, null, "a delayed notice isn't a bounce");
+    assert.deepEqual(await q("select email from suppressions where workspace_id = $1 and email = 'bilal@lead.test'", [s.ws]), []);
+    const P = I.isPermanentBounce;
+    assert.equal(P("Action: failed\nStatus: 5.1.1"), true);
+    assert.equal(P("Action: delayed\nStatus: 4.4.1"), false);
+    assert.equal(P("Action: failed\nStatus: 5.2.2\nThe recipient's mailbox is full"), false, "a full mailbox can empty again");
+    assert.equal(P("550 5.1.1 The email account that you tried to reach does not exist."), true);
+    assert.equal(P("Message temporarily deferred"), false);
     assert.equal((await C.getCampaign(s.ws, saved.id)).stats.replied, 2);
 
     // Sent: every campaign email is listed with what happened, and opens as the person saw it.
@@ -139,7 +149,7 @@ describe("inbox", { concurrency: 1 }, () => {
     const moved = await s.b.submit(`/inbox?c=${spamKey}&f=spam`, {}, { pick: ">Not spam<" });
     assert.match(decodeURIComponent(moved.location ?? ""), /Moved to the inbox/);
     assert.equal(await s.box.count("Spam"), 0);
-    assert.equal(await s.box.count("INBOX"), 4, "reply, newsletter, bounce report and the moved message");
+    assert.equal(await s.box.count("INBOX"), 5, "reply, newsletter, two delivery notices and the moved message");
     assert.deepEqual(await q("select folder from inbox_messages where counterpart = 'bilal@lead.test'"), [{ folder: "inbox" }]);
 
     // New mail later is picked up.

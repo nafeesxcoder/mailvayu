@@ -101,6 +101,20 @@ async function folderPaths(client: ImapFlow) {
 
 const campaignIds = (text: string) => [...new Set([...text.matchAll(/<([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})@/gi)].map((m) => m[1].toLowerCase()))];
 
+/**
+ * Whether a delivery notice means the address is refused for good. A delivery report says so in its Action and
+ * Status lines (failed, 5.x.x). "Delayed" notices (4.x.x) and a full mailbox are temporary: the address still works.
+ * Notices without a report fall back to the usual wording of a permanent failure.
+ */
+export function isPermanentBounce(raw: string) {
+  const report = raw.slice(0, 20_000);
+  if (/^\s*Action:\s*(delayed|delivered|relayed|expanded)\b/im.test(report) && !/^\s*Action:\s*failed\b/im.test(report)) return false;
+  if (/mailbox (is )?full|over ?quota|quota exceeded|insufficient (system )?storage|4\.2\.2/i.test(report)) return false;
+  if (/^\s*Action:\s*failed\b/im.test(report) || /^\s*Status:\s*5\.\d{1,3}\.\d{1,3}/im.test(report)) return true;
+  if (/^\s*Status:\s*4\.\d{1,3}\.\d{1,3}/im.test(report)) return false;
+  return /address not found|does ?n[o']t exist|no such (user|mailbox|address)|user unknown|unknown user|recipient (address )?rejected|mailbox unavailable|invalid (recipient|address|mailbox)|account (has been )?disabled|\b55[0-4]\b|\b5\.1\.[0-9]\b/i.test(report);
+}
+
 /** Links a received message to the campaign email it answers, or records a bounce. */
 async function connectToCampaign(account: Account, mail: ParsedMail, raw: string) {
   const from = mail.from?.value?.[0]?.address?.toLowerCase() ?? "";
@@ -111,7 +125,8 @@ async function connectToCampaign(account: Account, mail: ParsedMail, raw: string
   const [r] = await db.select({ id: campaignRecipients.id, campaignId: campaignRecipients.campaignId, email: campaignRecipients.email, repliedAt: campaignRecipients.repliedAt, bouncedAt: campaignRecipients.bouncedAt })
     .from(campaignRecipients).where(and(eq(campaignRecipients.workspaceId, account.workspaceId), inArray(campaignRecipients.id, refs), isNotNull(campaignRecipients.sentAt))).limit(1);
   if (!r) return { recipientId: null, bounce };
-  if (bounce) {
+  // A temporary notice (delayed, mailbox full) is kept in the inbox but doesn't stop emails to the address.
+  if (bounce && isPermanentBounce(raw)) {
     if (!r.bouncedAt) {
       await db.update(campaignRecipients).set({ bouncedAt: new Date() }).where(eq(campaignRecipients.id, r.id));
       await db.insert(events).values({ workspaceId: account.workspaceId, campaignId: r.campaignId, recipientId: r.id, type: "bounce" });
