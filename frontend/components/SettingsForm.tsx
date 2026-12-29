@@ -14,10 +14,10 @@ export function SettingsForm({ settings, canEdit, sender }: { sender?: string; s
         {state.error && <p className="notice bad" role="alert">{state.error}</p>}
         {state.done && <p className="notice ok" role="status">{state.done}</p>}
         <label>Workspace name<input name="name" required maxLength={80} defaultValue={state.values?.name ?? settings.name} disabled={!canEdit} aria-invalid={state.fields?.name ? true : undefined} />{problem("name")}<small>People see this name on the unsubscribe page.</small></label>
-        <label>Postal address
-          <textarea name="postalAddress" rows={3} maxLength={300} required value={address} onChange={(e) => setAddress(e.target.value)} disabled={!canEdit} placeholder="Acme Pvt Ltd, 12 MG Road, Bengaluru 560001, India" aria-invalid={state.fields?.postalAddress ? true : undefined} />
+        <label>Postal address (optional)
+          <textarea name="postalAddress" rows={3} maxLength={300} value={address} onChange={(e) => setAddress(e.target.value)} disabled={!canEdit} placeholder="Acme Pvt Ltd, 12 MG Road, Bengaluru 560001, India" aria-invalid={state.fields?.postalAddress ? true : undefined} />
           {problem("postalAddress")}
-          <small>Use your company’s full mailing address. It appears on every campaign.</small>
+          <small>If you add one, it appears at the bottom of every email.</small>
         </label>
         {canEdit ? <div className="row"><button className="btn" disabled={pending}>{pending ? "Saving…" : "Save settings"}</button></div> : <p className="fine">Only the workspace owner or an admin can change these.</p>}
       </form>
@@ -25,7 +25,7 @@ export function SettingsForm({ settings, canEdit, sender }: { sender?: string; s
         <h2><Icon name="mailbox" size={18} />Email footer preview</h2>
         <p className="fine">Your sender name comes from the email account you choose.</p>
         <div>
-          <p>{sender || "Sender name"} · {address.trim().replace(/\n/g, ", ") || "Your company’s address"}</p>
+          <p>{sender || "Sender name"}{address.trim() ? ` · ${address.trim().replace(/\n/g, ", ")}` : ""}</p>
           <p>Don’t want these emails? <u>Unsubscribe</u></p>
         </div>
         <Link className="link" href="/accounts">Manage sender names <Icon name="arrow" size={15} /></Link>

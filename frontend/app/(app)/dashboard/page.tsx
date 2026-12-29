@@ -23,11 +23,10 @@ type SetupProps = {
   manager: boolean;
 };
 
-function Setup({ accounts, address, audience, manager }: SetupProps) {
+function Setup({ accounts }: SetupProps) {
   const connected = accounts.some((a) => a.status === "active");
   const steps = [
     { done: connected, label: connected ? "Email connected" : accounts.length ? "Review email accounts" : "Connect an email", href: accounts.length ? "/accounts" : "/accounts/new" },
-    { done: address, label: address ? "Address added" : manager ? "Add postal address" : "Ask an admin to add an address", href: !manager && !address ? "/team" : "/settings" },
   ];
   const completed = steps.filter((s) => s.done).length;
 
@@ -80,7 +79,7 @@ function SendingAccounts(props: SetupProps) {
   const active = props.accounts.filter((a) => a.status === "active");
   const limit = active.reduce((sum, a) => sum + a.todayLimit, 0);
   const used = active.reduce((sum, a) => sum + a.used, 0);
-  const ready = active.length > 0 && props.address;
+  const ready = active.length > 0;
   return (
     <section className="panel daily-accounts">
       <div className="daily-limit">

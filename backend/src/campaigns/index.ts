@@ -181,7 +181,6 @@ export async function launchProblems(workspaceId: string, id: string) {
   if (!usable.length) problems.push("Choose a connected email ID to send from.");
 
   const [ws] = await db.select({ postalAddress: workspaces.postalAddress, status: workspaces.status }).from(workspaces).where(eq(workspaces.id, workspaceId));
-  if (!ws.postalAddress.trim()) problems.push("Add your company’s postal address in Settings. The law requires it in every marketing email.");
   if (ws.status === "paused") problems.push("This workspace is paused by MailVayu. Contact support.");
   if (!(await canSend(workspaceId))) problems.push(NEEDS_PLAN);
   return problems;
@@ -299,7 +298,7 @@ export async function sendTest(workspaceId: string, id: string, to: unknown): Pr
     .from(listMembers).innerJoin(contacts, eq(contacts.id, listMembers.contactId)).where(eq(listMembers.listId, c.listId)).limit(1) : [];
   const [ws] = await db.select({ postalAddress: workspaces.postalAddress }).from(workspaces).where(eq(workspaces.id, workspaceId));
   const person = { id: "00000000-0000-0000-0000-000000000000", email: sample?.email ?? address.data, firstName: sample?.firstName ?? "", lastName: sample?.lastName ?? "", company: sample?.company ?? "" };
-  const mail = renderEmail(c, person, { postalAddress: ws.postalAddress || "Your postal address goes here", fromName: account.fromName, test: true });
+  const mail = renderEmail(c, person, { postalAddress: ws.postalAddress, fromName: account.fromName, test: true });
   const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
   if (server.error) return { error: `SMTP: ${server.error}` };
   try {
@@ -357,7 +356,7 @@ export async function getSettings(workspaceId: string) {
 export async function saveSettings(workspaceId: string, input: Record<string, unknown>): Promise<Result> {
   const parsed = z.object({
     name: z.string().trim().min(1, "Enter a workspace name").max(80, "Use 80 characters or fewer"),
-    postalAddress: z.string().trim().min(10, "Enter your full postal address").max(300, "Use 300 characters or fewer"),
+    postalAddress: z.string().trim().max(300, "Use 300 characters or fewer").refine((v) => v === "" || v.length >= 10, "Enter your full postal address, or leave it empty"),
   }).safeParse(input);
   if (!parsed.success) return { fields: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
   await db.update(workspaces).set(parsed.data).where(eq(workspaces.id, workspaceId));

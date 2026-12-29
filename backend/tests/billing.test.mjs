@@ -113,10 +113,13 @@ describe("billing", { concurrency: 1 }, () => {
     const forged = await fetch(`${t.BASE}/api/billing/webhook`, { method: "POST", body: JSON.stringify({ event: "subscription.charged", payload: { subscription: { entity } } }), headers: { "X-Razorpay-Signature": "nope" } });
     assert.equal(forged.status, 400);
     assert.equal((await workspace(u.ws)).billing_status, "trialing");
+    // An email ID connected during the trial is capped at 50 a day; the paid plan gives it its normal amount.
+    await q("insert into sending_accounts (workspace_id, from_name, email, provider, username, password_enc, smtp_host, smtp_port, smtp_security, daily_limit) values ($1, 'T', 'trial-id@acme.test', 'gmail', 'x', 'v1:x:x:x', 'localhost', 1036, 'none', 50)", [u.ws]);
     Object.assign(subs.get("sub_1"), entity);
     assert.equal((await hook("subscription.charged", entity, "evt_charge_1")).status, 200);
     w = await workspace(u.ws);
     assert.deepEqual([w.billing_status, w.plan], ["active", "pro"]);
+    assert.deepEqual(await q("select daily_limit from sending_accounts where workspace_id = $1", [u.ws]), [{ daily_limit: 100 }], "the trial's 50 a day goes up with the paid plan");
     assert.deepEqual((await q("select name from heartbeats where name like 'razorpay%' order by name")).map((r) => r.name), ["razorpay_webhook", "razorpay_webhook_refused"], "the admin overview can tell whether webhooks arrive");
     assert.ok(w.current_period_end);
     await q("update workspaces set plan = 'starter' where id = $1", [u.ws]);

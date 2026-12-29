@@ -127,6 +127,24 @@ function dailyCap(provider: Provider, planId: PlanId) {
   return Math.min(PRESETS[provider].maxDaily, PLANS[planId].maxDailyPerAccount ?? Infinity);
 }
 
+/**
+ * Fits the workspace's email IDs to a new plan. Moving to the trial caps each ID at the trial's daily limit;
+ * moving off it raises IDs still at that cap to their provider's usual daily amount. Limits a user set
+ * themselves (anything other than the trial cap) are left alone.
+ */
+export async function fitDailyLimits(workspaceId: string, planId: PlanId) {
+  const cap = PLANS.trial.maxDailyPerAccount ?? 0;
+  const own = PLANS[planId].maxDailyPerAccount;
+  if (own !== null) {
+    await db.update(sendingAccounts).set({ dailyLimit: sql`least(${sendingAccounts.dailyLimit}, ${own})` })
+      .where(and(eq(sendingAccounts.workspaceId, workspaceId), sql`${sendingAccounts.dailyLimit} > ${own}`));
+    return;
+  }
+  const usual = sql.join(Object.entries(PRESETS).map(([p, preset]) => sql`when ${p} then ${preset.daily}`), sql` `);
+  await db.update(sendingAccounts).set({ dailyLimit: sql`(case ${sendingAccounts.provider} ${usual} else ${sendingAccounts.dailyLimit} end)` })
+    .where(and(eq(sendingAccounts.workspaceId, workspaceId), eq(sendingAccounts.dailyLimit, cap)));
+}
+
 /* ---------- connection checks ---------- */
 
 export type Settings = { authType?: "password" | "oauth"; provider?: Provider; email: string; fromName: string; username: string; password: string; smtpHost: string; smtpPort: number; smtpSecurity: Security; imapHost: string | null; imapPort: number | null; imapSecurity: Security | null };

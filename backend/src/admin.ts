@@ -7,6 +7,7 @@ import { adminNotes, auditLog, campaignRecipients, campaigns, contactMessages, e
 import { sendResetCode } from "./auth/index.ts";
 import { PLANS, SALE_PLAN_IDS, type PlanId } from "./plans.ts";
 import { config as billingConfig, subscriptionStatus } from "./billing/index.ts";
+import { fitDailyLimits } from "./accounts/index.ts";
 import { cleanUp, saveSystemSettings, setSendingPaused, systemHealth, systemSettings } from "./system.ts";
 
 export type Viewer = { id: string; email: string; isPlatformAdmin: boolean };
@@ -141,8 +142,9 @@ export async function giveFreePlan(viewer: Viewer, id: unknown, plan: unknown): 
     if (!["missing", "cancelled", "completed", "expired"].includes(status)) return { error: "This workspace pays through Razorpay. Cancel that subscription first (their Billing page, or the Razorpay dashboard), then give the free plan." };
   }
   await db.update(workspaces).set({ plan: p.data, billingStatus: "manual", pendingPlan: null, cancelAtPeriodEnd: false, subscriptionId: null }).where(eq(workspaces.id, id));
+  await fitDailyLimits(id, p.data);
   await audit(viewer, "give free plan", "workspace", id, PLANS[p.data].name);
-  return { done: `${PLANS[p.data].name} is now free for this workspace. It will never be billed.` };
+  return { done: `${PLANS[p.data].name} plan is now active for this workspace, free. It will never be billed.` };
 }
 
 /** Takes a free plan away. The workspace then needs a paid plan (or the ₹1 trial) to send again. */
@@ -152,6 +154,7 @@ export async function removeFreePlan(viewer: Viewer, id: unknown): Promise<Resul
   const [row] = await db.update(workspaces).set({ plan: "trial", billingStatus: "none" })
     .where(and(eq(workspaces.id, id), eq(workspaces.billingStatus, "manual"))).returning({ id: workspaces.id });
   if (!row) return { error: "This workspace doesn’t have a free plan." };
+  await fitDailyLimits(id, "trial");
   await audit(viewer, "remove free plan", "workspace", id);
   return { done: "Free plan removed. They need to choose a plan to send again." };
 }

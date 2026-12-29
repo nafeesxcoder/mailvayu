@@ -182,16 +182,20 @@ describe("campaigns", { concurrency: 1 }, () => {
     await s.b.submit("/contacts/suppressed", { email: "blocked@x5.test" }, { pick: ">Add to list<" });
     const saved = await C.saveDraft(s.ws, null, draft(s, { name: "", subject: "", accountIds: [] }));
     const problems = (await C.launchProblems(s.ws, saved.id)).join(" ");
-    for (const m of [/subject line/, /email ID to send from/, /postal address/]) assert.match(problems, m);
+    for (const m of [/subject line/, /email ID to send from/]) assert.match(problems, m);
+    assert.doesNotMatch(problems, /postal address/, "a postal address is optional");
     assert.equal((await q("select name from campaigns where id = $1", [saved.id]))[0].name, "Untitled email", "a campaign is named after its subject");
     assert.match((await s.b.submit("/settings", { name: "Acme", postalAddress: "short" })).text, /Enter your full postal address/);
 
-    await s.b.submit("/settings", { name: "Acme", postalAddress: "Acme Pvt Ltd, 12 MG Road, Bengaluru 560001" });
+    assert.match((await s.b.submit("/settings", { name: "Acme", postalAddress: "" })).text, /Settings saved/);
     const id = await launch(s);
     assert.deepEqual((await q("select email from campaign_recipients where campaign_id = $1 order by email", [id])).map((r) => r.email), ["keep@x5.test", "later@x5.test"]);
     await s.b.submit("/contacts/suppressed", { email: "later@x5.test" }, { pick: ">Add to list<" });
     await drain(2);
     assert.equal(to("later@x5.test").length, 0, "blocked after queueing is still skipped");
+    const [kept] = to("keep@x5.test");
+    assert.match(kept.text, /--\s+\S[^\n]*\s+Unsubscribe: /, "without an address the footer has the sender name and the unsubscribe link");
+    assert.doesNotMatch(kept.text, / · /);
     assert.deepEqual(await q("select status from campaign_recipients where email = 'later@x5.test'"), [{ status: "skipped" }]);
   });
 

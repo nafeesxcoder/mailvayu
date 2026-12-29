@@ -89,6 +89,12 @@ async function endLapsed(workspaceId: string) {
   await db.update(workspaces).set({ billingStatus: "cancelled", cancelAtPeriodEnd: false })
     .where(and(eq(workspaces.id, workspaceId), eq(workspaces.billingStatus, "active"), eq(workspaces.cancelAtPeriodEnd, true), lt(workspaces.currentPeriodEnd, new Date())));
 }
+/** Fits the workspace's email IDs to its new plan (a trial's 50 a day goes up once a monthly plan starts). */
+async function fitLimits(workspaceId: string, plan: PlanId) {
+  // Loaded when needed: the accounts module imports this one.
+  const { fitDailyLimits } = await import("../accounts/index.ts");
+  await fitDailyLimits(workspaceId, plan);
+}
 /** An unpaid checkout opened again within this time reuses its subscription, which keeps the trial's promised end. */
 const REUSE_MS = 60 * 60_000;
 
@@ -209,6 +215,7 @@ async function apply(w: Workspace, sub: Sub): Promise<boolean> {
   }
   if (!set) return false;
   await db.update(workspaces).set(mine ? set : { ...set, subscriptionId: sub.id }).where(eq(workspaces.id, w.id));
+  if (set.plan) await fitLimits(w.id, set.plan as PlanId);
   if (set.billingStatus === "active") await redeem(w.id, sub);
   return true;
 }
@@ -342,6 +349,7 @@ export async function confirmCheckout(workspaceId: string, input: { paymentId?: 
       // With a promo code, the plan is paid until its days end; otherwise until the end of this month.
       currentPeriodEnd: sub.notes?.promo ? paidUntil(sub) : sub.current_end ? new Date(Number(sub.current_end) * 1000) : null,
     }).where(eq(workspaces.id, workspaceId));
+  await fitLimits(workspaceId, trial ? "trial" : planFor(String(sub.plan_id ?? "")) ?? w.pendingPlan ?? TRIAL_PLAN);
   if (!trial) await redeem(workspaceId, sub);
   return { done: paidMessage(trial ? "trialing" : "active") ?? "" };
 }
@@ -374,6 +382,7 @@ export async function changePlan(workspaceId: string, plan: unknown): Promise<Re
   if (s.plan === p.data) return { error: `You’re already on ${PLANS[p.data].name}.` };
   await razorpay("PATCH", `/subscriptions/${s.subscriptionId}`, { plan_id: config().planIds[p.data], schedule_change_at: "now", customer_notify: 1 });
   await db.update(workspaces).set({ plan: p.data }).where(eq(workspaces.id, workspaceId));
+  await fitLimits(workspaceId, p.data);
   return { done: `Switched to ${PLANS[p.data].name}. Razorpay adjusts the charge for the rest of the month.` };
 }
 

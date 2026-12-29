@@ -69,9 +69,10 @@ describe("admin panel", { concurrency: 1 }, () => {
     assert.match(clean(await o.b.go("/dashboard")), /MailVayu has paused this workspace[\s\S]*Too many bounces/);
     assert.match(done(await a.b.submit(page, {}, { pick: ">Resume workspace<" })), /Workspace resumed/);
 
-    assert.match(done(await a.b.submit(page, { plan: "max" }, { pick: 'name="plan"' })), /Max is now free for this workspace/);
+    assert.match(done(await a.b.submit(page, { plan: "max" }, { pick: 'name="plan"' })), /Max plan is now active for this workspace, free/);
     assert.deepEqual(await q("select plan, billing_status from workspaces where id = $1", [o.ws]), [{ plan: "max", billing_status: "manual" }]);
-    assert.match(clean(await o.b.go("/billing")), /Your Max plan is free, given by MailVayu/);
+    assert.match(clean(await o.b.go("/billing")), /Max plan[\s\S]*Active[\s\S]*Your Max plan is active\. Connect up to 1,000 email IDs/);
+    assert.doesNotMatch(clean(await o.b.go("/billing")), /free|given by/i);
     const log = clean(await a.b.go("/admin/audit"));
     for (const m of [/pause workspace/, /resume workspace/, /give free plan/, /Too many bounces/]) assert.match(log, m);
     assert.match(clean(await a.b.go(page)), /Admin history[\s\S]*give free plan/);
@@ -79,16 +80,24 @@ describe("admin panel", { concurrency: 1 }, () => {
     // From the person's own page: give a free plan to their workspace, then take it away.
     const family = await user();
     const userPage = `/admin/users/${family.id}`;
+    // Email IDs connected during the trial (capped at 50 a day) get their normal daily amount with the plan.
+    await q(`insert into sending_accounts (workspace_id, from_name, email, provider, username, password_enc, smtp_host, smtp_port, smtp_security, daily_limit) values
+      ($1, 'F', 'f1@family.test', 'gmail', 'x', 'v1:x:x:x', 'localhost', 1036, 'none', 50), ($1, 'F', 'f2@family.test', 'zoho', 'x', 'v1:x:x:x', 'localhost', 1036, 'none', 50),
+      ($1, 'F', 'f3@family.test', 'gmail', 'x', 'v1:x:x:x', 'localhost', 1036, 'none', 30)`, [family.ws]);
+    const limits = async () => (await q("select email, daily_limit from sending_accounts where workspace_id = $1 order by email", [family.ws])).map((r) => r.daily_limit);
     assert.match(clean(await a.b.go(userPage)), /Free plan[\s\S]*Give free plan/);
-    assert.match(done(await a.b.submit(userPage, { plan: "growth" }, { pick: 'name="workspaceId"' })), /Growth is now free/);
+    assert.match(done(await a.b.submit(userPage, { plan: "growth" }, { pick: 'name="workspaceId"' })), /Growth plan is now active/);
     assert.deepEqual(await q("select plan, billing_status from workspaces where id = $1", [family.ws]), [{ plan: "growth", billing_status: "manual" }]);
+    assert.deepEqual(await limits(), [100, 200, 30]);
+    assert.match(clean(await family.b.go("/billing")), /Growth plan[\s\S]*Active[\s\S]*Your plan/);
     assert.match(clean(await a.b.go(userPage)), /Free Growth/);
     assert.match(done(await a.b.submit(userPage, {}, { pick: ">Remove free plan<" })), /Free plan removed/);
     assert.deepEqual(await q("select plan, billing_status from workspaces where id = $1", [family.ws]), [{ plan: "trial", billing_status: "none" }]);
+    assert.deepEqual(await limits(), [50, 50, 30]);
 
     // Or straight from the users list.
     const list = `/admin/users?q=${encodeURIComponent(family.email)}`;
-    assert.match(done(await a.b.submit(list, { plan: "pro" }, { pick: [`value="${family.ws}"`, ">Give free<"] })), /Pro is now free for this workspace/);
+    assert.match(done(await a.b.submit(list, { plan: "pro" }, { pick: [`value="${family.ws}"`, ">Give free<"] })), /Pro plan is now active for this workspace/);
     assert.deepEqual(await q("select plan, billing_status from workspaces where id = $1", [family.ws]), [{ plan: "pro", billing_status: "manual" }]);
     assert.match(clean(await a.b.go(list)), /Remove free Pro/);
     assert.match(done(await a.b.submit(list, {}, { pick: [`value="${family.ws}"`, ">Remove free Pro<"] })), /Free plan removed/);

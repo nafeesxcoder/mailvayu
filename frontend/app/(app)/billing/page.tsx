@@ -25,7 +25,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
   if (started) redirect(`/dashboard?done=${encodeURIComponent(started)}`);
   const canManage = user.role !== "member";
   const current = PLANS[s.plan as PlanId];
-  const live = s.status === "active" || s.status === "trialing";
+  const live = s.status === "active" || s.status === "trialing" || s.status === "manual";
   // A promo code works when choosing a plan: without one, or after a plan ended or its payment failed.
   const canBuy = canManage && s.configured && (s.status === "none" || s.status === "cancelled" || s.status === "past_due");
   const typed = typeof code === "string" ? code.trim().slice(0, 30) : "";
@@ -43,7 +43,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
     },
     past_due: { badge: "Payment failed", text: "The last payment didn’t go through, so sending is stopped. Razorpay retries automatically; update your payment method from the link in their email." },
     cancelled: { badge: "Paused", text: "Your subscription has ended. Choose a plan to send again." },
-    manual: { badge: "Free", text: `Your ${current.name} plan is free, given by MailVayu. You won’t be charged.` },
+    manual: { badge: "Active", text: `Your ${current.name} plan is active. Connect up to ${current.maxAccounts.toLocaleString("en-IN")} email IDs and send campaigns.` },
   }[s.status];
 
   return (
@@ -55,7 +55,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
       <section className="panel plan-now">
         <div className="between"><h2>{s.status === "none" ? "No plan yet" : `${current.name} plan`}</h2><Badge>{status.badge}</Badge></div>
         <p>{status.text}</p>
-        {canManage && live && !s.cancelAtPeriodEnd && <p className="fine">Want to cancel, or a problem with a payment? <Link className="link" href="/support?topic=cancel">Ask Support</Link>. Cancel within {REFUND_HOURS} hours of a payment and we refund it.</p>}
+        {canManage && live && s.status !== "manual" && !s.cancelAtPeriodEnd && <p className="fine">Want to cancel, or a problem with a payment? <Link className="link" href="/support?topic=cancel">Ask Support</Link>. Cancel within {REFUND_HOURS} hours of a payment and we refund it.</p>}
       </section>
 
       {canManage && s.status === "none" && !s.trialUsed && (
