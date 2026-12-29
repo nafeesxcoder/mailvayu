@@ -1,5 +1,5 @@
-// Reads the people a campaign goes to from text pasted out of Excel or Google Sheets: one person per line, cells
-// split by tabs (or commas or semicolons). A first line of headings such as "Email  First name  Company" says which
+// Reads the people a campaign goes to from text pasted out of Excel or Google Sheets (one person per line, cells
+// split by tabs, commas or semicolons), or a typed list with several addresses on one line. A first line of headings such as "Email  First name  Company" says which
 // cell is which, so {{first_name}} and {{company}} can be filled in; without one, only the email is used.
 // Plain code with no imports, so the composer can count addresses as they're pasted.
 
@@ -29,18 +29,27 @@ export function parsePasted(text: string): { people: Pasted[]; skipped: number; 
   const seen = new Set<string>();
   const people: Pasted[] = [];
   let skipped = 0, repeated = 0;
+  const add = (person: Pasted) => {
+    if (seen.has(person.email)) { repeated++; return; }
+    seen.add(person.email);
+    people.push(person);
+  };
   for (const line of lines) {
+    // Typed or pasted as a list ("a@x.com, b@x.com c@x.com"): every address on the line is a person. Rows from Excel
+    // or Sheets come with tabs and keep one person per row.
+    if (!columns && !line.includes("\t")) {
+      const found = line.split(/[\s,;]+/).map(clean).filter((c) => EMAIL.test(c));
+      if (found.length > 1) { for (const email of found) add({ email: email.toLowerCase(), firstName: "", lastName: "", company: "" }); continue; }
+    }
     const cells = cellsOf(line);
     const at = columns && columns.indexOf("email") < cells.length && EMAIL.test(cells[columns.indexOf("email")]) ? columns.indexOf("email") : cells.findIndex((c) => EMAIL.test(c));
     if (at < 0) { skipped++; continue; }
     const email = cells[at].toLowerCase();
-    if (seen.has(email)) { repeated++; continue; }
-    seen.add(email);
     const person: Pasted = { email, firstName: "", lastName: "", company: "" };
     if (columns) columns.forEach((col, i) => { if (col && col !== "email" && cells[i] && !person[col]) person[col] = cells[i].slice(0, 100); });
     // "Asha Rao" under a Name heading: the first word is the first name, unless a Last name column was given.
     if (columns && !columns.includes("lastName") && person.firstName.includes(" ")) [person.firstName, person.lastName] = [person.firstName.split(/\s+/)[0], person.firstName.split(/\s+/).slice(1).join(" ")];
-    people.push(person);
+    add(person);
   }
   return { people, skipped, repeated };
 }

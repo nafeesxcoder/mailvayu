@@ -415,6 +415,17 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.match((await C.launch(s.ws, none.id, null)).error, /Paste the email addresses to send to/);
   });
 
+  test("several addresses typed on one line each get the email", async () => {
+    const s = await setup({ people: ["listed@p3.test"] });
+    const typed = "one@p3.test, two@p3.test three@p3.test;four@p3.test\nfive@p3.test, ONE@p3.test";
+    const saved = await C.saveDraft(s.ws, null, draft(s, { listId: "", toText: typed, accountIds: s.accountIds }));
+    assert.equal((await C.launch(s.ws, saved.id, null)).done, "Campaign is sending.");
+    await drain(5);
+    assert.deepEqual((await q("select email from campaign_recipients where campaign_id = $1 order by position", [saved.id])).map((r) => r.email),
+      ["one@p3.test", "two@p3.test", "three@p3.test", "four@p3.test", "five@p3.test"], "every address, in order, repeats left out");
+    for (const who of ["one", "two", "three", "four", "five"]) assert.equal(to(`${who}@p3.test`).length, 1, `${who} got it once`);
+  });
+
   test("the admin's System settings: pause all sending, people per email, the gap, and several IDs at once", async () => {
     const Y = await import("../src/system.ts");
     const s = await setup({ people: ["listed@sys0.test"], limits: [50, 50, 50] });
