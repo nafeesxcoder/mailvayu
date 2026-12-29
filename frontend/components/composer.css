@@ -36,6 +36,8 @@
 /* To: the people pasted from a spreadsheet, and how many there are. Over 100 turns red and Send waits. */
 .composer-fields .composer-to { min-height: 72px; max-height: 240px; line-height: 1.5; white-space: pre; overflow: auto; }
 .composer-fields .composer-to.is-over { border-color: #b42318; }
+.to-private { display: flex; align-items: center; gap: 6px; font-size: .85rem; font-weight: 400; color: var(--muted); }
+.to-private svg { color: #17803d; flex: none; }
 .to-count { font-size: .85rem; font-weight: 400; color: var(--muted); }
 .to-count.is-over { color: #b42318; font-weight: 600; }
 

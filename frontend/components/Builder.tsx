@@ -170,9 +170,10 @@ export function Builder({ id, initial, status, scheduledAt, senders, files: save
             </div>
           </div>
           <label>
-            To
+            Recipients
             <textarea className={`composer-to${tooMany ? " is-over" : ""}`} value={draft.toText} onChange={(e) => set("toText", e.target.value)} rows={4} spellCheck={false}
-              placeholder={`Type or paste email addresses, up to ${MAX_PASTE}`} aria-describedby="campaign-to-count" />
+              placeholder={`Type or paste email addresses, up to ${MAX_PASTE}`} aria-describedby="campaign-to-private campaign-to-count" />
+            <small id="campaign-to-private" className="to-private"><Icon name="check" size={14} />Each person gets their own email. Nobody sees who else it was sent to.</small>
             {count > 0 && <span id="campaign-to-count" className={`to-count${tooMany ? " is-over" : ""}`} role={tooMany ? "alert" : "status"}>{
               tooMany ? <>You pasted <b>{num(count)}</b> email addresses. You can send to up to {MAX_PASTE} at a time. Remove {num(count - MAX_PASTE)} to send.</>
               : <><b>{num(count)}</b> {count === 1 ? "email address" : "email addresses"}{chosen && !later && count > room && <>. {chosen.email} can send only {num(room)} more today</>}{pasted.repeated > 0 && <>. {num(pasted.repeated)} repeated {pasted.repeated === 1 ? "one was" : "ones were"} left out</>}{pasted.skipped > 0 && <>. {num(pasted.skipped)} {pasted.skipped === 1 ? "line has" : "lines have"} no email address</>}.</>
