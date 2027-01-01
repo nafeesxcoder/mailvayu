@@ -2,15 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { after } from "next/server";
 import { listAccounts } from "@mailvanta/backend/accounts";
-import { getConversation, listConversations, markReadOnServer, unreadCount, type Filter } from "@mailvanta/backend/inbox";
+import { getConversation, INBOX_PAGE_SIZE, listConversations, markReadOnServer, unreadCount, type Filter } from "@mailvanta/backend/inbox";
 import { Done } from "@/components/contacts/ContactsNav";
 import { ComposeForm } from "@/components/inbox/ComposeForm";
+import { ForwardForm } from "@/components/inbox/ForwardForm";
 import { ReplyForm } from "@/components/inbox/ReplyForm";
 import { Icon } from "@/components/Icon";
 import { AllNav, INBOX_VIEWS } from "@/components/mail/AllNav";
+import { MailWorking, SelectAll } from "@/components/mail/MailClient";
+import { Respond } from "@/components/mail/Respond";
 import { EmptyArt } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
-import { markLead, moveOutOfSpam, refreshInbox } from "@/lib/inbox/actions";
+import { actOnConversations, markLead, moveOutOfSpam, refreshInbox } from "@/lib/inbox/actions";
 import { fullDate, htmlDoc, one, sizeText, when } from "@/lib/mail/view";
 
 export const metadata: Metadata = { title: "All inboxes", referrer: "no-referrer" };
@@ -28,15 +31,16 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
   const view = INBOX_VIEWS.find((v) => v.id === one(sp.f)) ?? INBOX_VIEWS[0];
   const filter: Filter = view.id;
   const accountId = one(sp.a), q = one(sp.q).slice(0, 100), selected = one(sp.c);
+  const pageNo = Math.max(1, Math.floor(Number(one(sp.p)) || 1));
   const params = (extra: Record<string, string>) => {
     const p = new URLSearchParams({ ...(filter !== "all" && { f: filter }), ...(accountId && { a: accountId }), ...(q && { q }), ...extra });
     return `/inbox${p.size ? `?${p}` : ""}`;
   };
   const composing = one(sp.new) === "1";
   // The list isn't shown while a conversation is open, so it isn't read then.
-  const [accounts, rows, convo, unread] = await Promise.all([
+  const [accounts, listed, convo, unread] = await Promise.all([
     listAccounts(workspace.id),
-    composing || selected ? [] : listConversations(workspace.id, { filter, accountId, q }),
+    composing || selected ? { rows: [], total: 0, page: 1, pages: 1 } : listConversations(workspace.id, { filter, accountId, q, page: pageNo }),
     !composing && selected ? getConversation(workspace.id, selected) : null,
     unreadCount(workspace.id).catch(() => 0),
   ]);
@@ -61,13 +65,17 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
     );
   }
 
-  const list = params({});
-  const here = params(selected ? { c: selected } : {});
+  const { rows } = listed;
+  const list = params(listed.page > 1 ? { p: String(listed.page) } : {});
+  const here = selected ? params({ c: selected }) : list;
 
   if (selected) {
     // Mark the conversation read in Gmail or Outlook too, after the page is sent.
     if (convo) after(() => markReadOnServer(workspace.id, selected).catch(() => {}));
     const latest = convo?.messages.at(-1);
+    const received = convo?.messages.filter((m) => m.folder !== "sent") ?? [];
+    // The email Forward sends: the one picked with its own Forward link, or else the newest.
+    const toForward = convo?.messages.find((m) => m.id === one(sp.fwd)) ?? latest;
     return (
       <div className="mail-layout">
         <AllNav current={filter} accounts={mailboxes} unread={unread} />
@@ -80,6 +88,17 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
             <>
               <h1 className="mail-title">{latest?.subject || "(no subject)"}</h1>
               <p className="fine mail-with">{convo.counterpart} · with {convo.account.email}</p>
+              <form action={actOnConversations} className="mail-tools">
+                <input type="hidden" name="key" value={selected} />
+                <input type="hidden" name="back" value={here} />
+                <input type="hidden" name="list" value="1" />
+                {received.length > 0 && <a className="btn outline small" href="#reply" title="Reply"><Icon name="reply" size={16} /><span className="mail-tool-label">Reply</span></a>}
+                <a className="btn outline small" href="#forward" title="Forward"><Icon name="forward" size={16} /><span className="mail-tool-label">Forward</span></a>
+                {received.some((m) => m.folder === "inbox") && <button className="btn outline small" name="action" value="archive" title="Archive"><Icon name="archive" size={16} /><span className="mail-tool-label">Archive</span></button>}
+                <button className="btn outline small" name="action" value="trash" title="Delete"><Icon name="trash" size={16} /><span className="mail-tool-label">Delete</span></button>
+                {received.length > 0 && <button className="btn outline small" name="action" value="unread" title="Mark as unread"><Icon name="eye" size={16} /><span className="mail-tool-label">Mark as unread</span></button>}
+                <MailWorking />
+              </form>
               <div className="mail-leads" role="group" aria-label="Lead status">
                 {LEADS.map((v) => (
                   <form key={v.id} action={markLead}>
@@ -99,7 +118,10 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
                         <p><b>{name}</b> {!mine && m.fromName && <span className="fine">&lt;{m.fromEmail}&gt;</span>}</p>
                         <p className="fine">{m.subject}</p>
                       </div>
-                      <time className="fine" dateTime={m.sentAt.toISOString()}>{fullDate(m.sentAt)}</time>
+                      <span className="mail-msg-side">
+                        <time className="fine" dateTime={m.sentAt.toISOString()}>{fullDate(m.sentAt)}</time>
+                        <Link className="mail-msg-forward" href={`${params({ c: selected, fwd: m.id })}#forward`} title="Forward this email" aria-label={`Forward the email of ${fullDate(m.sentAt)}`}><Icon name="forward" size={16} /></Link>
+                      </span>
                     </div>
                     {m.folder === "spam" && <div className="mail-empty-bar">This email is in the spam folder.<form action={moveOutOfSpam}><input type="hidden" name="id" value={m.id} /><button className="btn outline small">Not spam</button></form></div>}
                     {m.html && !mine
@@ -114,13 +136,28 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
                   </article>
                 );
               })}
-              <div className="mail-reply"><ReplyForm conversation={`${convo.account.id}:${convo.counterpart}`} to={convo.counterpart} from={convo.account.email} /></div>
+              <div className="mail-reply">
+                <Respond open={one(sp.fwd) ? "forward" : null}
+                  reply={received.length > 0 && <ReplyForm conversation={`${convo.account.id}:${convo.counterpart}`} to={convo.counterpart} from={convo.account.email} />}
+                  forward={toForward && <ForwardForm key={toForward.id} conversation={`${convo.account.id}:${convo.counterpart}`} id={toForward.id} subject={toForward.subject} from={convo.account.email} />} />
+              </div>
             </>
           )}
         </section>
       </div>
     );
   }
+
+  const firstRow = listed.total ? (listed.page - 1) * INBOX_PAGE_SIZE + 1 : 0;
+  const lastRow = Math.min(listed.total, listed.page * INBOX_PAGE_SIZE);
+  const pageLink = (n: number) => params(n > 1 ? { p: String(n) } : {});
+  const pager = listed.total > 0 && (
+    <span className="mail-pager">
+      <span className="fine">{firstRow.toLocaleString("en-IN")}–{lastRow.toLocaleString("en-IN")} of {listed.total.toLocaleString("en-IN")}</span>
+      {listed.page > 1 ? <Link className="btn outline small" href={pageLink(listed.page - 1)} aria-label="Newer"><Icon name="back" size={16} /></Link> : <span className="btn outline small" aria-disabled="true"><Icon name="back" size={16} /></span>}
+      {listed.page < listed.pages ? <Link className="btn outline small" href={pageLink(listed.page + 1)} aria-label="Older"><Icon name="next" size={16} /></Link> : <span className="btn outline small" aria-disabled="true"><Icon name="next" size={16} /></span>}
+    </span>
+  );
 
   return (
     <div className="mail-layout">
@@ -158,22 +195,44 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
         ) : rows.length === 0 ? (
           <div className="mail-empty"><Icon name={view.icon} size={34} /><p>{q || accountId ? "Nothing matches this search." : view.empty}</p></div>
         ) : (
-          <ul className="mail-rows inbox-rows">
-            {rows.map((r) => (
-              <li key={r.key} className={r.unread ? "unread" : undefined}>
-                <Link className="mail-row-link" href={params({ c: r.key })}>
-                  <span className="mail-who">{r.person_name || r.counterpart}</span>
-                  <span className="mail-subject">{r.subject || "(no subject)"}{r.preview && <span className="mail-snippet"> – {r.preview}</span>}</span>
-                  <span className="mail-tags">
-                    {r.lead && <span className="mail-status info">{leadLabel[r.lead]}</span>}
-                    {r.replied && <span className="mail-status ok">Replied</span>}
-                    {several && <span className="mail-id" title={`To ${r.account_email}`}>{r.account_email}</span>}
+          <form action={actOnConversations} className="mail-list">
+            <input type="hidden" name="back" value={here} />
+            <div className="mail-tools">
+              <SelectAll name="key" />
+              {/* Like Gmail, the actions show once a conversation is ticked. */}
+              <button className="btn outline small mail-act" name="action" value="read" title="Mark as read"><Icon name="check" size={16} /><span className="mail-tool-label">Mark as read</span></button>
+              <button className="btn outline small mail-act" name="action" value="unread" title="Mark as unread"><Icon name="eye" size={16} /><span className="mail-tool-label">Mark as unread</span></button>
+              {filter !== "spam" && <button className="btn outline small mail-act" name="action" value="archive" title="Archive"><Icon name="archive" size={16} /><span className="mail-tool-label">Archive</span></button>}
+              <button className="btn outline small mail-act" name="action" value="trash" title="Delete"><Icon name="trash" size={16} /><span className="mail-tool-label">Delete</span></button>
+              <span className="mail-hint fine">Tick conversations to mark, archive or delete them</span>
+              <MailWorking />
+              {pager}
+            </div>
+            <ul className="mail-rows inbox-rows">
+              {rows.map((r) => (
+                <li key={r.key} className={r.unread ? "unread" : undefined}>
+                  <input type="checkbox" className="mail-check" name="key" value={r.key} aria-label={`Select conversation with ${r.person_name || r.counterpart}`} />
+                  <Link className="mail-row-link" href={params({ c: r.key })}>
+                    <span className="mail-who">{r.person_name || r.counterpart}{r.total > 1 && <span className="mail-count"> {r.total}</span>}</span>
+                    <span className="mail-subject">{r.subject || "(no subject)"}{r.preview && <span className="mail-snippet"> – {r.preview}</span>}</span>
+                    <span className="mail-tags">
+                      {r.lead && <span className="mail-status info">{leadLabel[r.lead]}</span>}
+                      {r.replied && <span className="mail-status ok">Replied</span>}
+                      {several && <span className="mail-id" title={`To ${r.account_email}`}>{r.account_email}</span>}
+                    </span>
+                    <time dateTime={new Date(r.sent_at).toISOString()}>{when(new Date(r.sent_at))}</time>
+                  </Link>
+                  {/* Gmail's quick buttons on the row under the mouse. */}
+                  <span className="mail-hover">
+                    {filter !== "spam" && <button name="one" value={`archive|${r.key}`} title="Archive" aria-label={`Archive conversation with ${r.counterpart}`}><Icon name="archive" size={17} /></button>}
+                    <button name="one" value={`trash|${r.key}`} title="Delete" aria-label={`Delete conversation with ${r.counterpart}`}><Icon name="trash" size={17} /></button>
+                    <button name="one" value={`${r.unread ? "read" : "unread"}|${r.key}`} title={r.unread ? "Mark as read" : "Mark as unread"} aria-label={r.unread ? `Mark conversation with ${r.counterpart} as read` : `Mark conversation with ${r.counterpart} as unread`}><Icon name={r.unread ? "check" : "eye"} size={17} /></button>
                   </span>
-                  <time dateTime={new Date(r.sent_at).toISOString()}>{when(new Date(r.sent_at))}</time>
-                </Link>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+            <div className="mail-tools mail-tools-end">{pager}</div>
+          </form>
         )}
       </section>
     </div>

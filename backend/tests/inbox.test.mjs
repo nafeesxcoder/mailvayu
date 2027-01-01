@@ -32,8 +32,9 @@ const clean = (res) => res.text.replace(/<!-- -->/g, "");
 let n = 0;
 
 /** A fresh IMAP server with an INBOX and a Spam folder, and one user. */
-async function mailbox(user, password = "pw") {
-  const server = hoodiecrow({ plugins: ["SPECIAL-USE", "MOVE", "UIDPLUS"], users: { [user]: { password } }, storage: { INBOX: { messages: [] }, "": { separator: "/", folders: { Spam: { "special-use": "\\Junk", messages: [] } } } } });
+async function mailbox(user, password = "pw", { trash = false } = {}) {
+  const folders = { Spam: { "special-use": "\\Junk", messages: [] }, ...(trash && { Trash: { "special-use": "\\Trash", messages: [] }, Archive: { "special-use": "\\Archive", messages: [] } }) };
+  const server = hoodiecrow({ plugins: ["SPECIAL-USE", "MOVE", "UIDPLUS"], users: { [user]: { password } }, storage: { INBOX: { messages: [] }, "": { separator: "/", folders } } });
   await new Promise((r) => server.listen(0, r));
   servers.add(server);
   const port = server.server.address().port;
@@ -43,7 +44,7 @@ async function mailbox(user, password = "pw") {
   return { port, deliver, count, close: () => new Promise((r) => { servers.delete(server); server.close(() => r()); }) };
 }
 
-async function setup(people) {
+async function setup(people, opts = {}) {
   const u = await t.loggedIn();
   const [{ workspace_id: ws }] = await q("select workspace_id from members m join users u on u.id = m.user_id where u.email = $1", [u.email]);
   await u.b.submit("/settings", { name: "Acme", postalAddress: "Acme Pvt Ltd, 12 MG Road, Bengaluru 560001" });
@@ -51,7 +52,7 @@ async function setup(people) {
   await K.importContacts(ws, new File([csv], "p.csv", { type: "text/csv" }), { newList: "Leads" });
   const [{ id: listId }] = await q("select id from lists where workspace_id = $1", [ws]);
   const email = `sales${++n}@acme.test`;
-  const box = await mailbox(email);
+  const box = await mailbox(email, "pw", opts);
   const res = await u.b.submit("/accounts/new", { provider: "custom", inUse: "yes", email, fromName: "Rahul", password: "pw", dailyLimit: "50", smtpHost: "localhost", smtpPort: String(SMTP), smtpSecurity: "none", imapHost: "localhost", imapPort: String(box.port), imapSecurity: "none" });
   assert.equal(res.status, 303, "connected with IMAP: " + clean(res).match(/notice bad[^>]*>([^<]*)/)?.[1]);
   const [account] = await q("select * from sending_accounts where workspace_id = $1", [ws]);
@@ -214,6 +215,87 @@ describe("inbox", { concurrency: 1 }, () => {
     await s.box.close();
   });
 
+  test("All inboxes works like Gmail: 50 a page, tick to mark read, unread, archive or delete, and forward any email", async () => {
+    const s = await setup([["c1@lead.test", "C"]], { trash: true });
+    for (let i = 1; i <= 55; i++) {
+      await s.box.deliver("INBOX", `From: Person ${i} <p${i}@many.test>\nTo: ${s.email}\nSubject: Hello ${i}\nMessage-ID: <m${i}@many.test>\nDate: ${new Date(Date.now() - i * 60_000).toUTCString()}\n\nNote number ${i}.`);
+    }
+    await sync(s);
+    const done = (r) => new URL(r.location ?? "/", "http://x").searchParams.get("done") ?? "";
+    const keysOn = (html) => [...html.matchAll(/name="key" value="([^"]+)"/g)].map((m) => m[1]);
+    const first = clean(await s.b.go("/inbox"));
+    assert.match(first, /1–50 of 55/);
+    assert.match(first, /aria-label="Select all conversations on this page"/);
+    const page1 = keysOn(first);
+    assert.equal(page1.length, 50, "50 conversations a page, newest first");
+    assert.equal(page1[0], `${s.accountId}:p1@many.test`);
+    const second = clean(await s.b.go("/inbox?p=2"));
+    assert.match(second, /51–55 of 55/);
+    assert.deepEqual(keysOn(second), [51, 52, 53, 54, 55].map((i) => `${s.accountId}:p${i}@many.test`));
+
+    // Tick all 50 on the first page and Delete: they go to Trash on the mail server and the next ones move up.
+    const LIST = { pick: 'class="mail-list"' };
+    const res = await s.b.submit("/inbox", { action: "trash", key: page1 }, LIST);
+    assert.match(done(res), /50 conversations moved to trash/);
+    assert.equal(await s.box.count("Trash"), 50);
+    assert.equal(await s.box.count("INBOX"), 5);
+    const after = clean(await s.b.go("/inbox"));
+    assert.match(after, /1–5 of 5/);
+    assert.equal(keysOn(after).length, 5);
+    // A page left empty shows the last page that still has mail.
+    assert.match(clean(await s.b.go("/inbox?p=2")), /1–5 of 5/);
+
+    // Read, unread (one row's own button) and archive.
+    const [k51, k52] = [51, 52].map((i) => `${s.accountId}:p${i}@many.test`);
+    assert.match(done(await s.b.submit("/inbox", { action: "read", key: [k51, k52] }, LIST)), /2 conversations marked as read/);
+    assert.deepEqual((await q("select bool_and(seen) as seen from inbox_messages where counterpart in ('p51@many.test', 'p52@many.test')"))[0], { seen: true });
+    assert.match(done(await s.b.submit("/inbox", { one: `unread|${k51}` }, LIST)), /Conversation marked as unread/);
+    assert.deepEqual(await q("select seen from inbox_messages where counterpart = 'p51@many.test'"), [{ seen: false }]);
+    assert.match(clean(await s.b.go("/inbox?f=unread")), /Person 51/);
+    assert.match(done(await s.b.submit("/inbox", { action: "archive", key: [k52] }, LIST)), /Conversation archived/);
+    assert.equal(await s.box.count("Archive"), 1);
+    assert.doesNotMatch(clean(await s.b.go("/inbox")), /Person 52/);
+    assert.match(done(await s.b.submit("/inbox", { action: "trash" }, LIST)), /Choose at least one conversation/);
+
+    // Forward from a conversation: Reply and Forward buttons, and the email goes with its attachment.
+    const boundary = "FWDB";
+    await s.box.deliver("INBOX", `From: Kiran <kiran@client.test>\nTo: ${s.email}\nSubject: Our brief\nMessage-ID: <k1@client.test>\nDate: ${new Date().toUTCString()}\nContent-Type: multipart/mixed; boundary=${boundary}\n\n--${boundary}\nContent-Type: text/plain\n\nBrief attached.\n--${boundary}\nContent-Type: application/pdf\nContent-Disposition: attachment; filename="brief.pdf"\nContent-Transfer-Encoding: base64\n\n${Buffer.from("%PDF-1.4 fake").toString("base64")}\n--${boundary}--`);
+    await sync(s);
+    const key = `${s.accountId}:kiran@client.test`;
+    const convo = clean(await s.b.go(`/inbox?c=${key}`));
+    assert.match(convo, /href="#reply"/);
+    assert.match(convo, /href="#forward"/);
+    assert.match(convo, />Forward</);
+    const fwd = clean(await s.b.submit(`/inbox?c=${key}`, { to: "boss@acme.test, partner@acme.test", body: "Please have a look." }));
+    assert.match(fwd, /Forwarded to 2 people/);
+    const out = await t.until(() => t.inbox().messages.find((m) => m.subject === "Fwd: Our brief"), "the forwarded email");
+    assert.deepEqual(out.attachments.map((a) => a.filename), ["brief.pdf"], "with the email's own attachment");
+    assert.match(out.text, /Please have a look\.[\s\S]*Forwarded message[\s\S]*Brief attached\./);
+    // Our own reply in the conversation can be forwarded too, from its text.
+    assert.equal((await I.sendReply(s.ws, key, "Here is my answer.")).done, "Reply sent.");
+    const [{ id: mine }] = await q("select id from inbox_messages where counterpart = 'kiran@client.test' and folder = 'sent' and subject = 'Re: Our brief'");
+    const again = clean(await s.b.submit(`/inbox?c=${key}&fwd=${mine}`, { to: "pal@acme.test" }));
+    assert.match(again, /Forwarded to pal@acme\.test/);
+    const out2 = await t.until(() => t.inbox().messages.find((m) => m.subject === "Fwd: Re: Our brief"), "the forwarded reply");
+    assert.match(out2.text, /Forwarded message[\s\S]*Here is my answer\./);
+
+    // Mark as unread from the open conversation goes back to the list, so it stays unread.
+    const unreadRes = await s.b.submit(`/inbox?c=${key}`, { action: "unread" }, { pick: 'name="list" value="1"' });
+    assert.doesNotMatch(unreadRes.location ?? "", /[?&]c=/);
+    assert.match(done(unreadRes), /Conversation marked as unread/);
+    assert.match(clean(await s.b.go("/inbox?f=unread")), /Kiran/);
+    // Delete from the conversation itself goes back to the list.
+    const gone = await s.b.submit(`/inbox?c=${key}`, { action: "trash" }, { pick: 'name="list" value="1"' });
+    assert.equal(new URL(gone.location, "http://x").pathname + new URL(gone.location, "http://x").search.replace(/\?done=.*/, ""), "/inbox");
+    assert.match(done(gone), /Conversation moved to trash/);
+    assert.match(clean(await s.b.go(`/inbox?c=${key}`)), /Conversation not found/);
+    // Another workspace can't touch these conversations.
+    const other = await setup([["z@lead.test", "Z"]]);
+    assert.match((await (await import("../src/mailbox.ts")).conversationAction(other.ws, [k51], "trash")).error, /no longer exist/);
+    assert.equal(await s.box.count("INBOX"), 4, "the 4 left: nothing of theirs was touched");
+    await s.box.close(); await other.box.close();
+  });
+
   test("a mailbox that can't be read is reported, not fatal", async () => {
     const s = await setup([["x@lead.test", "X"]]);
     await s.box.close();
@@ -235,7 +317,7 @@ describe("inbox", { concurrency: 1 }, () => {
     assert.equal(await I.setLead(b.ws, "p@lead.test", "interested"), false);
     const [{ id: msgA }] = await q("select id from inbox_messages where workspace_id = $1", [a.ws]);
     assert.match((await I.notSpam(b.ws, msgA)).error, /no longer in spam|no longer exists/);
-    assert.equal((await I.listConversations(b.ws, {})).length, 0);
+    assert.equal((await I.listConversations(b.ws, {})).rows.length, 0);
     await a.box.close(); await b.box.close();
   });
 });

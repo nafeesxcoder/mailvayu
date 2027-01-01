@@ -241,13 +241,13 @@ describe("campaigns", { concurrency: 1 }, () => {
     assert.equal((await C.launch(s.ws, saved.id, null)).done, "Campaign is sending.");
     await drain();
     const m = await t.until(() => to("p1@x11.test")[0], "campaign email");
-    assert.match(m.html, /^<div style="font-family:Arial,Helvetica,sans-serif">\n<div dir="ltr">Hi Asha,<br><br>Are you the right person to talk to about your website\?<br><br>Thanks,<br>Rahul<\/div>/, "lines, the way Gmail writes them, in one plain font");
-    assert.doesNotMatch(m.html, /<img|\/api\/t\//, "no hidden picture and no tracked links");
-    assert.doesNotMatch(m.html, /max-width|<p |<table|<!doctype/i, "no page layout");
+    // No button and no open tracking: sent as plain text only, like an email typed in a simple mail app.
+    assert.ok(!m.html, "no HTML part at all");
+    assert.doesNotMatch(m.text, /\/api\/t\//, "no tracked links");
     // The address and a way to stop the emails, as the law asks, but nothing that marks it as bulk mail.
-    assert.match(m.html, /12 MG Road[\s\S]*just reply &#34;stop&#34;/);
+    assert.match(m.text, /12 MG Road[\s\S]*just reply "stop"\.\n?$/);
     assert.equal(m.listUnsubscribe, undefined);
-    assert.doesNotMatch(m.html, /mailvayu|localhost|unsubscribe/i, "no link to MailVayu at all");
+    assert.doesNotMatch(m.text, /mailvayu|localhost|unsubscribe/i, "no link to MailVayu at all");
     assert.match(m.text, /^Hi Asha,\n\nAre you the right person/);
     // Opens and clicks weren't tracked, so they read Off rather than 0%.
     assert.match(clean(await s.b.go(`/campaigns/${saved.id}`)), /Opened[\s\S]*?>Off<[\s\S]*?Clicked[\s\S]*?>Off</);

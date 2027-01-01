@@ -14,7 +14,7 @@ import { checkMailServer } from "./accounts/network.ts";
 import { db } from "./db/index.ts";
 import { campaignRecipients, inboxMessages, sendingAccounts } from "./db/schema.ts";
 import { readFiles } from "./files.ts";
-import { addressList, connect, refusedAmong, SAVES_SENT_ITSELF } from "./inbox/index.ts";
+import { addressList, connect, getConversation, refusedAmong, SAVES_SENT_ITSELF, sendLikeMailApp } from "./inbox/index.ts";
 import { decrypt } from "./secrets.ts";
 
 type Account = typeof sendingAccounts.$inferSelect;
@@ -730,4 +730,103 @@ export async function forwardMail(workspaceId: string, accountId: unknown, viewI
     return { done: to.list.length === 1 ? `Forwarded to ${to.list[0]}.` : `Forwarded to ${to.list.length} people.` };
   });
   return r.ok ? r.value : { error: r.error };
+}
+
+/* ---------- All inboxes: whole conversations ---------- */
+
+export const CONVERSATION_ACTIONS = ["read", "unread", "archive", "trash"] as const;
+
+/**
+ * Mark read or unread, archive or delete whole conversations of All inboxes, ticked like Gmail's rows.
+ * `keys` are "<email ID>:<other person>". The mail server is changed first; MailVayu's copy only when that worked.
+ * Archive and delete take the conversation out of All inboxes (its emails go to All mail or Trash on the server).
+ */
+export async function conversationAction(workspaceId: string, keys: unknown, action: unknown): Promise<Result> {
+  const act = z.enum(CONVERSATION_ACTIONS).safeParse(action);
+  if (!act.success) return { error: "That action isn’t available." };
+  const list = (Array.isArray(keys) ? keys : [keys]).filter((k): k is string => typeof k === "string" && k.includes(":")).slice(0, 500);
+  if (!list.length) return { error: "Choose at least one conversation first." };
+  // Grouped by email ID, each conversation's other person in lower case, as stored.
+  const byAccount = new Map<string, Set<string>>();
+  for (const key of list) {
+    const [accountId, ...rest] = key.split(":");
+    if (!z.uuid().safeParse(accountId).success) continue;
+    byAccount.set(accountId, (byAccount.get(accountId) ?? new Set()).add(rest.join(":").toLowerCase()));
+  }
+  let changed = 0;
+  let problem: string | undefined;
+  for (const [accountId, people] of byAccount) {
+    const account = await ownAccount(workspaceId, accountId);
+    if (!account) continue;
+    const mine = and(eq(inboxMessages.workspaceId, workspaceId), eq(inboxMessages.accountId, account.id), inArray(inboxMessages.counterpart, [...people]));
+    const rows = await db.select({ id: inboxMessages.id, uid: inboxMessages.uid, folder: inboxMessages.folder, counterpart: inboxMessages.counterpart, sentAt: inboxMessages.sentAt })
+      .from(inboxMessages).where(mine).orderBy(sql`${inboxMessages.sentAt} desc`);
+    const received = rows.filter((r) => r.folder !== "sent");
+    // Unread, as in Gmail, marks the newest email of each conversation only.
+    const picked = act.data === "unread" ? [...people].map((p) => received.find((r) => r.counterpart === p)).filter((r) => r !== undefined) : received;
+    const uids = (folder: string) => picked.filter((r) => r.folder === folder && r.uid !== null).map((r) => String(r.uid));
+    let failed = false;
+    if (account.imapHost) {
+      for (const folder of ["inbox", "spam"]) {
+        const ids = uids(folder);
+        // Spam isn't archived: it stays in Spam on the mail server, as in Gmail.
+        if (!ids.length || (act.data === "archive" && folder === "spam")) continue;
+        const r = await mailAction(workspaceId, account.id, folder, ids, act.data);
+        if (r.error) { problem ??= `${account.email}: ${r.error}`; failed = true; }
+      }
+    }
+    if (failed) continue;
+    if (act.data === "read" || act.data === "unread") {
+      if (picked.length) await db.update(inboxMessages).set({ seen: act.data === "read" }).where(inArray(inboxMessages.id, picked.map((r) => r.id)));
+    } else {
+      // Archive keeps spam where it is; delete takes everything of the conversation out of All inboxes.
+      const gone = act.data === "archive" ? rows.filter((r) => r.folder !== "spam") : rows;
+      if (gone.length) await db.delete(inboxMessages).where(inArray(inboxMessages.id, gone.map((r) => r.id)));
+    }
+    changed += people.size;
+  }
+  if (!changed) return { error: problem ?? "These conversations no longer exist." };
+  const what = changed === 1 ? "Conversation" : `${changed} conversations`;
+  const done = { read: `${what} marked as read.`, unread: `${what} marked as unread.`, archive: `${what} archived.`, trash: `${what} moved to trash.` }[act.data];
+  return problem ? { done, error: problem } : { done };
+}
+
+/**
+ * Forwards one email of an All inboxes conversation. An email received in the inbox or spam is forwarded from the
+ * mail server with its attachments, like Gmail; one MailVayu sent (a reply or a campaign email) from its text.
+ */
+export async function forwardStored(workspaceId: string, key: unknown, messageId: unknown, input: { to?: unknown; body?: unknown; files?: unknown }): Promise<Result> {
+  if (typeof key !== "string" || typeof messageId !== "string") return { error: "This email isn’t available any more." };
+  const convo = await getConversation(workspaceId, key);
+  const m = convo?.messages.find((x) => x.id === messageId);
+  if (!convo || !m) return { error: "This email isn’t available any more." };
+  if (m.uid !== null && (m.folder === "inbox" || m.folder === "spam")) return forwardMail(workspaceId, convo.account.id, m.folder, m.uid, input);
+
+  const to = addressList(input.to);
+  if (!to.list) return { fields: { to: to.error } };
+  if (!to.list.length) return { fields: { to: "Enter who to forward it to" } };
+  if (to.list.length > 20) return { fields: { to: "Forward to 20 people or fewer at once." } };
+  const note = typeof input.body === "string" ? input.body.trim().slice(0, 20_000) : "";
+  const added = await readFiles(input.files);
+  if (!added.files) return { error: added.error };
+  const account = await ownAccount(workspaceId, convo.account.id);
+  if (!account) return { error: "This email isn’t available any more." };
+  const refused = await refusedAmong(workspaceId, to.list);
+  if (refused) return { fields: { to: refused } };
+  if (!canSendThrough(account.smtpHost)) return { error: "Sending through real mail servers is switched off on this computer, so nothing was sent. Set ALLOW_REAL_EMAIL=true in backend/.env to send for real." };
+  const original = m.subject ?? "";
+  const subject = /^fwd?:/i.test(original) ? original : `Fwd: ${original}`;
+  const when = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: process.env.SEND_TIMEZONE || "Asia/Kolkata" }).format(m.sentAt);
+  const from = m.fromName ? `${m.fromName} <${m.fromEmail}>` : m.fromEmail;
+  const head = ["---------- Forwarded message ---------", `From: ${from}`, `Date: ${when}`, `Subject: ${original}`, `To: ${m.toEmail}`];
+  const text = [note, head.join("\n"), m.text ?? ""].filter(Boolean).join("\n\n");
+  const id = `<fwd-${randomUUID()}@${account.email.split("@")[1] ?? "mailvayu.local"}>`;
+  const failed = await sendLikeMailApp(account, { from: { name: account.fromName, address: account.email }, to: to.list, subject, text, messageId: id, attachments: added.files }, to.list);
+  if (failed) return { error: failed };
+  await db.insert(inboxMessages).values({
+    workspaceId, accountId: account.id, folder: "sent", uid: null, messageId: id, inReplyTo: null, refs: null,
+    fromName: account.fromName, fromEmail: account.email, toEmail: to.list[0], counterpart: to.list[0], subject, text, sentAt: new Date(), seen: true,
+  });
+  forgetPages(account.id, ["sent"]);
+  return { done: to.list.length === 1 ? `Forwarded to ${to.list[0]}.` : `Forwarded to ${to.list.length} people.` };
 }

@@ -1,5 +1,6 @@
 "use server";
 import * as inbox from "@mailvanta/backend/inbox";
+import * as mailbox from "@mailvanta/backend/mailbox";
 import { revalidatePath } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
@@ -71,4 +72,37 @@ export async function compose(_: ReplyState & { values?: Record<string, string> 
   }
   revalidatePath("/inbox");
   redirect(`/inbox?c=${encodeURIComponent(key!)}&done=${encodeURIComponent("Email sent.")}`);
+}
+
+/** Read, unread, archive or delete for the ticked conversations of All inboxes, or one row's own button ("one"). */
+export async function actOnConversations(form: FormData) {
+  const { workspace } = await requireUser();
+  const one = form.get("one");
+  const [action, keys] = typeof one === "string" && one.includes("|") ? [one.split("|")[0], [one.split("|")[1]]] : [form.get("action"), form.getAll("key")];
+  const result: inbox.Result = await mailbox.conversationAction(workspace.id, keys, action).catch((e) => { logFailure("Inbox action", e); return { error: "Something went wrong on our side. Please try again." }; });
+  revalidatePath("/inbox");
+  const target = new URL(back(form), "http://x");
+  // From an open conversation, archive, delete and mark as unread go back to the list, as in Gmail: the
+  // conversation is gone, or opening it again would mark it read.
+  if (form.get("list") && (action === "archive" || action === "trash" || action === "unread") && !result.error) target.searchParams.delete("c");
+  target.searchParams.delete("done");
+  target.searchParams.set("done", result.error ?? result.done ?? "");
+  redirect(target.pathname + target.search);
+}
+
+export type ForwardState = inbox.Result & { values?: Record<string, string> };
+
+/** Forwards one email of a conversation. */
+export async function forward(_: ForwardState, form: FormData): Promise<ForwardState> {
+  const { workspace } = await requireUser();
+  const values = { to: String(form.get("to") ?? ""), body: String(form.get("body") ?? "") };
+  try {
+    const result = await mailbox.forwardStored(workspace.id, form.get("key"), form.get("id"), { ...values, files: filesOf(form) });
+    revalidatePath("/inbox");
+    return result.done ? result : { ...result, values };
+  } catch (e) {
+    unstable_rethrow(e);
+    logFailure("Forward", e);
+    return { error: "Something went wrong on our side. Please try again.", values };
+  }
 }

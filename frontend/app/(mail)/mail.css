@@ -348,3 +348,17 @@ a.mailbox-card:hover { translate: 0 -2px; border-color: #b9cdee; box-shadow: 0 1
 /* A mailbox that couldn't be read: the reason, and a button to the email ID's page to fix it. */
 .mail-problem { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
 .mail-problem p { flex: 1 1 320px; }
+
+/* Gmail's Reply and Forward buttons under an email; the box opens in their place. */
+.respond { margin-top: 18px; scroll-margin-top: 80px; }
+.respond-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.respond-buttons .btn { border-radius: 999px; padding-inline: 18px; gap: 8px; }
+.respond .mail-forward { margin-top: 0; }
+.respond-discard { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; }
+.respond-discard:hover { color: var(--text); }
+/* All inboxes: a conversation's size next to the name, and a Forward link on each of its emails. */
+.mail-count { color: var(--muted); font-weight: 500; font-size: 12.5px; }
+.mail-msg-side { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.mail-msg-forward { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: #5b6b83; }
+.mail-msg-forward:hover { background: #e4ebf6; color: var(--text); }
+.mail-read > .mail-tools { padding-top: 4px; }

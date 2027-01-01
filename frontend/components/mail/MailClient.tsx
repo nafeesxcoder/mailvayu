@@ -48,8 +48,7 @@ export function MailForwardForm({ account, view, uid, from }: { account: string;
   const [state, action, pending] = useActionState<ComposeState, FormData>(mailForward, {});
   const v = state.values ?? {};
   return (
-    <details className="mail-forward" open={Boolean(state.error || state.fields) || undefined}>
-      <summary className="btn outline">Forward</summary>
+    <div className="mail-forward">
       <form className="form" action={action} key={state.done ? Date.now() : "forward"}>
         <input type="hidden" name="account" value={account} />
         <input type="hidden" name="v" value={view} />
@@ -67,15 +66,15 @@ export function MailForwardForm({ account, view, uid, from }: { account: string;
         </div>
       </form>
       {state.done && <p className="notice ok" role="status">{state.done}</p>}
-    </details>
+    </div>
   );
 }
 
 /** Ticks or clears every message on the page. */
-export function SelectAll() {
+export function SelectAll({ name = "uid" }: { name?: string }) {
   return (
-    <input type="checkbox" className="mail-check" aria-label="Select all emails on this page"
-      onChange={(e) => e.currentTarget.form?.querySelectorAll<HTMLInputElement>('input[name="uid"]').forEach((box) => { box.checked = e.currentTarget.checked; })} />
+    <input type="checkbox" className="mail-check" aria-label={name === "uid" ? "Select all emails on this page" : "Select all conversations on this page"}
+      onChange={(e) => e.currentTarget.form?.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`).forEach((box) => { box.checked = e.currentTarget.checked; })} />
   );
 }
 

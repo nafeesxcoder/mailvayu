@@ -304,7 +304,7 @@ export async function sendTest(workspaceId: string, id: string, to: unknown): Pr
   if (server.error) return { error: `SMTP: ${server.error}` };
   try {
     await (await smtpTransport({ ...account, password: decrypt(account.passwordEnc) } as Settings, server.address!)).sendMail({
-      from: { name: account.fromName, address: account.email }, to: address.data, subject: mail.subject, html: mail.html, text: mail.text,
+      from: { name: account.fromName, address: account.email }, to: address.data, subject: mail.subject, html: mail.plain ? undefined : mail.html, text: mail.text,
       attachments: await campaignAttachments(c.id),
     });
   } catch (e) {

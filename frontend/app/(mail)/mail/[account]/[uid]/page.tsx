@@ -5,6 +5,7 @@ import { readMail } from "@mailvanta/backend/mailbox";
 import { Done } from "@/components/contacts/ContactsNav";
 import { Icon } from "@/components/Icon";
 import { MailNav } from "@/components/mail/MailNav";
+import { Respond } from "@/components/mail/Respond";
 import { MailForwardForm, MailReplyForm, MailWorking, MoveTo } from "@/components/mail/MailClient";
 import { requireUser } from "@/lib/auth/session";
 import { mailAct } from "@/lib/mail/actions";
@@ -49,6 +50,10 @@ export default async function MailMessage({ params, searchParams }: PageProps<"/
               {toolsFor(view.role).filter(([a]) => a !== "read" && a !== "star" && a !== "unstar").map(([action, label, icon]) => <button key={action} className="btn outline small" name="action" value={action} title={label}><Icon name={icon} size={16} /><span className="mail-tool-label">{label}</span></button>)}
               <button className={m.starred ? "btn outline small mail-star-btn on" : "btn outline small mail-star-btn"} name="action" value={m.starred ? "unstar" : "star"} title={m.starred ? "Remove star" : "Star"}><Icon name="star" size={16} /><span className="mail-tool-label">{m.starred ? "Starred" : "Star"}</span></button>
               <MoveTo targets={targets} />
+              {view.role !== "drafts" && <>
+                {replyTo && <a className="btn outline small" href="#reply" title="Reply"><Icon name="reply" size={16} /><span className="mail-tool-label">Reply</span></a>}
+                <a className="btn outline small" href="#forward" title="Forward"><Icon name="forward" size={16} /><span className="mail-tool-label">Forward</span></a>
+              </>}
               <MailWorking />
             </form>
 
@@ -79,10 +84,11 @@ export default async function MailMessage({ params, searchParams }: PageProps<"/
               </section>
             )}
 
-            {view.role !== "drafts" && replyTo && (
-              <MailReplyForm account={id} view={view.id} uid={m.uid} to={named(replyTo)} from={account.email} others={others} />
+            {view.role !== "drafts" && (
+              <Respond open={one(sp.fwd) === "1" ? "forward" : null}
+                reply={replyTo && <MailReplyForm account={id} view={view.id} uid={m.uid} to={named(replyTo)} from={account.email} others={others} />}
+                forward={<MailForwardForm account={id} view={view.id} uid={m.uid} from={account.email} />} />
             )}
-            {view.role !== "drafts" && <MailForwardForm account={id} view={view.id} uid={m.uid} from={account.email} />}
           </>
         )}
       </section>

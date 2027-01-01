@@ -71,7 +71,7 @@ export async function sentFolder(client: ImapFlow) {
  * Sends one email the way a mail app does: through the email ID's SMTP server, then a copy into its Sent folder
  * when the provider doesn't keep one itself. Returns the problem in words, or null when it was sent.
  */
-async function sendLikeMailApp(account: Account, message: Mail.Options, to: string[]) {
+export async function sendLikeMailApp(account: Account, message: Mail.Options, to: string[]) {
   // Built once, so the copy kept in Sent is exactly what was sent.
   const raw = (await nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "windows" }).sendMail(message)).message as Buffer;
   const server = await checkMailServer(account.smtpHost, account.smtpPort, "smtp");
@@ -253,13 +253,22 @@ export async function syncWorkspace(workspaceId: string) {
 
 export type Filter = "all" | "unread" | "replies" | "interested" | "meeting" | "not_interested" | "not_now" | "spam";
 
-/** The newest message of each conversation (one email ID and one other person). */
-export async function listConversations(workspaceId: string, opts: { filter?: Filter; accountId?: string; q?: string }) {
+type Conversation = { account_id: string; account_email: string; counterpart: string; from_name: string; person_name: string; subject: string; text: string; sent_at: Date; folder: string; unread: number; replied: boolean; lead: string | null; total: number; found: number; preview: string; key: string };
+
+/** Conversations shown on one page of All inboxes, like Gmail's 50 a page. */
+export const INBOX_PAGE_SIZE = 50;
+
+/**
+ * The newest message of each conversation (one email ID and one other person), newest first, 50 a page.
+ * Returns the page's conversations and how many there are in all.
+ */
+export async function listConversations(workspaceId: string, opts: { filter?: Filter; accountId?: string; q?: string; page?: number }): Promise<{ page: number; total: number; pages: number; rows: Conversation[] }> {
   const filter = opts.filter ?? "all";
   const account = opts.accountId && uuidLike.safeParse(opts.accountId).success ? opts.accountId : null;
   const like = opts.q?.trim() ? `%${opts.q.trim().slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
   const lead = ["interested", "meeting", "not_interested", "not_now"].includes(filter) ? filter : null;
-  const rows = await db.execute<{ account_id: string; account_email: string; counterpart: string; from_name: string; person_name: string; subject: string; text: string; sent_at: Date; folder: string; unread: number; replied: boolean; lead: string | null; total: number }>(sql`
+  const page = Math.max(1, Math.min(1000, Math.floor(Number(opts.page) || 1)));
+  const rows = await db.execute<{ account_id: string; account_email: string; counterpart: string; from_name: string; person_name: string; subject: string; text: string; sent_at: Date; folder: string; unread: number; replied: boolean; lead: string | null; total: number; found: number }>(sql`
     with latest as (
       select distinct on (m.account_id, m.counterpart) m.account_id, m.counterpart, m.from_name, m.subject, m.text, m.sent_at, m.folder
       from inbox_messages m
@@ -267,24 +276,35 @@ export async function listConversations(workspaceId: string, opts: { filter?: Fi
         ${account ? sql`and m.account_id = ${account}` : sql``}
         ${filter === "spam" ? sql`and m.folder = 'spam'` : sql`and m.folder <> 'spam'`}
       order by m.account_id, m.counterpart, m.sent_at desc
+    ), shown as (
+      select l.*, a.email as account_email,
+        -- Show the other person's name even when the newest message is our own reply.
+        coalesce((select nullif(x.from_name, '') from inbox_messages x where x.account_id = l.account_id and x.counterpart = l.counterpart and x.folder <> 'sent' order by x.sent_at desc limit 1), '') as person_name,
+        (select count(*)::int from inbox_messages x where x.account_id = l.account_id and x.counterpart = l.counterpart and not x.seen and x.folder <> 'sent') as unread,
+        (select count(*)::int from inbox_messages x where x.account_id = l.account_id and x.counterpart = l.counterpart) as total,
+        exists (select 1 from inbox_messages x where x.account_id = l.account_id and x.counterpart = l.counterpart and x.recipient_id is not null) as replied,
+        ld.status as lead
+      from latest l join sending_accounts a on a.id = l.account_id and a.workspace_id = ${workspaceId}
+      left join leads ld on ld.workspace_id = ${workspaceId} and ld.email = l.counterpart
+      where true
+        ${like ? sql`and (l.counterpart ilike ${like} or l.from_name ilike ${like} or l.subject ilike ${like})` : sql``}
+        ${lead ? sql`and ld.status = ${lead}` : sql``}
     )
-    select l.*, a.email as account_email,
-      -- Show the other person's name even when the newest message is our own reply.
-      coalesce((select nullif(x.from_name, '') from inbox_messages x where x.account_id = l.account_id and x.counterpart = l.counterpart and x.folder <> 'sent' order by x.sent_at desc limit 1), '') as person_name,
-      (select count(*)::int from inbox_messages x where x.account_id = l.account_id and x.counterpart = l.counterpart and not x.seen and x.folder <> 'sent') as unread,
-      (select count(*)::int from inbox_messages x where x.account_id = l.account_id and x.counterpart = l.counterpart) as total,
-      exists (select 1 from inbox_messages x where x.account_id = l.account_id and x.counterpart = l.counterpart and x.recipient_id is not null) as replied,
-      ld.status as lead
-    from latest l join sending_accounts a on a.id = l.account_id and a.workspace_id = ${workspaceId}
-    left join leads ld on ld.workspace_id = ${workspaceId} and ld.email = l.counterpart
-    where true
-      ${like ? sql`and (l.counterpart ilike ${like} or l.from_name ilike ${like} or l.subject ilike ${like})` : sql``}
-      ${lead ? sql`and ld.status = ${lead}` : sql``}
-    order by l.sent_at desc limit 200`);
-  return rows.rows
-    .filter((r) => (filter === "unread" ? r.unread > 0 : filter === "replies" ? r.replied : true))
-    .filter((r) => r.folder !== "sent" || r.total > 1)
-    .map((r) => ({ ...r, preview: r.text.replace(/\s+/g, " ").slice(0, 140), key: `${r.account_id}:${r.counterpart}` }));
+    select *, count(*) over ()::int as found from shown
+    where (folder <> 'sent' or total > 1)
+      ${filter === "unread" ? sql`and unread > 0` : sql``}
+      ${filter === "replies" ? sql`and replied` : sql``}
+    order by sent_at desc limit ${INBOX_PAGE_SIZE} offset ${(page - 1) * INBOX_PAGE_SIZE}`);
+  // Past the last page (say every conversation on it was just deleted): show the last page that has some.
+  if (!rows.rows.length && page > 1) {
+    const firstPage = await listConversations(workspaceId, { ...opts, page: 1 });
+    return firstPage.pages > 1 ? listConversations(workspaceId, { ...opts, page: firstPage.pages }) : firstPage;
+  }
+  const total = rows.rows[0]?.found ?? 0;
+  return {
+    page, total, pages: Math.max(1, Math.ceil(total / INBOX_PAGE_SIZE)),
+    rows: rows.rows.map((r) => ({ ...r, preview: r.text.replace(/\s+/g, " ").slice(0, 140), key: `${r.account_id}:${r.counterpart}` })),
+  };
 }
 
 /** All messages between one email ID and one person, oldest first. Marks them read. */
